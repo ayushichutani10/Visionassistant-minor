@@ -1,0 +1,70 @@
+from typing import Annotated, Literal, Self
+
+from pydantic import BaseModel, Field, JsonValue, model_validator
+
+AnalysisMode = Literal["auto", "ocr", "currency", "expiry", "object"]
+ImageFormat = Literal["JPEG", "PNG", "WEBP"]
+ServiceName = Literal["ocr", "currency", "expiry", "detection"]
+
+
+class ServiceWarning(BaseModel):
+    code: str
+    message: str
+
+
+class QualityWarning(ServiceWarning):
+    code: Literal["blurry", "too_dark", "too_bright"]
+
+
+class ImageQuality(BaseModel):
+    laplacian_variance: float
+    mean_brightness: float
+    warnings: list[QualityWarning]
+
+
+class ImageDimensions(BaseModel):
+    width: int
+    height: int
+
+
+class ImageMetadata(ImageDimensions):
+    format: ImageFormat
+
+
+class AnalyzeError(BaseModel):
+    status: Literal["error"] = "error"
+    detail: str
+
+
+class ServiceResult(BaseModel):
+    service_name: ServiceName
+    status: Literal["ok", "not_implemented", "error"]
+    result: JsonValue = None
+    confidence: Annotated[float, Field(ge=0, le=1)] | None = None
+    warnings: list[ServiceWarning] = Field(default_factory=list)
+    spoken_response: str
+    processing_time_ms: Annotated[float, Field(ge=0, allow_inf_nan=False)]
+
+    @model_validator(mode="after")
+    def validate_unavailable_prediction(self) -> Self:
+        if self.status != "ok" and (self.result is not None or self.confidence is not None):
+            raise ValueError("Unavailable predictions must have null result and confidence")
+        return self
+
+
+class Clarification(BaseModel):
+    status: Literal["clarification_required"] = "clarification_required"
+    reason: Literal["missing_query", "ambiguous_query", "conflicting_intents"]
+    spoken_response: str
+
+
+class AnalyzeResponse(BaseModel):
+    status: Literal["ok", "not_implemented", "error", "clarification_required"]
+    mode: AnalysisMode
+    image: ImageMetadata
+    processed_size: ImageDimensions
+    quality: ImageQuality
+    message: str
+    spoken_response: str
+    service_result: ServiceResult | None = None
+    clarification: Clarification | None = None
