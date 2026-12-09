@@ -1,0 +1,48 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Virtual environments
+.venv/
+venv/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Datasets
+ml/datasets/*
+!ml/datasets/.gitkeep
+
+# Trained ML models
+*.pt
+*.pth
+*.onnx
+*.h5
+*.keras
+*.safetensors
+
+# PaddleOCR models
+.paddlex/
+
+# Node
+node_modules/
+
+# Build files
+dist/
+build/
+
+# macOS
+.DS_Store
+
+# IDE
+.idea/
