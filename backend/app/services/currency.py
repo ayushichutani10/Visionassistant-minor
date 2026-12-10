@@ -54,7 +54,7 @@ def analyze(
             classifier = _classifier(settings)
         prediction = classifier.predict(image.original, source=source)
     except ModelUnavailable:
-        logger.exception("Currency checkpoint unavailable")
+        logger.warning("Currency checkpoint unavailable")
         return ServiceResult(
             service_name="currency", status="error", warnings=[
                 ServiceWarning(code="currency_model_unavailable", message="The currency model is unavailable.")

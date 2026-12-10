@@ -66,6 +66,9 @@ def execute_route(
             raise LookupError("Selected recognition service is unavailable")
         if service_name == "currency" and SERVICE_REGISTRY[service_name] is currency.analyze:
             return currency.analyze(image, query, source=source)
+        ocr_languages = ocr_languages or (
+            (decision.preferred_ocr_language,) if decision.preferred_ocr_language else None
+        )
         if ocr_languages:
             if service_name == "ocr" and SERVICE_REGISTRY[service_name] is ocr.analyze:
                 return ocr.analyze(image, query, languages=ocr_languages)
@@ -73,15 +76,15 @@ def execute_route(
                 return expiry.analyze(image, query, languages=ocr_languages)
         return SERVICE_REGISTRY[service_name](image, query)
     except ocr.MissingOCRWeights:
-        logger.exception("OCR language data unavailable")
+        logger.warning("OCR language data unavailable for %s", service_name)
         detail = message(language or "en", "ocr_weights_unavailable")
         return ServiceResult(
             service_name=service_name, status="error",
             warnings=[ServiceWarning(code="ocr_weights_unavailable", message=detail)],
             spoken_response=detail, processing_time_ms=(perf_counter() - started) * 1000,
         )
-    except Exception:
-        logger.exception("Recognition service %s failed", service_name)
+    except Exception as exc:
+        logger.error("Recognition service %s failed (%s)", service_name, type(exc).__name__)
         return ServiceResult(
             service_name=service_name,
             status="error",

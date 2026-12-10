@@ -150,6 +150,19 @@ async def test_upload_closes_after_analysis(client, upload_files):
     assert len(upload_files) == 1 and upload_files[0].closed
 
 
+async def test_spooled_upload_closes_after_inference_failure(client, monkeypatch, upload_files):
+    def failing_service(image, query):
+        raise RuntimeError("Inference failed")
+
+    monkeypatch.setitem(SERVICE_REGISTRY, "ocr", failing_service)
+    # PNG readers ignore trailing bytes. Padding forces the multipart file to disk.
+    content = image_bytes() + b"\0" * (1024 * 1024)
+    response = await client.post(URL, files={"image": ("camera.png", content)}, data={"mode": "ocr"})
+
+    assert response.status_code == 500
+    assert len(upload_files) == 1 and upload_files[0]._rolled and upload_files[0].closed
+
+
 async def test_streaming_body_limit_closes_partial_upload(client, monkeypatch, upload_files):
     monkeypatch.setattr(
         app, "state", State({"settings": replace(app.state.settings, max_upload_bytes=1024)})
