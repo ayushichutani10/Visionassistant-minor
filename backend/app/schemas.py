@@ -64,6 +64,14 @@ class OCRResult(BaseModel):
     languages: tuple[str, ...]
 
 
+class CurrencyResult(BaseModel):
+    denomination: Literal[10, 20, 50, 100, 200, 500, 2000] | None
+    currency: Literal["INR"] = "INR"
+    recognition_status: Literal["recognized", "rejected"]
+    rejection_reason: Literal["background", "low_confidence", "ambiguous"] | None
+    inference_duration_ms: Annotated[float, Field(ge=0, allow_inf_nan=False)]
+
+
 class AnalyzeError(BaseModel):
     status: Literal["error"] = "error"
     detail: str

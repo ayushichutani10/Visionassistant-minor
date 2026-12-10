@@ -91,6 +91,36 @@ def load_ocr_settings() -> OCRSettings:
     )
 
 
+@dataclass(frozen=True)
+class CurrencySettings:
+    enabled: bool = False
+    model_path: Path = Path(__file__).resolve().parents[2] / "ml/models/currency_mobilenetv3_small.pth"
+    device: str = "cpu"
+    confidence_threshold: float = 0.90
+
+    def __post_init__(self):
+        if self.device not in {"cpu", "mps"}:
+            raise ValueError("CURRENCY_DEVICE must be cpu or mps")
+        if not 0 <= self.confidence_threshold <= 1:
+            raise ValueError("CURRENCY_CONFIDENCE_THRESHOLD must be between 0 and 1")
+
+
+@cache
+def load_currency_settings() -> CurrencySettings:
+    load_dotenv()
+    enabled = getenv("CURRENCY_ENABLED", "false").strip().lower()
+    if enabled in {"false", "0", "no", "off"}:
+        return CurrencySettings()
+    if enabled not in {"true", "1", "yes", "on"}:
+        raise ValueError("CURRENCY_ENABLED must be a boolean")
+    return CurrencySettings(
+        enabled=True,
+        model_path=Path(getenv("CURRENCY_MODEL_PATH", str(CurrencySettings.model_path))).expanduser().resolve(),
+        device=getenv("CURRENCY_DEVICE", "cpu").strip().lower(),
+        confidence_threshold=float(getenv("CURRENCY_CONFIDENCE_THRESHOLD", "0.90")),
+    )
+
+
 def load_settings() -> Settings:
     load_dotenv()
     origins = getenv("CORS_ORIGINS", DEFAULT_CORS_ORIGINS)

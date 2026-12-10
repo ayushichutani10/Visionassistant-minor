@@ -2,6 +2,7 @@ import logging
 import re
 from collections.abc import Callable
 from time import perf_counter
+from typing import BinaryIO
 
 from ..schemas import AnalysisMode, Clarification, ServiceName, ServiceResult, ServiceWarning
 from . import currency, detection, expiry, ocr
@@ -58,7 +59,7 @@ def infer_intent(query: str | None) -> ServiceName | Clarification:
 
 
 def route_analysis(
-    mode: AnalysisMode, image: PreprocessedImage, query: str | None = None
+    mode: AnalysisMode, image: PreprocessedImage, query: str | None = None, *, source: BinaryIO | None = None
 ) -> ServiceResult | Clarification:
     if mode == "auto":
         intent = infer_intent(query)
@@ -70,6 +71,8 @@ def route_analysis(
 
     started = perf_counter()
     try:
+        if service_name == "currency" and SERVICE_REGISTRY[service_name] is currency.analyze:
+            return currency.analyze(image, query, source=source)
         return SERVICE_REGISTRY[service_name](image, query)
     except Exception:
         logger.exception("Recognition service %s failed", service_name)

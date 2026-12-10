@@ -1,0 +1,352 @@
+{
+  "history": [
+    {
+      "epoch": 1,
+      "stage": "head",
+      "device": "mps",
+      "learning_rates": [
+        0.001
+      ],
+      "train": {
+        "accuracy": 0.6370275020599365,
+        "macro_f1": 0.641485869884491,
+        "loss": 1.080706000328064
+      },
+      "validation": {
+        "accuracy": 0.7078651785850525,
+        "macro_f1": 0.7004081010818481,
+        "loss": 0.9366767406463623
+      },
+      "seconds": 55.36,
+      "resources": {
+        "process_peak_rss_mib": 497.9,
+        "mps_driver_mib": 1075.1,
+        "disk_free_gib": 20.93
+      }
+    },
+    {
+      "epoch": 2,
+      "stage": "head",
+      "device": "mps",
+      "learning_rates": [
+        0.001
+      ],
+      "train": {
+        "accuracy": 0.824312686920166,
+        "macro_f1": 0.8274206519126892,
+        "loss": 0.5172098875045776
+      },
+      "validation": {
+        "accuracy": 0.6947565674781799,
+        "macro_f1": 0.6991422176361084,
+        "loss": 0.9321642518043518
+      },
+      "seconds": 54.55,
+      "resources": {
+        "process_peak_rss_mib": 497.9,
+        "mps_driver_mib": 1075.1,
+        "disk_free_gib": 20.89
+      }
+    },
+    {
+      "epoch": 3,
+      "stage": "head",
+      "device": "mps",
+      "learning_rates": [
+        0.001
+      ],
+      "train": {
+        "accuracy": 0.8625429272651672,
+        "macro_f1": 0.8665162324905396,
+        "loss": 0.40518349409103394
+      },
+      "validation": {
+        "accuracy": 0.7528089880943298,
+        "macro_f1": 0.7517524361610413,
+        "loss": 0.7380372285842896
+      },
+      "seconds": 55.4,
+      "resources": {
+        "process_peak_rss_mib": 497.9,
+        "mps_driver_mib": 1075.1,
+        "disk_free_gib": 20.9
+      }
+    },
+    {
+      "epoch": 4,
+      "stage": "head",
+      "device": "mps",
+      "learning_rates": [
+        0.001
+      ],
+      "train": {
+        "accuracy": 0.912800669670105,
+        "macro_f1": 0.9150264263153076,
+        "loss": 0.2831993103027344
+      },
+      "validation": {
+        "accuracy": 0.7734082341194153,
+        "macro_f1": 0.7722020149230957,
+        "loss": 0.7271797060966492
+      },
+      "seconds": 54.77,
+      "resources": {
+        "process_peak_rss_mib": 497.9,
+        "mps_driver_mib": 1075.1,
+        "disk_free_gib": 20.89
+      }
+    },
+    {
+      "epoch": 5,
+      "stage": "head",
+      "device": "mps",
+      "learning_rates": [
+        0.001
+      ],
+      "train": {
+        "accuracy": 0.9205326437950134,
+        "macro_f1": 0.9230828285217285,
+        "loss": 0.2474488466978073
+      },
+      "validation": {
+        "accuracy": 0.7322097420692444,
+        "macro_f1": 0.7347465753555298,
+        "loss": 0.9860901832580566
+      },
+      "seconds": 56.0,
+      "resources": {
+        "process_peak_rss_mib": 497.9,
+        "mps_driver_mib": 1075.1,
+        "disk_free_gib": 20.9
+      }
+    },
+    {
+      "epoch": 6,
+      "stage": "finetune",
+      "device": "mps",
+      "learning_rates": [
+        0.0003,
+        0.0001
+      ],
+      "train": {
+        "accuracy": 0.8578178882598877,
+        "macro_f1": 0.8603397011756897,
+        "loss": 0.4018866717815399
+      },
+      "validation": {
+        "accuracy": 0.8108614087104797,
+        "macro_f1": 0.8143502473831177,
+        "loss": 0.6328604221343994
+      },
+      "seconds": 63.79,
+      "resources": {
+        "process_peak_rss_mib": 497.9,
+        "mps_driver_mib": 1085.6,
+        "disk_free_gib": 19.9
+      }
+    },
+    {
+      "epoch": 7,
+      "stage": "finetune",
+      "device": "mps",
+      "learning_rates": [
+        0.0003,
+        0.0001
+      ],
+      "train": {
+        "accuracy": 0.9411512017250061,
+        "macro_f1": 0.9429354071617126,
+        "loss": 0.18997861444950104
+      },
+      "validation": {
+        "accuracy": 0.8183520436286926,
+        "macro_f1": 0.824039876461029,
+        "loss": 0.606634795665741
+      },
+      "seconds": 56.93,
+      "resources": {
+        "process_peak_rss_mib": 497.9,
+        "mps_driver_mib": 1093.6,
+        "disk_free_gib": 19.88
+      }
+    },
+    {
+      "epoch": 8,
+      "stage": "finetune",
+      "device": "mps",
+      "learning_rates": [
+        0.0003,
+        0.0001
+      ],
+      "train": {
+        "accuracy": 0.9506013989448547,
+        "macro_f1": 0.9524672627449036,
+        "loss": 0.14417193830013275
+      },
+      "validation": {
+        "accuracy": 0.8689138293266296,
+        "macro_f1": 0.8682911396026611,
+        "loss": 0.4782249629497528
+      },
+      "seconds": 56.61,
+      "resources": {
+        "process_peak_rss_mib": 497.9,
+        "mps_driver_mib": 1093.6,
+        "disk_free_gib": 19.88
+      }
+    },
+    {
+      "epoch": 9,
+      "stage": "finetune",
+      "device": "mps",
+      "learning_rates": [
+        0.0003,
+        0.0001
+      ],
+      "train": {
+        "accuracy": 0.9695017337799072,
+        "macro_f1": 0.9704112410545349,
+        "loss": 0.10297635197639465
+      },
+      "validation": {
+        "accuracy": 0.8501872420310974,
+        "macro_f1": 0.8491504788398743,
+        "loss": 0.5243279933929443
+      },
+      "seconds": 56.8,
+      "resources": {
+        "process_peak_rss_mib": 497.9,
+        "mps_driver_mib": 1093.6,
+        "disk_free_gib": 19.88
+      }
+    },
+    {
+      "epoch": 10,
+      "stage": "finetune",
+      "device": "mps",
+      "learning_rates": [
+        0.0003,
+        0.0001
+      ],
+      "train": {
+        "accuracy": 0.9780927896499634,
+        "macro_f1": 0.9784500598907471,
+        "loss": 0.07894820719957352
+      },
+      "validation": {
+        "accuracy": 0.846441924571991,
+        "macro_f1": 0.848434567451477,
+        "loss": 0.5381500124931335
+      },
+      "seconds": 56.05,
+      "resources": {
+        "process_peak_rss_mib": 497.9,
+        "mps_driver_mib": 1093.6,
+        "disk_free_gib": 19.87
+      }
+    },
+    {
+      "epoch": 11,
+      "stage": "finetune",
+      "device": "mps",
+      "learning_rates": [
+        0.0003,
+        0.0001
+      ],
+      "train": {
+        "accuracy": 0.9849656224250793,
+        "macro_f1": 0.9850726127624512,
+        "loss": 0.062235403805971146
+      },
+      "validation": {
+        "accuracy": 0.8183520436286926,
+        "macro_f1": 0.8228387236595154,
+        "loss": 0.5959020256996155
+      },
+      "seconds": 55.81,
+      "resources": {
+        "process_peak_rss_mib": 497.9,
+        "mps_driver_mib": 1093.6,
+        "disk_free_gib": 19.88
+      }
+    },
+    {
+      "epoch": 12,
+      "stage": "finetune",
+      "device": "mps",
+      "learning_rates": [
+        0.00015,
+        5e-05
+      ],
+      "train": {
+        "accuracy": 0.9832473993301392,
+        "macro_f1": 0.9838695526123047,
+        "loss": 0.05809370428323746
+      },
+      "validation": {
+        "accuracy": 0.8408239483833313,
+        "macro_f1": 0.8426604270935059,
+        "loss": 0.5516716837882996
+      },
+      "seconds": 83.63,
+      "resources": {
+        "process_peak_rss_mib": 497.9,
+        "mps_driver_mib": 1093.6,
+        "disk_free_gib": 18.89
+      }
+    },
+    {
+      "epoch": 13,
+      "stage": "finetune",
+      "device": "mps",
+      "learning_rates": [
+        0.00015,
+        5e-05
+      ],
+      "train": {
+        "accuracy": 0.9871134161949158,
+        "macro_f1": 0.9875630140304565,
+        "loss": 0.045821476727724075
+      },
+      "validation": {
+        "accuracy": 0.86329585313797,
+        "macro_f1": 0.8652738332748413,
+        "loss": 0.5180065631866455
+      },
+      "seconds": 69.6,
+      "resources": {
+        "process_peak_rss_mib": 497.9,
+        "mps_driver_mib": 1093.6,
+        "disk_free_gib": 18.88
+      }
+    }
+  ],
+  "best": {
+    "epoch": 8,
+    "stage": "finetune",
+    "device": "mps",
+    "learning_rates": [
+      0.0003,
+      0.0001
+    ],
+    "train": {
+      "accuracy": 0.9506013989448547,
+      "macro_f1": 0.9524672627449036,
+      "loss": 0.14417193830013275
+    },
+    "validation": {
+      "accuracy": 0.8689138293266296,
+      "macro_f1": 0.8682911396026611,
+      "loss": 0.4782249629497528
+    },
+    "seconds": 56.61,
+    "resources": {
+      "process_peak_rss_mib": 497.9,
+      "mps_driver_mib": 1093.6,
+      "disk_free_gib": 19.88
+    }
+  },
+  "elapsed_seconds": 778.2843534169951,
+  "stop_reason": "early_stopping",
+  "checkpoint_bytes": 6238161
+}

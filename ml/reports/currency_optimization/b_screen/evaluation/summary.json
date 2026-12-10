@@ -1,0 +1,140 @@
+{
+  "validation_images": 534,
+  "correct": 424,
+  "incorrect": 110,
+  "top1_accuracy": 0.7940074906367042,
+  "top2_accuracy": 0.9157303370786517,
+  "macro_f1": 0.8045319061908023,
+  "background_false_accepts": 1,
+  "background_support": 60,
+  "background_false_acceptance": 0.016666666666666666,
+  "banknote_false_rejections": 2,
+  "banknote_support": 474,
+  "banknote_false_rejection": 0.004219409282700422,
+  "mean_confidence_correct": 0.8771630900929559,
+  "mean_confidence_incorrect": 0.6270555385134436,
+  "median_confidence_correct": 0.9525467157363892,
+  "median_confidence_incorrect": 0.6146726310253143,
+  "ece_10_equal_width": 0.046727868669042,
+  "denomination_confusions": [
+    {
+      "actual": "100",
+      "prediction": "50",
+      "count": 25
+    },
+    {
+      "actual": "2000",
+      "prediction": "50",
+      "count": 21
+    },
+    {
+      "actual": "20",
+      "prediction": "10",
+      "count": 15
+    },
+    {
+      "actual": "10",
+      "prediction": "50",
+      "count": 10
+    },
+    {
+      "actual": "20",
+      "prediction": "50",
+      "count": 4
+    },
+    {
+      "actual": "50",
+      "prediction": "200",
+      "count": 4
+    },
+    {
+      "actual": "200",
+      "prediction": "50",
+      "count": 4
+    },
+    {
+      "actual": "2000",
+      "prediction": "20",
+      "count": 3
+    },
+    {
+      "actual": "2000",
+      "prediction": "200",
+      "count": 3
+    },
+    {
+      "actual": "10",
+      "prediction": "500",
+      "count": 2
+    },
+    {
+      "actual": "20",
+      "prediction": "2000",
+      "count": 2
+    },
+    {
+      "actual": "50",
+      "prediction": "2000",
+      "count": 2
+    },
+    {
+      "actual": "200",
+      "prediction": "10",
+      "count": 2
+    },
+    {
+      "actual": "2000",
+      "prediction": "100",
+      "count": 2
+    },
+    {
+      "actual": "20",
+      "prediction": "100",
+      "count": 1
+    },
+    {
+      "actual": "20",
+      "prediction": "500",
+      "count": 1
+    },
+    {
+      "actual": "50",
+      "prediction": "10",
+      "count": 1
+    },
+    {
+      "actual": "50",
+      "prediction": "100",
+      "count": 1
+    },
+    {
+      "actual": "100",
+      "prediction": "10",
+      "count": 1
+    },
+    {
+      "actual": "500",
+      "prediction": "10",
+      "count": 1
+    },
+    {
+      "actual": "500",
+      "prediction": "50",
+      "count": 1
+    },
+    {
+      "actual": "2000",
+      "prediction": "10",
+      "count": 1
+    }
+  ],
+  "darkest_quarter": {
+    "support": 134,
+    "correct": 80,
+    "accuracy": 0.5970149253731343,
+    "remaining_accuracy": 0.86,
+    "maximum_luminance_proxy": 85.79017857142857
+  },
+  "checkpoint_sha256": "2457cbdad8763b40f7887420426f39fedd9b10005a32d3c277d56effd500f505",
+  "validation_manifest_sha256": "7e5ccf27f1653711348be0ddfe975e1196000589980d1ebde07bd6b57d3047f7"
+}

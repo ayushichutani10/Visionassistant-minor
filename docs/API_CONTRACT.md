@@ -219,6 +219,58 @@ curl -fS http://127.0.0.1:8000/api/v1/analyze \
 
 Printed documents, signs, menus, and packaging may contain recognizable text. Small or stylized print, glare, skew, curved labels, and complex layouts can reduce accuracy or disrupt reading order. OCR preserves the recognized script and does no translation or medical interpretation.
 
+### Indian currency recognition
+
+Currency recognition is disabled by default. When disabled, explicit `mode=currency` and matching `auto` queries use HTTP 501, with null `service_result.result` and `confidence`. To enable a local provisional run, set `CURRENCY_ENABLED=true` before starting the backend.
+
+| Environment variable | Default | Behavior |
+| --- | --- | --- |
+| `CURRENCY_ENABLED` | `false` | Enables the provisional currency service |
+| `CURRENCY_MODEL_PATH` | `ml/models/currency_mobilenetv3_small.pth` | Local baseline checkpoint. Set to `ml/models/currency_mobilenetv3_small_v2_a_full.pth` for Experiment A when starting from the repository root. |
+| `CURRENCY_DEVICE` | `cpu` | Set to `mps` to use Apple Metal. The service falls back to CPU if PyTorch reports MPS unavailable. |
+| `CURRENCY_CONFIDENCE_THRESHOLD` | `0.90` | **Uncalibrated** minimum top-1 softmax score for provisional use |
+
+Restart the process after changing currency settings. Each worker loads the local checkpoint on its first enabled currency request, validates its metadata and weights, and serializes calls to the cached model. The worker can handle other modes without loading currency weights. Missing or incompatible checkpoints return HTTP 500 with the warning code `currency_model_unavailable` and null prediction fields. No weights are downloaded by the service.
+
+The service uses the training input pipeline with EXIF orientation, RGB conversion, aspect-fit resizing, centered ImageNet-mean padding, and ImageNet normalization at 224 × 224. Supported classes are ₹10, ₹20, ₹50, ₹100, ₹200, ₹500, ₹2000, and background. A successful recognition uses provisional phrasing such as “This appears to be a 100 rupee note.” The model provides one frame-level classification. It offers no authenticity or note-count assessment.
+
+```sh
+curl -fS http://127.0.0.1:8000/api/v1/analyze \
+  -F 'mode=currency' -F 'image=@/path/to/note.jpg'
+```
+
+Illustrative `service_result` inside an HTTP 200 analysis response:
+
+```json
+{
+  "service_name": "currency",
+  "status": "ok",
+  "result": {
+    "denomination": 100,
+    "currency": "INR",
+    "recognition_status": "recognized",
+    "rejection_reason": null,
+    "inference_duration_ms": 28.4
+  },
+  "confidence": 0.96,
+  "warnings": [],
+  "spoken_response": "This appears to be a 100 rupee note.",
+  "processing_time_ms": 31.1
+}
+```
+
+Rejections also use HTTP 200 and set `recognition_status` to `rejected`, with a null denomination. The service checks for `low_confidence` first, then `ambiguous` if the top two scores differ by less than 0.10, then `background` if the winning class is background. The margin is a provisional heuristic. The confidence field is the top-1 model score, including when a prediction is rejected. Inference timing includes currency input preparation and forward computation and excludes lazy loading and time waiting for the model lock.
+
+The API continues to speak English under the existing language behavior. Hindi and Tamil templates are available to the currency service without changing request fields. Frontend consumers can read the top-level `spoken_response` and should check `recognition_status` before presenting a denomination.
+
+Run a checkpoint smoke test separately from the automated suite:
+
+```sh
+CURRENCY_ENABLED=true .venv/bin/python -m backend.smoke_currency /path/to/note.jpg
+```
+
+For external sample collection and a paired baseline versus Experiment A evaluation, see the [independent camera guide](CURRENCY_CAMERA_EVALUATION.md).
+
 ### HTTP 501 · Recognition placeholder
 
 Example for a 16 × 12 black PNG sent in `expiry` mode. Timing varies per request.
@@ -292,13 +344,13 @@ Example for the same PNG in `auto` mode with no query.
 
 | HTTP | Body | Meaning |
 | --- | --- | --- |
-| 200 | `status: "ok"` or `status: "clarification_required"` | Object detection or OCR completed, or the request needs clarification. |
+| 200 | `status: "ok"` or `status: "clarification_required"` | Object detection, OCR or currency inference completed, or the request needs clarification. |
 | 400 | `{"status":"error","detail":"Missing boundary in multipart."}` | Multipart parsing failed. The detail varies with the parser error. |
 | 413 | `{"status":"error","detail":"Image exceeds the upload size limit"}` | The image exceeds the file limit, or the request exceeds the streaming body limit with detail `Request exceeds the multipart body size limit`. |
 | 415 | `{"status":"error","detail":"Supported image formats are JPEG, PNG, and WEBP"}` | Pillow identified an unsupported format. |
 | 422 | `{"status":"error","detail":"image: Field required"}` | Invalid fields or image, including invalid mode, empty or unreadable images, or excessive dimensions. The detail varies with the error. |
 | 500 | Analysis response with `status: "error"` | Recognition service failure. Metadata and quality remain available. |
-| 501 | Analysis response with `status: "not_implemented"` | Expected recognition placeholder. |
+| 501 | Analysis response with `status: "not_implemented"` | Recognition placeholder or currency recognition disabled. |
 
 For a handled service failure, the analysis response has the same fields as the 501 example. Its `status` and `service_result.status` are both `error`, `clarification` is `null`, and the result and confidence are `null`. If a service throws, the nested warning code is `service_error` and the top-level `message` and `spoken_response` are both “I couldn't analyze the image right now. Please try again.” Keep a generic fallback for network failures and error responses outside this JSON contract.
 
@@ -345,4 +397,4 @@ The caller can render `quality.warnings` and speak `spoken_response` from the re
 
 ## Implementation status
 
-Image upload, content validation, EXIF correction, RGB conversion, downscaling, quality feedback, deterministic routing, YOLO11n object detection, and English/Hindi OCR are implemented. Currency recognition, expiry detection, and LLM agent integration are pending. The quality thresholds are initial heuristics awaiting calibration.
+Image upload, content validation, EXIF correction, RGB conversion, downscaling, quality feedback, deterministic routing, YOLO11n object detection, and English/Hindi OCR are implemented. Provisional currency recognition is available behind a default-off setting. Independent camera evaluation, expiry detection, and LLM agent integration are pending. The quality thresholds are initial heuristics awaiting calibration.

@@ -1,0 +1,7 @@
+split,path,original_label,new_label,decision,evidence
+train,training/10/10__283.jpg,10,50,corrected,Multiple legible 50 numerals and fifty-rupee denomination text
+validation,training/10/10__12.jpg,10,200,corrected,Both faces show 200 and reverse reads TWO HUNDRED RUPEES
+validation,training/10/10__233.jpg,10,50,corrected,Legible 50 numerals and denomination text
+validation,training/20/20__41.jpg,20,200,corrected,Reverse reads 200 and TWO HUNDRED RUPEES
+validation,training/20/20__56.jpg,20,200,corrected,Specimen face has multiple legible 200 numerals
+validation,training/20/20__334.jpg,20,,uncertain,Several partly occluded notes without independently legible denominations

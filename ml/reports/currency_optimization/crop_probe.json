@@ -1,0 +1,45 @@
+{
+  "sample_seed": 42,
+  "per_folder_label": {
+    "10": {
+      "frames": 5,
+      "crop": 1
+    },
+    "100": {
+      "frames": 5,
+      "crop": 1
+    },
+    "20": {
+      "frames": 5,
+      "crop": 1
+    },
+    "200": {
+      "frames": 5,
+      "crop": 1
+    },
+    "2000": {
+      "frames": 5,
+      "crop": 0
+    },
+    "50": {
+      "frames": 5,
+      "crop": 0
+    },
+    "500": {
+      "frames": 5,
+      "crop": 1
+    },
+    "background": {
+      "frames": 5,
+      "crop": 0
+    }
+  },
+  "frames": 40,
+  "crop_triggers": 5,
+  "paired_baseline_probe": {
+    "full_frame_correct": 35,
+    "crop_or_fallback_correct": 36,
+    "crop_fixed": 1,
+    "crop_broke": 0
+  }
+}

@@ -1,0 +1,95 @@
+{
+  "architecture": "torchvision.mobilenet_v3_small",
+  "pretrained": "MobileNet_V3_Small_Weights.IMAGENET1K_V1",
+  "torch": "2.15.0",
+  "torchvision": "0.29.2",
+  "input_size": [
+    224,
+    224
+  ],
+  "input_policy": "EXIF transpose, RGB, aspect-fit and centered ImageNet-mean padding",
+  "normalization": {
+    "mean": [
+      0.485,
+      0.456,
+      0.406
+    ],
+    "std": [
+      0.229,
+      0.224,
+      0.225
+    ]
+  },
+  "augmentation": {
+    "rotation_degrees": 9,
+    "scale": [
+      0.88,
+      1.03
+    ],
+    "perspective_scale": 0.14,
+    "perspective_probability": 0.25,
+    "brightness": 0.18,
+    "contrast": 0.18,
+    "blur_kernel": 3,
+    "blur_sigma": [
+      0.2,
+      0.9
+    ],
+    "blur_probability": 0.15,
+    "low_light": {
+      "probability": 0.35,
+      "gamma": [
+        1.15,
+        1.65
+      ],
+      "brightness": [
+        0.78,
+        0.98
+      ],
+      "contrast": [
+        0.88,
+        1.12
+      ]
+    }
+  },
+  "class_to_index": {
+    "10": 0,
+    "20": 1,
+    "50": 2,
+    "100": 3,
+    "200": 4,
+    "500": 5,
+    "2000": 6,
+    "background": 7
+  },
+  "epochs": 4,
+  "head_epochs": 2,
+  "batch_size": 32,
+  "workers": 2,
+  "seed": 42,
+  "optimizer": "AdamW",
+  "loss": "cross_entropy",
+  "weight_decay": 0.0001,
+  "learning_rates": {
+    "head": 0.001,
+    "finetune_head": 0.0003,
+    "finetune_features": 0.0001
+  },
+  "unfreeze_feature_index": 8,
+  "scheduler": {
+    "name": "ReduceLROnPlateau",
+    "factor": 0.5,
+    "patience": 2,
+    "min_lr": 1e-06
+  },
+  "early_stopping_patience": 5,
+  "limit_batches": null,
+  "manifest_sha256": {
+    "train.csv": "8ae85377482c19844d3f7b5ddc261cd81a7124a1cdd6de1c8dacae378bfabee2",
+    "validation.csv": "7e5ccf27f1653711348be0ddfe975e1196000589980d1ebde07bd6b57d3047f7"
+  },
+  "examples": {
+    "train": 2328,
+    "validation": 534
+  }
+}

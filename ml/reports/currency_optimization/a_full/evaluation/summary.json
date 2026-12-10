@@ -1,0 +1,125 @@
+{
+  "validation_images": 534,
+  "correct": 464,
+  "incorrect": 70,
+  "top1_accuracy": 0.8689138576779026,
+  "top2_accuracy": 0.9456928838951311,
+  "macro_f1": 0.8682910527436088,
+  "background_false_accepts": 1,
+  "background_support": 60,
+  "background_false_acceptance": 0.016666666666666666,
+  "banknote_false_rejections": 6,
+  "banknote_support": 474,
+  "banknote_false_rejection": 0.012658227848101266,
+  "mean_confidence_correct": 0.9063182769279028,
+  "mean_confidence_incorrect": 0.6860273799725941,
+  "median_confidence_correct": 0.9782859683036804,
+  "median_confidence_incorrect": 0.6747335195541382,
+  "ece_10_equal_width": 0.022143053428064104,
+  "denomination_confusions": [
+    {
+      "actual": "20",
+      "prediction": "10",
+      "count": 10
+    },
+    {
+      "actual": "100",
+      "prediction": "50",
+      "count": 10
+    },
+    {
+      "actual": "50",
+      "prediction": "200",
+      "count": 6
+    },
+    {
+      "actual": "10",
+      "prediction": "50",
+      "count": 5
+    },
+    {
+      "actual": "500",
+      "prediction": "100",
+      "count": 5
+    },
+    {
+      "actual": "50",
+      "prediction": "100",
+      "count": 3
+    },
+    {
+      "actual": "100",
+      "prediction": "10",
+      "count": 3
+    },
+    {
+      "actual": "2000",
+      "prediction": "50",
+      "count": 3
+    },
+    {
+      "actual": "2000",
+      "prediction": "500",
+      "count": 3
+    },
+    {
+      "actual": "10",
+      "prediction": "100",
+      "count": 2
+    },
+    {
+      "actual": "20",
+      "prediction": "50",
+      "count": 2
+    },
+    {
+      "actual": "20",
+      "prediction": "2000",
+      "count": 2
+    },
+    {
+      "actual": "200",
+      "prediction": "10",
+      "count": 2
+    },
+    {
+      "actual": "200",
+      "prediction": "50",
+      "count": 2
+    },
+    {
+      "actual": "50",
+      "prediction": "10",
+      "count": 1
+    },
+    {
+      "actual": "50",
+      "prediction": "2000",
+      "count": 1
+    },
+    {
+      "actual": "100",
+      "prediction": "2000",
+      "count": 1
+    },
+    {
+      "actual": "500",
+      "prediction": "10",
+      "count": 1
+    },
+    {
+      "actual": "2000",
+      "prediction": "20",
+      "count": 1
+    }
+  ],
+  "darkest_quarter": {
+    "support": 134,
+    "correct": 101,
+    "accuracy": 0.753731343283582,
+    "remaining_accuracy": 0.9075,
+    "maximum_luminance_proxy": 85.79017857142857
+  },
+  "checkpoint_sha256": "ea43efe27f87d9a34e3bcb3b033eff6c2af62684d9790ecd257c7f96bfbd7d70",
+  "validation_manifest_sha256": "7e5ccf27f1653711348be0ddfe975e1196000589980d1ebde07bd6b57d3047f7"
+}

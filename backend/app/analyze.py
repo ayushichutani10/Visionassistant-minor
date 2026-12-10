@@ -71,7 +71,7 @@ def analyze(
     settings = request.app.state.settings
     info = validate_image(image.file, settings.max_upload_bytes)
     processed = preprocess_image(image.file, settings.preprocessing)
-    outcome = route_analysis(mode, processed, query)
+    outcome = route_analysis(mode, processed, query, source=image.file)
     response.status_code = ROUTING_STATUS_CODES[outcome.status]
     clarification = isinstance(outcome, Clarification)
     return AnalyzeResponse(
