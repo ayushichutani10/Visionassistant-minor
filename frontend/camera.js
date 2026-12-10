@@ -24,9 +24,12 @@ const cameraErrors = {
 
 let cameraStream = null;
 let cameraRequest = null;
+let pendingCameraAccess = null;
 let capturedImageUrl = null;
+let capturedImageBlob = null;
 let captureRequest = null;
 let cameraPhase = "off";
+let cameraOutcome = { code: "off", message: "" };
 
 function hasCameraFrame(video) {
   return video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0;
@@ -60,7 +63,7 @@ function updateCameraControls() {
   const live = cameraPhase === "live";
   const reviewing = cameraPhase === "review";
   const available = {
-    start: cameraPhase === "off" && !cameraRequest,
+    start: cameraPhase === "off" && !cameraRequest && !pendingCameraAccess,
     stop: cameraPhase !== "off",
     switch: live && !captureRequest,
     capture: live && !captureRequest && hasCameraFrame(cameraVideo),
@@ -72,7 +75,8 @@ function updateCameraControls() {
   }
 }
 
-function setCameraState(phase, label, message) {
+function setCameraState(phase, label, message, code = phase) {
+  cameraOutcome = { code, message };
   cameraPhase = phase;
   cameraState.textContent = label;
   cameraVideo.hidden = phase !== "live" && phase !== "previewing";
@@ -80,6 +84,9 @@ function setCameraState(phase, label, message) {
   cameraPlaceholder.hidden = !cameraVideo.hidden || !cameraImage.hidden;
   if (cameraMessage.textContent !== message) {
     cameraMessage.textContent = message;
+    if (phase !== "opening" && phase !== "previewing") {
+      document.dispatchEvent(new CustomEvent("visionassistant:camera", { detail: cameraOutcome }));
+    }
   }
   updateCameraControls();
 }
@@ -93,6 +100,7 @@ function releaseCameraStream() {
 
 function releaseCapturedImage() {
   captureRequest = null;
+  capturedImageBlob = null;
   if (capturedImageUrl) {
     cameraImage.removeAttribute("src");
     URL.revokeObjectURL(capturedImageUrl);
@@ -100,47 +108,105 @@ function releaseCapturedImage() {
   }
 }
 
-function stopCamera(message = "Camera stopped. Select Start Camera to restart.") {
+function stopCamera(message = "Camera stopped. Select Start Camera to restart.", code = "stopped") {
   const waitingForPermission = cameraRequest?.openingDevice;
-  if (waitingForPermission) {
-    cameraRequest.canceledWhileOpening = true;
-  }
   cameraRequest?.abort();
   releaseCameraStream();
   releaseCapturedImage();
   setCameraState("off", "Camera off", waitingForPermission
     ? "Camera stopped. Dismiss or respond to the browser prompt before starting again."
-    : message);
+    : message, code);
 }
 
-async function playCameraPreview(signal) {
-  let timeout;
+// The current JPEG remains available for a future feature pipeline until discarded.
+function getCapturedCameraImage() {
+  return capturedImageBlob;
+}
+
+async function withCameraDeadline(operation, signal, duration, timeoutCode) {
+  let timer;
   let cancel;
   try {
-    await Promise.race([
-      cameraVideo.play(),
+    return await Promise.race([
+      operation,
       new Promise((_, reject) => {
-        cancel = () => reject(new Error("Camera preview canceled."));
+        cancel = () => reject(new DOMException("Camera operation canceled.", "AbortError"));
+        if (signal.aborted) {
+          cancel();
+          return;
+        }
         signal.addEventListener("abort", cancel, { once: true });
-        timeout = setTimeout(() => reject(new Error("Camera preview timed out.")), 10000);
+        timer = setTimeout(() => reject(new DOMException("Camera initialization timed out.", timeoutCode)), duration);
       })
     ]);
   } finally {
-    clearTimeout(timeout);
-    signal.removeEventListener("abort", cancel);
+    clearTimeout(timer);
+    if (cancel) {
+      signal.removeEventListener("abort", cancel);
+    }
   }
 }
 
-async function startCamera({ switching = false, resuming = false } = {}) {
-  if (cameraRequest) {
+async function playCameraPreview(signal, freshFrame) {
+  const frameEvents = ["loadeddata", "canplay", "resize", "playing", "timeupdate"];
+  const previousTime = cameraVideo.currentTime;
+  let checkFrame;
+  let frameCallback;
+  try {
+    const frame = new Promise(resolve => {
+      checkFrame = () => {
+        if (hasCameraFrame(cameraVideo) && (!freshFrame || cameraVideo.currentTime > previousTime)) {
+          resolve();
+        }
+      };
+      if (freshFrame && typeof cameraVideo.requestVideoFrameCallback === "function") {
+        frameCallback = cameraVideo.requestVideoFrameCallback(checkFrame);
+      }
+      for (const event of frameEvents) {
+        cameraVideo.addEventListener(event, checkFrame);
+      }
+    });
+    const playback = cameraVideo.play();
+    checkFrame();
+    await withCameraDeadline(Promise.all([playback, frame]), signal, 10000, "FrameTimeout");
+  } finally {
+    if (frameCallback !== undefined) {
+      cameraVideo.cancelVideoFrameCallback(frameCallback);
+    }
+    for (const event of frameEvents) {
+      cameraVideo.removeEventListener(event, checkFrame);
+    }
+  }
+}
+
+async function requestCameraStream(constraints, request) {
+  const access = navigator.mediaDevices.getUserMedia({ video: constraints, audio: false });
+  pendingCameraAccess = access;
+  request.openingDevice = true;
+  const stream = access.then(value => {
+    if (request.signal.aborted) {
+      value.getTracks().forEach(track => track.stop());
+      return null;
+    }
+    return value;
+  }).finally(() => {
+    pendingCameraAccess = null;
+    request.openingDevice = false;
+    updateCameraControls();
+  });
+  return withCameraDeadline(stream, request.signal, 20000, "AccessTimeout");
+}
+
+async function startCamera({ switching = false, resuming = false, freshFrame = false, facing, fromVoice = false } = {}) {
+  if (cameraRequest || pendingCameraAccess) {
     return;
   }
   if (!window.isSecureContext) {
-    setCameraState("off", "Camera unavailable", "Camera access requires HTTPS or localhost. Open the dashboard there and try again.");
+    setCameraState("off", "Camera unavailable", "Camera access requires HTTPS or localhost. Open the dashboard there and try again.", "insecure");
     return;
   }
   if (typeof navigator.mediaDevices?.getUserMedia !== "function") {
-    setCameraState("off", "Camera unavailable", "This browser does not support camera access. Try another browser with camera support.");
+    setCameraState("off", "Camera unavailable", "This browser does not support camera access. Try another browser with camera support.", "unsupported");
     return;
   }
 
@@ -153,21 +219,20 @@ async function startCamera({ switching = false, resuming = false } = {}) {
 
   try {
     if (!resuming) {
-      const constraints = switching ? await getNextCameraConstraints() : preferredCamera;
+      const constraints = facing ? { facingMode: { exact: facing } }
+        : switching ? await getNextCameraConstraints() : preferredCamera;
       if (signal.aborted) {
         return;
       }
       if (!constraints) {
-        setCameraState("live", "Camera live", "No other camera is available.");
+        setCameraState("live", "Camera live", "No other camera is available.", "noAlternative");
         return;
       }
       releaseCameraStream();
       setCameraState("opening", "Camera starting", cameraMessage.textContent);
-      request.openingDevice = true;
-      const stream = await navigator.mediaDevices.getUserMedia({ video: constraints, audio: false });
-      request.openingDevice = false;
+      const stream = await requestCameraStream(constraints, request);
       if (signal.aborted) {
-        stream.getTracks().forEach(track => track.stop());
+        stream?.getTracks().forEach(track => track.stop());
         return;
       }
       cameraStream = stream;
@@ -177,28 +242,35 @@ async function startCamera({ switching = false, resuming = false } = {}) {
       }
       track.addEventListener("ended", () => {
         if (cameraStream === stream) {
-          stopCamera("Camera disconnected. Reconnect it, then select Start Camera.");
+          stopCamera("Camera disconnected. Reconnect it, then select Start Camera.", "disconnected");
         }
       }, { once: true });
       cameraVideo.srcObject = stream;
     }
 
     setCameraState("previewing", "Camera starting", cameraMessage.textContent);
-    await playCameraPreview(signal);
+    await playCameraPreview(signal, freshFrame);
     if (!signal.aborted) {
-      setCameraState("live", "Camera live", "Live preview ready. Select Capture Image to take a photo.");
+      setCameraState("live", "Camera live", "Live preview ready. Select Capture Image to take a photo.", "ready");
+      return true;
     }
   } catch (error) {
     if (!signal.aborted) {
+      request.abort();
       releaseCameraStream();
-      setCameraState("off", "Camera unavailable", cameraErrors[error.name]
-        ?? "The camera could not start. Check that it is connected, then select Start Camera to try again.");
+      releaseCapturedImage();
+      const messages = {
+        FrameTimeout: "The camera did not deliver a usable video frame in time. Select Start Camera to try again.",
+        AccessTimeout: "Camera access timed out. Respond to or dismiss the browser prompt, then select Start Camera."
+      };
+      const manualAccess = fromVoice && ["NotAllowedError", "SecurityError"].includes(error.name);
+      setCameraState("off", "Camera unavailable", manualAccess
+        ? "Allow camera access, then select Start Camera manually and try your voice command again."
+        : messages[error.name] ?? cameraErrors[error.name]
+        ?? "The camera could not start. Check that it is connected, then select Start Camera to try again.", error.name);
     }
   } finally {
     cameraRequest = null;
-    if (request.canceledWhileOpening) {
-      setCameraState("off", "Camera off", "Camera stopped. Select Start Camera to restart.");
-    }
     updateCameraControls();
   }
 }
@@ -239,12 +311,18 @@ async function showCapturedImage() {
     if (captureRequest !== request || cameraStream !== stream) {
       return;
     }
-    capturedImageUrl = URL.createObjectURL(blob);
-    cameraImage.src = capturedImageUrl;
-    setCameraState("review", "Image captured", "Image captured. Select Retake Image to return to the live preview.");
+    const imageUrl = URL.createObjectURL(blob);
+    if (capturedImageUrl) {
+      URL.revokeObjectURL(capturedImageUrl);
+    }
+    capturedImageBlob = blob;
+    capturedImageUrl = imageUrl;
+    cameraImage.src = imageUrl;
+    setCameraState("review", "Image captured", "Image captured. Select Retake Image to return to the live preview.", "captured");
+    return true;
   } catch {
     if (captureRequest === request) {
-      setCameraState("live", "Camera live", "The image could not be captured. Select Capture Image to try again.");
+      setCameraState(capturedImageBlob ? "review" : "live", "Capture failed", "The image could not be captured. Select Capture Image or Retake Image to try again.", "captureFailed");
     }
   } finally {
     if (captureRequest === request) {
@@ -264,15 +342,70 @@ const cameraActions = {
     return startCamera({ resuming: true });
   }
 };
+async function runCameraControl(action) {
+  if (cameraControls[action]?.getAttribute("aria-disabled") !== "false") {
+    return false;
+  }
+  await cameraActions[action]();
+  return true;
+}
+
 for (const [action, button] of Object.entries(cameraControls)) {
-  button.addEventListener("click", () => {
-    if (button.getAttribute("aria-disabled") === "false") {
-      cameraActions[action]();
-    }
-  });
+  button.addEventListener("click", () => runCameraControl(action));
 }
 
 cameraVideo.addEventListener("loadeddata", updateCameraControls);
 cameraVideo.addEventListener("resize", updateCameraControls);
 window.addEventListener("pagehide", () => stopCamera());
 updateCameraControls();
+
+// Voice workflows share the same camera lifecycle and JPEG capture as the buttons.
+async function runVoiceCameraAction(action, signal) {
+  if (signal.aborted || cameraRequest || pendingCameraAccess || captureRequest) {
+    return { code: "busy", message: "The camera is busy. Wait for the current action to finish and try again." };
+  }
+
+  if (action === "stop") {
+    stopCamera();
+    return cameraOutcome;
+  }
+
+  if (action === "front" || action === "back") {
+    const facing = action === "front" ? "user" : "environment";
+    const currentFacing = cameraStream?.getVideoTracks()[0]?.getSettings().facingMode;
+    if (cameraPhase === "live" && currentFacing === facing) {
+      return { code: "ready", message: "The requested camera is already ready." };
+    }
+    releaseCapturedImage();
+    await startCamera({ facing, fromVoice: true });
+    return cameraOutcome;
+  }
+
+  if (action === "switch") {
+    if (cameraPhase !== "live") {
+      return { code: "unavailable", message: "Start the camera before switching cameras." };
+    }
+    await startCamera({ switching: true, fromVoice: true });
+    return cameraOutcome;
+  }
+
+  if (action === "start" && cameraPhase === "live" && hasCameraFrame(cameraVideo)) {
+    return { code: "ready", message: "The camera is already ready." };
+  }
+  if (action === "capture" && cameraPhase === "review") {
+    return { code: "alreadyCaptured", message: "An image is already captured. Say Retake Image to take a new photo." };
+  }
+
+  if (cameraPhase === "off") {
+    await startCamera({ fromVoice: true });
+  } else if (cameraPhase === "review" || !hasCameraFrame(cameraVideo)) {
+    await startCamera({ resuming: true, freshFrame: action === "retake", fromVoice: true });
+  }
+
+  if (!signal.aborted && cameraPhase === "live" && (action === "capture" || action === "retake")) {
+    if (!await runCameraControl("capture")) {
+      return { code: "captureFailed", message: "A camera frame is unavailable. Wait for the preview and try again." };
+    }
+  }
+  return cameraOutcome;
+}

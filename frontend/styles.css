@@ -209,6 +209,16 @@ p strong { color: var(--text); }
 .mic-icon::before { top: -.17rem; width: .35rem; height: .78rem; border-radius: 1rem; }
 .mic-icon::after { bottom: -.3rem; width: 2px; height: .3rem; }
 #voice-note { margin-top: .45rem; font-size: .9rem; }
+#voice-status, #voice-transcript-line, .speech-settings { margin-top: .75rem; }
+.speech-settings summary {
+  padding: .65rem .75rem;
+  border: 1px solid var(--border);
+  border-radius: .65rem;
+}
+.speech-settings > p { margin-top: .65rem; }
+.speech-settings [hidden] { display: none; }
+#voice-command-examples details { margin-top: .65rem; }
+#voice-command-examples ul { padding-inline-start: 1.4rem; }
 
 .panel-header {
   display: flex;
@@ -263,13 +273,13 @@ p strong { color: var(--text); }
   background: var(--inset);
 }
 .preview [hidden] { display: none; }
-.camera-controls {
+.camera-controls, .voice-buttons {
   display: flex;
   flex-wrap: wrap;
   gap: .65rem;
   margin-top: 1rem;
 }
-.camera-controls button {
+.camera-controls button, .voice-buttons button {
   flex: 1 1 8rem;
   min-width: 48px;
   padding: .55rem .7rem;
@@ -279,8 +289,16 @@ p strong { color: var(--text); }
   color: var(--text);
   font-weight: 650;
 }
-.camera-controls button[aria-disabled="true"] {
+.camera-controls button[aria-disabled="true"],
+.voice-buttons button[aria-disabled="true"] {
   border-style: dashed;
+  color: var(--muted);
+  cursor: default;
+}
+#microphone[aria-disabled="true"] {
+  border-style: dashed;
+  border-color: var(--border);
+  background: var(--inset);
   color: var(--muted);
   cursor: default;
 }

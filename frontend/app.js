@@ -5,7 +5,7 @@ const featureMessages = {
   ocr: "No results. OCR processing is unavailable.",
   currency: "No results. Currency recognition processing is unavailable.",
   expiry: "No results. Expiry date detection processing is unavailable.",
-  voice: "Voice assistant placeholder. Microphone access and voice recognition are unavailable."
+  voice: "Use Start Listening to give a command, or open Voice command help for examples."
 };
 
 const featureButtons = [...document.querySelectorAll("[data-feature]")];
@@ -57,17 +57,12 @@ function selectFeature(selectedButton) {
     resultFeature.textContent = label;
     resultMessage.textContent = message;
   }
-  statusMessage.textContent = "Feature selected.";
+  statusMessage.textContent = `${label} selected.`;
+  document.dispatchEvent(new CustomEvent("visionassistant:feature", { detail: { label, message, feature: selectedButton.dataset.feature } }));
 }
 
 featureButtons.forEach(button => {
   button.addEventListener("click", () => selectFeature(button));
-});
-
-const voiceFeature = document.querySelector('[data-feature="voice"]');
-document.querySelector("#microphone").addEventListener("click", () => {
-  selectFeature(voiceFeature);
-  statusMessage.textContent = "Microphone unavailable.";
 });
 
 textSize.addEventListener("change", () => {
