@@ -4,6 +4,7 @@ from threading import Lock
 from time import perf_counter
 from typing import BinaryIO, Literal
 
+from ..language import CURRENCY_MESSAGES, Language
 from ..config import CurrencySettings, load_currency_settings
 from ..schemas import CurrencyResult, ServiceResult, ServiceWarning
 from ._placeholder import unavailable_result
@@ -13,33 +14,10 @@ from .preprocessing import PreprocessedImage
 logger = logging.getLogger(__name__)
 AMBIGUITY_MARGIN = 0.10
 _classifier_lock = Lock()
-Language = Literal["en", "hi", "ta"]
 Rejection = Literal["background", "low_confidence", "ambiguous"]
 
-_RESPONSES = {
-    "en": {
-        "recognized": "This appears to be a {denomination} rupee note.",
-        "background": "I couldn't find an Indian banknote in the image.",
-        "low_confidence": "I couldn't read the denomination confidently. Try showing one whole note in better light.",
-        "ambiguous": "I couldn't distinguish the denomination. Try a clearer photo of one whole note.",
-    },
-    "hi": {
-        "recognized": "यह {denomination} रुपये का नोट लगता है।",
-        "background": "तस्वीर में मुझे कोई भारतीय नोट नहीं मिला।",
-        "low_confidence": "मैं नोट का मूल्य पक्के तौर पर नहीं पढ़ सका। बेहतर रोशनी में एक पूरा नोट दिखाएँ।",
-        "ambiguous": "मैं नोट का मूल्य तय नहीं कर सका। एक पूरे नोट की साफ़ तस्वीर लें।",
-    },
-    "ta": {
-        "recognized": "இது {denomination} ரூபாய் நோட்டு போலத் தெரிகிறது.",
-        "background": "படத்தில் இந்திய ரூபாய் நோட்டு எதுவும் தெரியவில்லை.",
-        "low_confidence": "நோட்டின் மதிப்பை உறுதியாகப் படிக்க முடியவில்லை. நல்ல வெளிச்சத்தில் ஒரு முழு நோட்டைக் காட்டுங்கள்.",
-        "ambiguous": "நோட்டின் மதிப்பைத் தீர்மானிக்க முடியவில்லை. ஒரு முழு நோட்டைத் தெளிவாகப் படம் எடுங்கள்.",
-    },
-}
-
-
 def spoken_currency(result: CurrencyResult, language: Language = "en") -> str:
-    templates = _RESPONSES.get(language, _RESPONSES["en"])
+    templates = CURRENCY_MESSAGES[language]
     return templates[result.rejection_reason or "recognized"].format(denomination=result.denomination)
 
 

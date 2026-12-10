@@ -1,27 +1,33 @@
 from math import isfinite
+from dataclasses import replace
 from threading import Lock
 from time import perf_counter
 
 from PIL import Image
 
 from ..config import OCRSettings, load_ocr_settings
+from ..language import LANGUAGE_CODES, Language
 from ..schemas import BoundingBox, ImageDimensions, OCRResult, ServiceResult, ServiceWarning, TextRegion
 from .preprocessing import PreprocessedImage
 
 EMPTY_RESPONSE = "No readable text was detected. Try moving closer or improving the lighting."
 UNCERTAIN_RESPONSE = "Some text may be missing or inaccurate."
 UNCERTAINTY_THRESHOLD = 0.75
-_LANGUAGE_CODES = {"en": "eng", "hi": "hin"}
 _reader_lock = Lock()
 _reader = None
+_reader_settings = None
+
+
+class MissingOCRWeights(FileNotFoundError):
+    pass
 
 
 def _load_reader(settings: OCRSettings):
-    languages = [_LANGUAGE_CODES[language] for language in settings.languages]
+    languages = [LANGUAGE_CODES[language] for language in settings.languages]
     for language in languages:
         model = settings.model_dir / f"{language}.traineddata"
         if not model.is_file():
-            raise FileNotFoundError(f"Expected a local OCR model at {model}")
+            raise MissingOCRWeights(f"Expected a local OCR model at {model}")
 
     from tesserocr import OEM, PSM, PyTessBaseAPI
 
@@ -53,13 +59,16 @@ def _read_lines(reader, image: Image.Image):
         reader.Clear()
 
 
-def recognize_text(image: PreprocessedImage) -> OCRResult:
+def recognize_text(image: PreprocessedImage, *, languages: tuple[Language, ...] | None = None) -> OCRResult:
     """Recognize ordered text regions on a validated, preprocessed image."""
-    global _reader
+    global _reader, _reader_settings
     with _reader_lock:
         settings = load_ocr_settings()
-        if _reader is None:
+        if languages is not None:
+            settings = replace(settings, languages=languages)
+        if _reader is None or settings != _reader_settings:
             _reader = _load_reader(settings)
+            _reader_settings = settings
         lines = _read_lines(_reader, image.resized)
 
     width, height = image.original.size
@@ -90,7 +99,9 @@ def recognize_text(image: PreprocessedImage) -> OCRResult:
     )
 
 
-def analyze(image: PreprocessedImage, query: str | None = None) -> ServiceResult:
+def analyze(
+    image: PreprocessedImage, query: str | None = None, *, languages: tuple[Language, ...] | None = None
+) -> ServiceResult:
     started = perf_counter()
     if not isinstance(image, PreprocessedImage) or (query is not None and not isinstance(query, str)):
         return ServiceResult(
@@ -103,7 +114,7 @@ def analyze(image: PreprocessedImage, query: str | None = None) -> ServiceResult
             processing_time_ms=(perf_counter() - started) * 1000,
         )
 
-    result = recognize_text(image)
+    result = recognize_text(image, languages=languages) if languages else recognize_text(image)
     warnings = list(image.quality.warnings)
     confidence = None
     spoken_response = EMPTY_RESPONSE

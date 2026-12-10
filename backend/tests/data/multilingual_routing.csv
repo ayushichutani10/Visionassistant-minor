@@ -37,7 +37,7 @@ Tamil,உரையைப் படிக்க வேண்டாம்; நோ�
 Tamil,என்ன செய்ய முடியும்?,help,
 Tamil,இதை மொழிபெயர்,unsupported,
 Tamil,உரையைப் படி மற்றும் பணத்தை அடையாளம் காண்,ambiguous,
-Tamil,தமிழ் எழுத்தைப் படி,unsupported,
+Tamil,தமிழ் எழுத்தைப் படி,text_recognition,ocr
 Tamil,இது என்ன?,ambiguous,
 Hinglish,Ye note kitne rupaye ka hai?,currency_recognition,currency
 Hinglish,Is par kya likha hai?,text_recognition,ocr
@@ -65,7 +65,7 @@ Mixed,Describe the scene मेरे सामने,scene_description,detectio
 Mixed,What denomination is இந்த நோட்டு?,currency_recognition,currency
 Mixed,Text मत पढ़ो; identify the currency,currency_recognition,currency
 Mixed,Read the text and check காலாவதி தேதி,ambiguous,
-Mixed,Read Tamil text please,unsupported,
+Mixed,Read Tamil text please,text_recognition,ocr
 Mixed,பலகையைப் படி; check the expiry date,ambiguous,
 Other,今何が見えますか,unsupported,
 Other,ما هذا الشيء,unsupported,

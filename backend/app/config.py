@@ -7,6 +7,8 @@ from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
 
+from .language import LANGUAGE_CODES, normalize_ocr_languages
+
 DEFAULT_CORS_ORIGINS = ",".join(
     f"http://{host}:{port}"
     for host in ("localhost", "127.0.0.1")
@@ -74,8 +76,8 @@ class OCRSettings:
     confidence: float
 
     def __post_init__(self):
-        if not self.languages or any(lang not in {"en", "hi"} for lang in self.languages):
-            raise ValueError("OCR_LANGUAGES must contain en, hi, or both")
+        if not self.languages or any(lang not in LANGUAGE_CODES for lang in self.languages):
+            raise ValueError("OCR_LANGUAGES must contain one or more of en, hi, and ta")
         if not 0 <= self.confidence <= 1:
             raise ValueError("OCR_CONFIDENCE must be between 0 and 1")
 
@@ -84,7 +86,7 @@ class OCRSettings:
 def load_ocr_settings() -> OCRSettings:
     load_dotenv()
     default_dir = Path(__file__).resolve().parents[2] / "ml/models/ocr"
-    languages = tuple(dict.fromkeys(value.strip().lower() for value in getenv("OCR_LANGUAGES", "en,hi").split(",")))
+    languages = normalize_ocr_languages(getenv("OCR_LANGUAGES", "en,hi"))
     return OCRSettings(
         model_dir=Path(getenv("OCR_MODEL_DIR", str(default_dir))).expanduser().resolve(),
         languages=languages,

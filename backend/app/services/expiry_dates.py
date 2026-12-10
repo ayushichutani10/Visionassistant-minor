@@ -2,24 +2,28 @@
 
 import calendar
 import re
+import unicodedata
 from datetime import date, timedelta
 
 from ..config import ExpirySettings
+from ..language import MONTH_NAMES
 from ..schemas import DateCandidate, DateClassification, ExpiryResult, OCRResult, TextRegion
 
 _LABELS = {
-    "manufacturing": r"mfg(?:[.]?\s*date)?|mfd|manufactur(?:ed|ing\s+date)(?:\s+on)?|निर्माण(?:\s+तिथि)?|தயாரிப்பு தேதி",
-    "packaging": r"pkd|packed\s+on|पैकिंग\s+तिथि|பொதி செய்த தேதி",
-    "best_before": r"best[\s-]+before(?:\s+end)?|bb|इससे पहले बेहतर|சிறந்த பயன்பாட்டு தேதி",
-    "use_by": r"use[\s-]+by|use\s+within|उपयोग\s+की\s+अंतिम\s+तिथि|பயன்படுத்த வேண்டிய தேதி",
-    "expiry": r"exp(?:[.]?\s*date)?|expiry(?:\s+date)?|expires?(?:\s+on)?|expiration(?:\s+date)?|समाप्ति(?:\s+तिथि)?|காலாவதி(?:\s+தேதி)?",
+    "manufacturing": r"mfg(?:[.]?\s*date)?|mfd|manufactur(?:ed|ing\s+date)(?:\s+on)?|(?:निर्माण|उत्पादन)(?:\s+(?:तिथि|तारीख|दिनांक))?|(?:தயாரிப்பு|உற்பத்தி)\s+தேதி",
+    "packaging": r"pkd|packed\s+on|पैकिंग\s+(?:तिथि|तारीख|दिनांक)|(?:பொதி செய்த|பொதியிட்ட)\s+தேதி",
+    "best_before": r"best[\s-]+before(?:\s+end)?|bb|इससे\s+पहले\s+बेहतर|सर्वोत्तम\s+उपयोग\s+तिथि|சிறந்த\s+பயன்பாட்டு\s+தேதி",
+    "use_by": r"use[\s-]+by|use\s+within|उपयोग\s+की\s+अंतिम\s+(?:तिथि|तारीख|दिनांक)|பயன்படுத்த\s+வேண்டிய\s+(?:கடைசி\s+)?தேதி",
+    "expiry": r"exp(?:[.]?\s*date)?|expiry(?:\s+date)?|expires?(?:\s+on)?|expiration(?:\s+date)?|समाप्ति(?:\s+(?:तिथि|तारीख|दिनांक))?|காலாவதி(?:\s+தேதி)?",
 }
 _LABEL = re.compile(r"(?<!\w)(?:" + "|".join(f"(?P<{name}>{pattern})" for name, pattern in _LABELS.items())
                     + r")(?!\w)", re.IGNORECASE)
 _EXPIRY_KINDS = {"expiry", "use_by", "best_before"}
-_MONTH_NAMES = "january february march april may june july august september october november december".split()
+_MONTH_NAMES = [month.lower() for month in MONTH_NAMES["en"]]
 _MONTHS = {alias: i for i, month in enumerate(_MONTH_NAMES, 1) for alias in (month, month[:3])}
-_MONTHS["sept"] = 9
+for language in ("hi", "ta"):
+    _MONTHS.update({name: index for index, name in enumerate(MONTH_NAMES[language], 1)})
+_MONTHS.update({"sept": 9, "फरवरी": 2, "सितम्बर": 9, "नवम्बर": 11, "दिसम्बर": 12})
 _MONTH = "(?:" + "|".join(sorted(_MONTHS, key=len, reverse=True)) + ")(?:[.](?=\\s))?"
 _YEAR = r"[\dOIlLSB]{4}|[\dOIlLSB]{2}"
 _PART = r"[\dOIlLSB]{1,2}"
@@ -101,16 +105,19 @@ def _adjacent(first: TextRegion, second: TextRegion) -> bool:
 def _extract(regions: list[TextRegion], floor: float):
     candidates = []
     instructions = []
+    texts = [unicodedata.normalize("NFC", region.text.translate({0x200C: None, 0x200D: None}))
+             for region in regions]
     for index, region in enumerate(regions):
-        text = region.text
+        text = texts[index]
         labels = list(_LABEL.finditer(text))
         date_matches = [m for m in _DATES.finditer(text) if any(char.isdecimal() for char in m.group())]
         previous = regions[index - 1] if index else None
-        preceding_labels = list(_LABEL.finditer(previous.text)) if previous else []
+        previous_text = texts[index - 1] if previous else ""
+        preceding_labels = list(_LABEL.finditer(previous_text))
         continued_label = None
         if previous and len(preceding_labels) == 1 and _adjacent(previous, region):
             preceding = preceding_labels[0]
-            if _GAP.fullmatch(previous.text[preceding.end():]):
+            if _GAP.fullmatch(previous_text[preceding.end():]):
                 continued_label = preceding
 
         for label_index, label in enumerate(labels):
@@ -120,13 +127,14 @@ def _extract(regions: list[TextRegion], floor: float):
                 continue
             tail = text[label.end():end]
             next_region = regions[index + 1] if index + 1 < len(regions) and end == len(text) else None
+            next_text = texts[index + 1] if next_region else ""
             joined = tail
             score = region.confidence
             relative = _RELATIVE.match(text[label.end():])
             if relative:
                 joined = text[label.end():]
             if relative is None and next_region and _adjacent(region, next_region):
-                combined = tail + " " + next_region.text
+                combined = tail + " " + next_text
                 relative = _RELATIVE.match(combined)
                 if relative:
                     joined, score = combined, min(score, next_region.confidence)
@@ -139,8 +147,8 @@ def _extract(regions: list[TextRegion], floor: float):
                 linked_next = bool(
                     next_region and len(labels) == 1 and _GAP.fullmatch(tail)
                     and _adjacent(region, next_region)
-                    and (next_match := _DATES.search(next_region.text))
-                    and _GAP.fullmatch(next_region.text[:next_match.start()])
+                    and (next_match := _DATES.search(next_text))
+                    and _GAP.fullmatch(next_text[:next_match.start()])
                 )
                 suffix_date = bool(
                     len(labels) == len(date_matches) == 1

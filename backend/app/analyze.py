@@ -7,16 +7,43 @@ from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException
 from starlette.types import Message
 
+from .language import Language, inferred_language, message, normalize_language, normalize_ocr_languages
 from .schemas import (
     AnalysisMode, AnalyzeError, AnalyzeResponse, Clarification, ImageDimensions, ImageMetadata,
-    QueryGuidanceResponse,
+    LanguageMetadata, QueryGuidanceResponse,
 )
 from .services.image_validation import ImageValidationError, validate_image
+from .services import ocr
+from .services.localized_responses import localize_quality, localize_service
 from .services.preprocessing import preprocess_image
 from .services.query_intents import plan_route
 from .services.router import clarify_route, execute_route
 
 MULTIPART_OVERHEAD_BYTES = 2 * 1024 * 1024 + 16 * 1024
+_ERROR_KEYS = {
+    "image: Field required": "missing_image",
+    "Image is empty": "empty_image",
+    "Image content is invalid or corrupted": "invalid_image",
+    "Supported image formats are JPEG, PNG, and WEBP": "unsupported_image",
+    "invalid_language": "invalid_language",
+    "invalid_ocr_languages": "invalid_ocr_languages",
+    "unsupported_ocr_selection": "unsupported_ocr_selection",
+}
+_LANGUAGE_ERRORS = {"invalid_language", "invalid_ocr_languages", "unsupported_ocr_selection"}
+
+
+def _error_detail(detail: str, status: int, language: Language) -> str:
+    if language == "en" and detail not in _LANGUAGE_ERRORS:
+        return detail
+    key = _ERROR_KEYS.get(detail)
+    if key is None:
+        if status == 413:
+            key = "too_large"
+        elif detail.startswith("Image dimensions"):
+            key = "image_dimensions"
+        else:
+            key = "invalid_request"
+    return message(language, key)
 
 
 class AnalyzeRoute(APIRoute):
@@ -36,17 +63,28 @@ class AnalyzeRoute(APIRoute):
                         raise HTTPException(413, "Request exceeds the multipart body size limit")
                 return message
 
+            forwarded = Request(request.scope, receive=receive)
             try:
-                return await handler(Request(request.scope, receive=receive))
+                return await handler(forwarded)
             except RequestValidationError as exc:
                 detail = "; ".join(
                     f"{error['loc'][-1]}: {error['msg']}" for error in exc.errors()
                 )
-                return JSONResponse(AnalyzeError(detail=detail).model_dump(), status_code=422)
+                form = exc.body
+                requested = form.get("language") if hasattr(form, "get") else None
+                try:
+                    language = normalize_language(requested) if isinstance(requested, str) else "en"
+                except ValueError:
+                    language = "en"
+                return JSONResponse(
+                    AnalyzeError(detail=_error_detail(detail, 422, language)).model_dump(), status_code=422
+                )
             except (HTTPException, ImageValidationError) as exc:
                 detail = exc.detail if isinstance(exc, HTTPException) else str(exc)
+                language = getattr(forwarded.state, "response_language", "en")
                 return JSONResponse(
-                    AnalyzeError(detail=str(detail)).model_dump(), status_code=exc.status_code
+                    AnalyzeError(detail=_error_detail(str(detail), exc.status_code, language)).model_dump(),
+                    status_code=exc.status_code,
                 )
 
         return handle
@@ -58,7 +96,7 @@ ROUTING_STATUS_CODES = {"ok": 200, "clarification_required": 200, "not_implement
 
 @router.post(
     "/analyze",
-    form_limits={"max_files": 1, "max_fields": 2},
+    form_limits={"max_files": 1, "max_fields": 4},
     responses={
         **{code: {"model": AnalyzeError} for code in (400, 413, 415, 422)},
         500: {"model": AnalyzeResponse, "description": "Recognition service failed"},
@@ -71,23 +109,47 @@ def analyze(
     image: Annotated[UploadFile | None, File()] = None,
     mode: Annotated[AnalysisMode, Form()] = "auto",
     query: Annotated[str | None, Form(description="Optional user query for recognition")] = None,
+    language: Annotated[str | None, Form(description="Preferred response language")] = None,
+    ocr_languages: Annotated[str | None, Form(description="Comma-separated document OCR languages")] = None,
 ) -> AnalyzeResponse | QueryGuidanceResponse:
     routing = plan_route(mode, query)
+    request.state.response_language = inferred_language(routing.language)
+    try:
+        requested = normalize_language(language) if language is not None else None
+    except ValueError as exc:
+        raise HTTPException(422, "invalid_language") from exc
+    response_language = requested or request.state.response_language
+    request.state.response_language = response_language
+    try:
+        ocr_profile = normalize_ocr_languages(ocr_languages) if ocr_languages is not None else None
+    except ValueError as exc:
+        raise HTTPException(422, "invalid_ocr_languages") from exc
+    if ocr_profile and routing.selected_service not in {"ocr", "expiry"}:
+        raise HTTPException(422, "unsupported_ocr_selection")
+    if ocr_profile is None and routing.preferred_ocr_language:
+        ocr_profile = (routing.preferred_ocr_language,)
+    metadata = LanguageMetadata(requested=requested, detected_query=routing.language, response=response_language)
     if image is None:
         if routing.intent in {"help", "unsupported"}:
-            clarification = clarify_route(routing)
+            clarification = clarify_route(routing, response_language)
             return QueryGuidanceResponse(
                 message=clarification.spoken_response, spoken_response=clarification.spoken_response,
-                clarification=clarification, routing=routing,
+                clarification=clarification, routing=routing, language=metadata,
             )
         raise HTTPException(422, "image: Field required")
     settings = request.app.state.settings
     info = validate_image(image.file, settings.max_upload_bytes)
     processed = preprocess_image(image.file, settings.preprocessing)
-    outcome = execute_route(routing, processed, query, source=image.file)
+    outcome = execute_route(
+        routing, processed, query, source=image.file, language=response_language, ocr_languages=ocr_profile
+    )
+    quality = localize_quality(processed.quality, response_language)
     response.status_code = ROUTING_STATUS_CODES[outcome.status]
     clarification = isinstance(outcome, Clarification)
     if not clarification:
+        outcome = localize_service(outcome, quality, response_language)
+        if routing.selected_service in {"ocr", "expiry"} and outcome.status == "ok":
+            metadata.ocr_languages = ocr_profile or ocr.load_ocr_settings().languages
         routing.availability = {
             "ok": "enabled", "not_implemented": "disabled", "error": "unavailable",
         }[outcome.status]
@@ -96,14 +158,15 @@ def analyze(
         mode=mode,
         image=ImageMetadata(format=info.format, width=info.width, height=info.height),
         processed_size=ImageDimensions(width=processed.resized.width, height=processed.resized.height),
-        quality=processed.quality,
+        quality=quality,
         message=(
             "Image validated. Recognition is not implemented."
-            if outcome.status == "not_implemented"
+            if outcome.status == "not_implemented" and response_language == "en"
             else outcome.spoken_response
         ),
         spoken_response=outcome.spoken_response,
         service_result=None if clarification else outcome,
         clarification=outcome if clarification else None,
         routing=routing,
+        language=metadata,
     )

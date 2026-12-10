@@ -52,13 +52,13 @@ The automated suite uses mocked predictions and needs neither a checkpoint nor G
 
 ### OCR setup
 
-Phase 3.2 uses Tesseract through `tesserocr` and the official `tessdata_fast` LSTM models for English and Hindi. The Apple Silicon wheel bundles Tesseract and Leptonica and installs with the existing requirements command. EasyOCR requires `opencv-python-headless`, which shares the `cv2` namespace with the OpenCV distribution required by Ultralytics. The Tesseract wheel adds no OpenCV or PyTorch dependency. [tesserocr package](https://pypi.org/project/tesserocr/2.13.0/), [EasyOCR requirements](https://github.com/JaidedAI/EasyOCR/blob/v1.7.2/requirements.txt)
+The backend uses Tesseract through `tesserocr` and the official `tessdata_fast` LSTM models for English, Hindi, and Tamil. The Apple Silicon wheel bundles Tesseract and Leptonica and installs with the existing requirements command. EasyOCR requires `opencv-python-headless`, which shares the `cv2` namespace with the OpenCV distribution required by Ultralytics. The Tesseract wheel adds no OpenCV or PyTorch dependency. [tesserocr package](https://pypi.org/project/tesserocr/2.13.0/), [EasyOCR requirements](https://github.com/JaidedAI/EasyOCR/blob/v1.7.2/requirements.txt)
 
 Download the language models once from the repository root. The backend reads local files only and Git ignores `.traineddata` files.
 
 ```sh
 mkdir -p ml/models/ocr
-for lang in eng hin; do
+for lang in eng hin tam; do
   curl -fL "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/${lang}.traineddata" -o "ml/models/ocr/${lang}.traineddata"
 done
 ```
@@ -66,10 +66,10 @@ done
 | Variable | Default | Behavior |
 | --- | --- | --- |
 | `OCR_MODEL_DIR` | `ml/models/ocr` in the repository | Directory containing local model files. Relative overrides resolve from the working directory. |
-| `OCR_LANGUAGES` | `en,hi` | Comma-separated English and Hindi language codes. Use `en` or `hi` for a single language. |
+| `OCR_LANGUAGES` | `en,hi` | Default comma-separated document OCR profile. Set `en,hi,ta` for mixed-script recognition or choose a single language. |
 | `OCR_CONFIDENCE` | `0.50` | Minimum line confidence, from 0 to 1. |
 
-Set environment variables or `.env` before starting the backend. Each worker loads one CPU reader on its first OCR request and reuses it. A missing or unreadable configured model produces the existing HTTP 500 analysis response.
+Set environment variables or `.env` before starting the backend. Each worker lazily loads one CPU reader and serializes its use. Changing the ordered OCR profile reloads the reader. A missing language file produces HTTP 500 with warning code `ocr_weights_unavailable`. The API makes no model downloads. An unreadable model uses the existing service error envelope.
 
 Run the real endpoint in process using local images and known text. The script prints the HTTP status, extracted text, confidence scores, and service timing.
 
@@ -109,6 +109,8 @@ Send a `multipart/form-data` request.
 | `image` | File | Conditional | JPEG, PNG, or WebP image. Required except for recognized help or unsupported requests in `auto`. |
 | `mode` | Text | No | `auto` (default), `ocr`, `currency`, `expiry`, or `object`. Send lowercase values. |
 | `query` | Text | No | User’s question or command. In `auto` mode it determines which service to call. |
+| `language` | Text | No | Preferred response language, `en`, `hi`, `ta`, or an `-IN` alias such as `ta-IN`. |
+| `ocr_languages` | Text | No | Ordered, comma-separated OCR language codes for OCR or expiry. For example, `en,hi,ta` or `ta`. |
 
 Explicit modes take precedence over the query. Use `object` for object detection. The response `mode` echoes the requested mode, and `service_result.service_name` identifies the selected recognition service.
 
@@ -129,7 +131,7 @@ The offline router supports English, Hindi, Tamil, and common Hinglish, Tanglish
 | Board ah read pannunga | `text_recognition` | `ocr` |
 | Do not read the text; identify the currency | `currency_recognition` | `currency` |
 
-Scene description uses the same detector and spoken object summary as object mode. Its output is limited to detected objects. The language field is advisory and leaves OCR model selection and service response language as configured. Router guidance has English, Hindi, and Tamil templates for the corresponding detected language. Other classifications use English guidance. Routing a Tamil command to OCR still uses the configured OCR languages, currently English and Hindi. An automatic request to read Tamil text explicitly receives an unavailable explanation.
+Scene description uses the same detector and spoken object summary as object mode. Its output is limited to detected objects. Detected query language informs response language when there is no explicit preference. Document OCR language is selected separately. A matched `auto` request explicitly asking to read Tamil text selects `ta` unless the caller supplies an OCR profile.
 
 The additive `routing` object appears on completed analysis and guidance responses:
 
@@ -149,6 +151,33 @@ Reasons distinguish explicit mode, a matched intent, help, missing or unclear qu
 The rules cover a bounded command vocabulary. Unseen paraphrases, pronunciation or transcription errors, novel transliterations, and complex negation may need rephrasing. Language identification is heuristic, especially for short or Latin-script queries. Match weights are ordinal rules with no probability interpretation. To reproduce developer-authored evaluation results, run `.venv/bin/python -m backend.evaluate_routing`. The fixture set does not establish real-user accuracy or speech accessibility.
 
 Future callers can use `plan_route` for intent metadata, `service_enabled` for feature policy, and `execute_route` with a validated preprocessed image. The existing registry and structured service outputs remain the execution interface. No agent or network call participates in routing.
+
+### Response and document languages
+
+A supported `language` value takes priority. Without it, Hindi/Hinglish queries choose Hindi and Tamil/Tanglish queries choose Tamil. English, unknown, unsupported, and mixed language classifications fall back to English. Values are case-insensitive and normalized to their base codes. Invalid explicit language selections produce HTTP 422. Response language changes human-readable messages, guidance, expiry date descriptions, and warnings. Object descriptions use localized names and counts for the 80 COCO classes, while structured labels and coordinates remain canonical.
+
+The document OCR profile normally comes from `OCR_LANGUAGES` (`en,hi` by default for existing deployments). Set the environment to `en,hi,ta` for a multilingual default once all three files are installed. For OCR or expiry requests, `ocr_languages` overrides that profile. Hinglish and Tanglish are query classifications and cannot be used as OCR codes. OCR text and region text retain the exact returned Unicode, reading order and coordinates. The backend does not translate document text. Tamil OCR may emit zero-width non-joiners.
+
+```sh
+curl -fS http://127.0.0.1:8000/api/v1/analyze \
+  -F 'mode=ocr' -F 'language=ta-IN' -F 'ocr_languages=en,hi,ta' \
+  -F 'image=@/path/to/label.png'
+```
+
+Example language metadata for this request:
+
+```json
+{
+  "requested": "ta",
+  "detected_query": "unknown",
+  "response": "ta",
+  "ocr_languages": ["en", "hi", "ta"]
+}
+```
+
+This object appears as `language` on analysis and guidance responses. The OCR profile is reported for successful OCR and expiry analysis, and is null for other responses. Error responses retain the existing status and detail fields. Errors before the form language can be determined fall back to English.
+
+See the [frontend integration guide](MULTILINGUAL_FRONTEND.md) for browser speech handling and reproducible OCR checks.
 
 ### Image metadata and quality
 
@@ -299,7 +328,7 @@ Illustrative `service_result` inside an HTTP 200 analysis response:
 
 Rejections also use HTTP 200 and set `recognition_status` to `rejected`, with a null denomination. The service checks for `low_confidence` first, then `ambiguous` if the top two scores differ by less than 0.10, then `background` if the winning class is background. The margin is a provisional heuristic. The confidence field is the top-1 model score, including when a prediction is rejected. Inference timing includes currency input preparation and forward computation and excludes lazy loading and time waiting for the model lock.
 
-The API continues to speak English under the existing language behavior. Hindi and Tamil templates are available to the currency service without changing request fields. Frontend consumers can read the top-level `spoken_response` and should check `recognition_status` before presenting a denomination.
+Currency responses, including disabled and unavailable responses, use the resolved response language. Frontend consumers can read the top-level `spoken_response` and should check `recognition_status` before presenting a denomination.
 
 Run a checkpoint smoke test separately from the automated suite:
 
@@ -311,7 +340,7 @@ For external sample collection and a paired baseline versus Experiment A evaluat
 
 ### Expiry date recognition
 
-Send `mode=expiry` or an expiry-related `auto` query. The backend runs the existing offline English/Hindi OCR reader once. It looks for nearby expiry, use-by, best-before, manufacturing, and packing labels. Abbreviations include `EXP`, `BB`, `MFG`, `MFD`, and `PKD`. Date labels can precede the date on the same line, follow a lone date on that line, or appear in the immediately preceding OCR region if the boxes align. Common Hindi and Tamil label phrases are recognized in OCR text. The API speaks English by default. Hindi and Tamil responses are available as service templates, and Tamil OCR is pending.
+Send `mode=expiry` or an expiry-related `auto` query. The backend runs the shared offline OCR reader once. It looks for nearby expiry, use-by, best-before, manufacturing, and packing labels. Abbreviations include `EXP`, `BB`, `MFG`, `MFD`, and `PKD`. Date labels can precede the date on the same line, follow a lone date on that line, or appear in the immediately preceding OCR region if the boxes align. Common Hindi and Tamil label phrases and month names are recognized. Dates retain their structured precision and are spoken with month names in the resolved response language.
 
 Supported printed formats include `DD/MM/YYYY`, `DD-MM-YYYY`, `DD.MM.YYYY`, `DD/MM/YY`, `MM/YYYY`, `MM/YY`, `YYYY-MM-DD`, `DD MMM YYYY`, and `MMM YYYY`. English full month names, common separators, and variable spacing are supported. If unequal day and month components are both in 1–12, the service reports both possible interpretations and withholds the selected date. Month/year forms such as `10/12` could be partial dates and are also withheld. Other two-digit years are interpreted as 2000–2099 and carry that assumption. Invalid calendar dates and suspected OCR letter/digit confusions are withheld.
 
@@ -454,7 +483,7 @@ For a handled service failure, the analysis response has the same fields as the 
 ### Upload limits and CORS
 
 - The server validates the bytes with Pillow. The filename and declared MIME type can differ from the detected format. Unknown or corrupt bytes can produce HTTP 422, while a recognized unsupported format such as GIF produces HTTP 415.
-- The image file limit defaults to 10 MiB (10,485,760 bytes), configurable with `MAX_UPLOAD_BYTES`. The server checks the file size before decoding and stops reading the multipart request if its total size exceeds the file limit plus 2 MiB and 16 KiB for form fields and framing. The request may contain one file and up to two text fields. Source images must be 1–4,096 pixels per side. Uploads use temporary spooling and are discarded after the request.
+- The image file limit defaults to 10 MiB (10,485,760 bytes), configurable with `MAX_UPLOAD_BYTES`. The server checks the file size before decoding and stops reading the multipart request if its total size exceeds the file limit plus 2 MiB and 16 KiB for form fields and framing. The request may contain one file and up to four text fields. Source images must be 1–4,096 pixels per side. Uploads use temporary spooling and are discarded after the request.
 - CORS allows HTTP origins on `localhost` and `127.0.0.1` at ports 3000, 5173, and 5500. It allows GET and POST and accepts request headers. Credentialed CORS is disabled.
 - To replace the defaults, set `CORS_ORIGINS` to a comma-separated list of exact origins in the environment or `.env`, such as `CORS_ORIGINS=http://localhost:8080,http://127.0.0.1:8080`, and restart the backend. Serve the frontend over an allowed local HTTP origin.
 
@@ -494,4 +523,4 @@ The caller can render `quality.warnings` and speak `spoken_response` from the re
 
 ## Implementation status
 
-Image upload, content validation, EXIF correction, RGB conversion, downscaling, quality feedback, deterministic routing, YOLO11n object detection, and English/Hindi OCR are implemented. Provisional currency recognition is available behind a default-off setting. Offline expiry date recognition is implemented. Independent currency camera evaluation and LLM agent integration are pending. The quality thresholds are initial heuristics awaiting calibration.
+Image upload, content validation, EXIF correction, RGB conversion, downscaling, quality feedback, deterministic routing, YOLO11n object detection, and English, Hindi, and Tamil OCR are implemented. Provisional currency recognition is available behind a default-off setting. Offline expiry date recognition is implemented. Independent currency camera evaluation and LLM agent integration are pending. The quality thresholds are initial heuristics awaiting calibration.

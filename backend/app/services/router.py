@@ -3,6 +3,7 @@ from collections.abc import Callable
 from time import perf_counter
 from typing import BinaryIO
 
+from ..language import ROUTER_GUIDANCE, Language, inferred_language, message
 from ..schemas import AnalysisMode, Clarification, RoutingMetadata, ServiceName, ServiceResult, ServiceWarning
 from . import currency, detection, expiry, ocr
 from .preprocessing import PreprocessedImage
@@ -17,38 +18,8 @@ SERVICE_REGISTRY: dict[ServiceName, Callable[[PreprocessedImage, str | None], Se
     "detection": detection.analyze,
 }
 
-_GUIDANCE = {
-    "en": {
-        "options": "Please choose one task. I can read text, identify currency, check an expiry date, or identify objects.",
-        "conflicting_intents": "I heard more than one task.",
-        "unclear_query": "I could not tell what you want me to do.",
-        "negated_request": "I heard what to skip. Tell me which task to perform.",
-        "unsupported_request": "I cannot perform that task.",
-        "unsupported_language": "I could not understand that language. Try English, Hindi, or Tamil.",
-        "unsupported_ocr_language": "Text recognition currently supports English and Hindi text. Tamil text recognition is unavailable.",
-    },
-    "hi": {
-        "options": "कृपया एक काम चुनें। मैं लिखावट पढ़ सकता हूँ, मुद्रा पहचान सकता हूँ, समाप्ति की तारीख देख सकता हूँ या वस्तुएँ पहचान सकता हूँ।",
-        "conflicting_intents": "मुझे एक से अधिक काम सुनाई दिए।",
-        "unclear_query": "मुझे समझ नहीं आया कि आप कौन सा काम चाहते हैं।",
-        "negated_request": "मुझे समझ आया कि क्या नहीं करना है। बताइए कौन सा काम करूँ।",
-        "unsupported_request": "मैं यह काम नहीं कर सकता।",
-        "unsupported_ocr_language": "अभी केवल अंग्रेज़ी और हिंदी की लिखावट पढ़ी जा सकती है।",
-    },
-    "ta": {
-        "options": "ஒரு பணியைத் தேர்ந்தெடுக்கவும். என்னால் உரையைப் படிக்கவும், பணத்தை அடையாளம் காணவும், காலாவதித் தேதியைச் சரிபார்க்கவும், பொருட்களை அடையாளம் காணவும் முடியும்.",
-        "conflicting_intents": "ஒன்றுக்கு மேற்பட்ட பணிகளைக் கேட்டேன்.",
-        "unclear_query": "எந்தப் பணியைச் செய்ய வேண்டும் என்று புரியவில்லை.",
-        "negated_request": "எதைச் செய்ய வேண்டாம் என்று புரிந்தது. செய்ய வேண்டிய பணியைச் சொல்லுங்கள்.",
-        "unsupported_request": "இந்தப் பணியை என்னால் செய்ய முடியாது.",
-        "unsupported_ocr_language": "இப்போது ஆங்கிலம் மற்றும் இந்தி உரையைப் படிக்க முடியும். தமிழ் உரையைப் படிக்கும் வசதி இன்னும் இல்லை.",
-    },
-}
-
-
-def clarify_route(decision: RoutingMetadata) -> Clarification:
-    language = decision.language
-    messages = _GUIDANCE.get(language, _GUIDANCE["en"])
+def clarify_route(decision: RoutingMetadata, language: Language | None = None) -> Clarification:
+    messages = ROUTER_GUIDANCE[language or inferred_language(decision.language)]
     prefix = messages.get(decision.reason, "")
     if decision.reason == "missing_query":
         reason = "missing_query"
@@ -78,11 +49,13 @@ def route_analysis(
 
 
 def execute_route(
-    decision: RoutingMetadata, image: PreprocessedImage, query: str | None = None, *, source: BinaryIO | None = None
+    decision: RoutingMetadata, image: PreprocessedImage, query: str | None = None, *,
+    source: BinaryIO | None = None, language: Language | None = None,
+    ocr_languages: tuple[Language, ...] | None = None,
 ) -> ServiceResult | Clarification:
     service_name = decision.selected_service
     if service_name is None:
-        return clarify_route(decision)
+        return clarify_route(decision, language)
 
     started = perf_counter()
     try:
@@ -93,7 +66,20 @@ def execute_route(
             raise LookupError("Selected recognition service is unavailable")
         if service_name == "currency" and SERVICE_REGISTRY[service_name] is currency.analyze:
             return currency.analyze(image, query, source=source)
+        if ocr_languages:
+            if service_name == "ocr" and SERVICE_REGISTRY[service_name] is ocr.analyze:
+                return ocr.analyze(image, query, languages=ocr_languages)
+            if service_name == "expiry" and SERVICE_REGISTRY[service_name] is expiry.analyze:
+                return expiry.analyze(image, query, languages=ocr_languages)
         return SERVICE_REGISTRY[service_name](image, query)
+    except ocr.MissingOCRWeights:
+        logger.exception("OCR language data unavailable")
+        detail = message(language or "en", "ocr_weights_unavailable")
+        return ServiceResult(
+            service_name=service_name, status="error",
+            warnings=[ServiceWarning(code="ocr_weights_unavailable", message=detail)],
+            spoken_response=detail, processing_time_ms=(perf_counter() - started) * 1000,
+        )
     except Exception:
         logger.exception("Recognition service %s failed", service_name)
         return ServiceResult(

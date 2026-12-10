@@ -22,7 +22,7 @@ from backend.app.services.router import SERVICE_REGISTRY
     ("Board ah read pannunga", "tanglish", "text_recognition", "ocr"),
     ("Read this text और मुद्रा पहचानो", "mixed", "ambiguous", None),
     ("Please tell me காலாவதி தேதி", "mixed", "expiry_recognition", "expiry"),
-    ("Read Tamil text", "en", "unsupported", None),
+    ("Read Tamil text", "en", "text_recognition", "ocr"),
     ("今何が見えますか", "unsupported", "unsupported", None),
 ])
 def test_query_plans(command, language, intent, service):

@@ -2,6 +2,8 @@ from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, Field, JsonValue, model_validator
 
+from .language import Language
+
 AnalysisMode = Literal["auto", "ocr", "currency", "expiry", "object"]
 ImageFormat = Literal["JPEG", "PNG", "WEBP"]
 ServiceName = Literal["ocr", "currency", "expiry", "detection"]
@@ -19,6 +21,14 @@ class RoutingMetadata(BaseModel):
                     "unsupported_ocr_language"]
     ambiguous: bool = False
     availability: Literal["not_applicable", "enabled", "disabled", "unavailable"] = "not_applicable"
+    preferred_ocr_language: Language | None = Field(default=None, exclude=True)
+
+
+class LanguageMetadata(BaseModel):
+    requested: Language | None = None
+    detected_query: QueryLanguage
+    response: Language
+    ocr_languages: tuple[Language, ...] | None = None
 
 
 class ServiceWarning(BaseModel):
@@ -152,6 +162,7 @@ class AnalyzeResponse(BaseModel):
     service_result: ServiceResult | None = None
     clarification: Clarification | None = None
     routing: RoutingMetadata | None = None
+    language: LanguageMetadata | None = None
 
 
 class QueryGuidanceResponse(BaseModel):
@@ -167,3 +178,4 @@ class QueryGuidanceResponse(BaseModel):
     service_result: None = None
     clarification: Clarification
     routing: RoutingMetadata
+    language: LanguageMetadata | None = None

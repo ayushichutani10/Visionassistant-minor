@@ -116,7 +116,9 @@ def plan_route(mode: AnalysisMode, query: str | None = None) -> RoutingMetadata:
         if negative_scope:
             negated = True
             continue
-        tamil_read |= bool(_TAMIL_READ.search(clause))
+        if _TAMIL_READ.search(clause):
+            tamil_read = True
+            local_scores["text_recognition"] = 2
         # A weak reading cue inside a positively identified expiry or money task
         # is contextual. An independent clause or explicit reading action survives.
         if local_scores.get("text_recognition") == 1 and any(
@@ -133,8 +135,6 @@ def plan_route(mode: AnalysisMode, query: str | None = None) -> RoutingMetadata:
                                reason="explicit_mode", language=language)
     if not normalized:
         return RoutingMetadata(intent="ambiguous", reason="missing_query", language=language, ambiguous=True)
-    if tamil_read:
-        return RoutingMetadata(intent="unsupported", reason="unsupported_ocr_language", language=language)
     if "unsupported" in scores:
         return RoutingMetadata(intent="unsupported", reason="unsupported_request", language=language)
 
@@ -144,7 +144,8 @@ def plan_route(mode: AnalysisMode, query: str | None = None) -> RoutingMetadata:
         # Two object-related intents can share one inference call.
         intent = max(positive, key=lambda name: (scores[name], name == "scene_description"))
         return RoutingMetadata(intent=intent, selected_service=INTENT_SERVICES[intent],
-                               reason="matched_intent", language=language)
+                               reason="matched_intent", language=language,
+                               preferred_ocr_language="ta" if tamil_read and intent == "text_recognition" else None)
     if len(services) > 1:
         return RoutingMetadata(intent="ambiguous", reason="conflicting_intents", language=language, ambiguous=True)
     if "help" in scores:
