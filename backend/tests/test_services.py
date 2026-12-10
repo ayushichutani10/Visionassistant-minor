@@ -25,6 +25,11 @@ def test_service_response(service_name, service, image, mock_detector, mock_ocr)
         "ocr": {
             "image_size": {"width": 40, "height": 20}, "text": "", "regions": [], "languages": ["en", "hi"],
         },
+        "expiry": {
+            "recognized_text": "", "candidates": [], "classification": None, "normalized_date": None,
+            "precision": None, "status": "not_found", "days_remaining": None,
+            "reason": "no_readable_text", "calculation_assumption": None,
+        },
     }.get(service_name)
     for response in (service.analyze(image), service.analyze(image, query="What is shown?")):
         payload = response.model_dump(mode="json")
@@ -41,6 +46,8 @@ def test_service_response(service_name, service, image, mock_detector, mock_ocr)
             assert response.spoken_response == "No recognizable objects were detected."
         elif service_name == "ocr":
             assert response.spoken_response == "No readable text was detected. Try moving closer or improving the lighting."
+        elif service_name == "expiry":
+            assert "couldn't find" in response.spoken_response
         else:
             assert response.spoken_response.endswith("is not available yet.")
         assert response.processing_time_ms >= 0

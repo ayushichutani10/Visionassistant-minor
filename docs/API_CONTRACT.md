@@ -271,14 +271,73 @@ CURRENCY_ENABLED=true .venv/bin/python -m backend.smoke_currency /path/to/note.j
 
 For external sample collection and a paired baseline versus Experiment A evaluation, see the [independent camera guide](CURRENCY_CAMERA_EVALUATION.md).
 
+### Expiry date recognition
+
+Send `mode=expiry` or an expiry-related `auto` query. The backend runs the existing offline English/Hindi OCR reader once. It looks for nearby expiry, use-by, best-before, manufacturing, and packing labels. Abbreviations include `EXP`, `BB`, `MFG`, `MFD`, and `PKD`. Date labels can precede the date on the same line, follow a lone date on that line, or appear in the immediately preceding OCR region if the boxes align. Common Hindi and Tamil label phrases are recognized in OCR text. The API speaks English by default. Hindi and Tamil responses are available as service templates, and Tamil OCR is pending.
+
+Supported printed formats include `DD/MM/YYYY`, `DD-MM-YYYY`, `DD.MM.YYYY`, `DD/MM/YY`, `MM/YYYY`, `MM/YY`, `YYYY-MM-DD`, `DD MMM YYYY`, and `MMM YYYY`. English full month names, common separators, and variable spacing are supported. If unequal day and month components are both in 1–12, the service reports both possible interpretations and withholds the selected date. Month/year forms such as `10/12` could be partial dates and are also withheld. Other two-digit years are interpreted as 2000–2099 and carry that assumption. Invalid calendar dates and suspected OCR letter/digit confusions are withheld.
+
+Relative statements such as “Best before 6 months from manufacture” require one reliable reference date and a readable duration. The service uses calendar-month or calendar-year arithmetic for those units and moves to the target month's last day when the original day is unavailable. Day and week durations require a day-precise reference. Calculated month-only results remain month-only. The response records any calculation assumption.
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `EXPIRY_TIMEZONE` | `Asia/Kolkata` | IANA timezone used to determine today's date |
+| `EXPIRY_SOON_DAYS` | `30` | Upcoming-date window, inclusive |
+| `EXPIRY_MIN_OCR_CONFIDENCE` | `0.75` | Minimum raw OCR score for involved regions after the OCR service's own filtering |
+
+```sh
+curl -fS http://127.0.0.1:8000/api/v1/analyze \
+  -F 'mode=expiry' -F 'image=@/path/to/product-label.jpg'
+```
+
+Example `service_result.result` for a best-before date read on December 11, 2026:
+
+```json
+{
+  "recognized_text": "BEST BEFORE 31 DECEMBER 2026",
+  "candidates": [
+    {
+      "text": "31 DECEMBER 2026",
+      "classification": "best_before",
+      "normalized_date": "2026-12-31",
+      "precision": "day",
+      "ocr_confidence": 0.96,
+      "issue": null,
+      "possible_dates": [],
+      "calculation_assumption": null
+    }
+  ],
+  "classification": "best_before",
+  "normalized_date": "2026-12-31",
+  "precision": "day",
+  "status": "expiring_soon",
+  "days_remaining": 20,
+  "reason": null,
+  "calculation_assumption": null
+}
+```
+
+HTTP 200 includes nested outcomes `expired`, `not_expired`, `expires_today`, `expiring_soon`, `unknown`, `ambiguous`, and `not_found`. For a day-precise date, `days_remaining` is signed and is zero on that day. A month-only date uses `YYYY-MM` and has null days remaining. The service only reports a past or upcoming month when the whole month supports that status, and returns `unknown` when the label gives the current month. Invalid, conflicting, and low-confidence candidates can carry a reason. A manufacturing or packing date by itself does not establish expiry. The top-level `spoken_response` asks for a clearer photo or one product when appropriate.
+
+OCR scores are raw recognition scores. `service_result.confidence` is null because the date rules do not yield a calibrated probability. OCR may miss an entire line or confidently misread text. Curved labels, cropped dates, far-apart label blocks, and visually separate products can defeat association. Frame one product at a time. For food, best-before dates address quality. The service compares printed dates with the calendar and cannot establish whether a product is safe to consume or use. [Best-before and use-by guidance](https://www.gov.uk/understanding-food-labelling/best-before-and-use-by-dates)
+
+To verify with the installed local OCR models:
+
+```sh
+.venv/bin/python -m backend.smoke_expiry --synthetic
+.venv/bin/python -m backend.smoke_expiry /path/to/product-label.jpg --expect-date 2026-12-31
+```
+
+Future improvements include multilingual OCR, word-level label association, and evaluation on product photos with glare, curved packaging, and unfamiliar date layouts.
+
 ### HTTP 501 · Recognition placeholder
 
-Example for a 16 × 12 black PNG sent in `expiry` mode. Timing varies per request.
+Example for a 16 × 12 black PNG sent in disabled `currency` mode. Timing varies per request.
 
 ```json
 {
   "status": "not_implemented",
-  "mode": "expiry",
+  "mode": "currency",
   "image": {"width": 16, "height": 12, "format": "PNG"},
   "processed_size": {"width": 16, "height": 12},
   "quality": {
@@ -290,9 +349,9 @@ Example for a 16 × 12 black PNG sent in `expiry` mode. Timing varies per reques
     ]
   },
   "message": "Image validated. Recognition is not implemented.",
-  "spoken_response": "Expiry date recognition is not available yet.",
+  "spoken_response": "Currency recognition is not available yet.",
   "service_result": {
-    "service_name": "expiry",
+    "service_name": "currency",
     "status": "not_implemented",
     "result": null,
     "confidence": null,
@@ -300,7 +359,7 @@ Example for a 16 × 12 black PNG sent in `expiry` mode. Timing varies per reques
       {"code": "blurry", "message": "The image is blurry. Please hold your camera steady."},
       {"code": "too_dark", "message": "The image is too dark. Please move towards better lighting."}
     ],
-    "spoken_response": "Expiry date recognition is not available yet.",
+    "spoken_response": "Currency recognition is not available yet.",
     "processing_time_ms": 0.0015420373529195786
   },
   "clarification": null
@@ -344,7 +403,7 @@ Example for the same PNG in `auto` mode with no query.
 
 | HTTP | Body | Meaning |
 | --- | --- | --- |
-| 200 | `status: "ok"` or `status: "clarification_required"` | Object detection, OCR or currency inference completed, or the request needs clarification. |
+| 200 | `status: "ok"` or `status: "clarification_required"` | Object detection, OCR, currency, or expiry analysis completed, or the request needs clarification. |
 | 400 | `{"status":"error","detail":"Missing boundary in multipart."}` | Multipart parsing failed. The detail varies with the parser error. |
 | 413 | `{"status":"error","detail":"Image exceeds the upload size limit"}` | The image exceeds the file limit, or the request exceeds the streaming body limit with detail `Request exceeds the multipart body size limit`. |
 | 415 | `{"status":"error","detail":"Supported image formats are JPEG, PNG, and WEBP"}` | Pillow identified an unsupported format. |
@@ -397,4 +456,4 @@ The caller can render `quality.warnings` and speak `spoken_response` from the re
 
 ## Implementation status
 
-Image upload, content validation, EXIF correction, RGB conversion, downscaling, quality feedback, deterministic routing, YOLO11n object detection, and English/Hindi OCR are implemented. Provisional currency recognition is available behind a default-off setting. Independent camera evaluation, expiry detection, and LLM agent integration are pending. The quality thresholds are initial heuristics awaiting calibration.
+Image upload, content validation, EXIF correction, RGB conversion, downscaling, quality feedback, deterministic routing, YOLO11n object detection, and English/Hindi OCR are implemented. Provisional currency recognition is available behind a default-off setting. Offline expiry date recognition is implemented. Independent currency camera evaluation and LLM agent integration are pending. The quality thresholds are initial heuristics awaiting calibration.

@@ -3,6 +3,7 @@ from functools import cache
 from math import isfinite
 from os import getenv
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
 
@@ -118,6 +119,29 @@ def load_currency_settings() -> CurrencySettings:
         model_path=Path(getenv("CURRENCY_MODEL_PATH", str(CurrencySettings.model_path))).expanduser().resolve(),
         device=getenv("CURRENCY_DEVICE", "cpu").strip().lower(),
         confidence_threshold=float(getenv("CURRENCY_CONFIDENCE_THRESHOLD", "0.90")),
+    )
+
+
+@dataclass(frozen=True)
+class ExpirySettings:
+    timezone: ZoneInfo = ZoneInfo("Asia/Kolkata")
+    soon_days: int = 30
+    minimum_ocr_confidence: float = 0.75
+
+    def __post_init__(self):
+        if self.soon_days < 0:
+            raise ValueError("EXPIRY_SOON_DAYS must be nonnegative")
+        if not 0 <= self.minimum_ocr_confidence <= 1:
+            raise ValueError("EXPIRY_MIN_OCR_CONFIDENCE must be between 0 and 1")
+
+
+@cache
+def load_expiry_settings() -> ExpirySettings:
+    load_dotenv()
+    return ExpirySettings(
+        timezone=ZoneInfo(getenv("EXPIRY_TIMEZONE", "Asia/Kolkata")),
+        soon_days=int(getenv("EXPIRY_SOON_DAYS", "30")),
+        minimum_ocr_confidence=float(getenv("EXPIRY_MIN_OCR_CONFIDENCE", "0.75")),
     )
 
 

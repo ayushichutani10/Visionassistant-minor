@@ -57,11 +57,11 @@ async def test_defaults_to_auto(client):
     assert body["service_result"] is None
 
 
-async def test_auto_routes_query(client):
+async def test_auto_routes_query(client, mock_ocr):
     response = await client.post(
         URL, files={"image": ("image.png", image_bytes())}, data={"query": "Has this expired?"}
     )
-    assert response.status_code == 501
+    assert response.status_code == 200
     assert response.json()["service_result"]["service_name"] == "expiry"
 
 

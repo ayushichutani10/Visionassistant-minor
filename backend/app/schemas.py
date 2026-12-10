@@ -64,6 +64,34 @@ class OCRResult(BaseModel):
     languages: tuple[str, ...]
 
 
+DateClassification = Literal["expiry", "manufacturing", "best_before", "use_by", "packaging", "unclassified"]
+DatePrecision = Literal["day", "month"]
+ExpiryStatus = Literal["expired", "not_expired", "expires_today", "expiring_soon", "unknown", "ambiguous", "not_found"]
+
+
+class DateCandidate(BaseModel):
+    text: str
+    classification: DateClassification
+    normalized_date: str | None = None
+    precision: DatePrecision | None = None
+    ocr_confidence: Annotated[float, Field(ge=0, le=1)]
+    issue: str | None = None
+    possible_dates: list[str] = Field(default_factory=list)
+    calculation_assumption: str | None = None
+
+
+class ExpiryResult(BaseModel):
+    recognized_text: str
+    candidates: list[DateCandidate]
+    classification: DateClassification | None = None
+    normalized_date: str | None = None
+    precision: DatePrecision | None = None
+    status: ExpiryStatus
+    days_remaining: int | None = None
+    reason: str | None = None
+    calculation_assumption: str | None = None
+
+
 class CurrencyResult(BaseModel):
     denomination: Literal[10, 20, 50, 100, 200, 500, 2000] | None
     currency: Literal["INR"] = "INR"

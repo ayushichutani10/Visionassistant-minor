@@ -23,7 +23,7 @@ def test_explicit_modes(image, mode, service, mock_detector, mock_ocr):
     result = route_analysis(mode, image)
 
     assert result.service_name == service
-    assert result.status == ("ok" if service in {"detection", "ocr"} else "not_implemented")
+    assert result.status == ("ok" if service in {"detection", "ocr", "expiry"} else "not_implemented")
 
 
 @pytest.mark.parametrize(

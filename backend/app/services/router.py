@@ -27,7 +27,7 @@ INTENT_PATTERNS: dict[ServiceName, re.Pattern[str]] = {
         r"|(?:dollar|rupee) (?:bills?|notes?))\b"
     ),
     "expiry": re.compile(
-        r"\b(?:expir\w*|use by|best before|sell by|past (?:its|the) date"
+        r"\b(?:expir\w*|use by|use within|best before|sell by|past (?:its|the) date"
         r"|still (?:safe|good) to (?:eat|use))\b"
     ),
     "detection": re.compile(
