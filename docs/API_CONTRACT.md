@@ -50,6 +50,36 @@ YOLO_DEVICE=cpu .venv/bin/python -m backend.smoke_detection /tmp/visionassistant
 
 The automated suite uses mocked predictions and needs neither a checkpoint nor GPU access. Run it with `.venv/bin/python -m pytest -q`.
 
+### OCR setup
+
+Phase 3.2 uses Tesseract through `tesserocr` and the official `tessdata_fast` LSTM models for English and Hindi. The Apple Silicon wheel bundles Tesseract and Leptonica and installs with the existing requirements command. EasyOCR requires `opencv-python-headless`, which shares the `cv2` namespace with the OpenCV distribution required by Ultralytics. The Tesseract wheel adds no OpenCV or PyTorch dependency. [tesserocr package](https://pypi.org/project/tesserocr/2.13.0/), [EasyOCR requirements](https://github.com/JaidedAI/EasyOCR/blob/v1.7.2/requirements.txt)
+
+Download the language models once from the repository root. The backend reads local files only and Git ignores `.traineddata` files.
+
+```sh
+mkdir -p ml/models/ocr
+for lang in eng hin; do
+  curl -fL "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/${lang}.traineddata" -o "ml/models/ocr/${lang}.traineddata"
+done
+```
+
+| Variable | Default | Behavior |
+| --- | --- | --- |
+| `OCR_MODEL_DIR` | `ml/models/ocr` in the repository | Directory containing local model files. Relative overrides resolve from the working directory. |
+| `OCR_LANGUAGES` | `en,hi` | Comma-separated English and Hindi language codes. Use `en` or `hi` for a single language. |
+| `OCR_CONFIDENCE` | `0.50` | Minimum line confidence, from 0 to 1. |
+
+Set environment variables or `.env` before starting the backend. Each worker loads one CPU reader on its first OCR request and reuses it. A missing or unreadable configured model produces the existing HTTP 500 analysis response.
+
+Run the real endpoint in process using local images and known text. The script prints the HTTP status, extracted text, confidence scores, and service timing.
+
+```sh
+.venv/bin/python -m backend.smoke_ocr /path/to/english.png --expect-text 'Welcome to the library'
+.venv/bin/python -m backend.smoke_ocr /path/to/hindi.png --expect-text 'आपका स्वागत है'
+```
+
+The `tesserocr` wrapper uses MIT. Tesseract and the selected `tessdata_fast` models use Apache-2.0. When distributing the wheel or models, review license notices for the bundled native libraries as well. [tesserocr license](https://github.com/sirfz/tesserocr/blob/master/LICENSE), [Tesseract license](https://github.com/tesseract-ocr/tesseract/blob/main/LICENSE), [model license](https://github.com/tesseract-ocr/tessdata_fast/blob/4.1.0/LICENSE)
+
 ## GET /
 
 HTTP 200
@@ -145,14 +175,58 @@ Example response for a photo containing one chair.
 
 YOLO11n can miss or mislabel objects, particularly when objects are small, obscured, or poorly lit. Confidence scores are model scores. Position refers to the image frame. Object detections provide no distance, obstacle clearance, or navigation safety assessment.
 
+### HTTP 200 · Text recognition
+
+```sh
+curl -fS http://127.0.0.1:8000/api/v1/analyze \
+  -F 'mode=ocr' -F 'image=@/path/to/text-image.png'
+```
+
+```json
+{
+  "status": "ok",
+  "mode": "ocr",
+  "image": {"width": 640, "height": 360, "format": "PNG"},
+  "processed_size": {"width": 640, "height": 360},
+  "quality": {"laplacian_variance": 300, "mean_brightness": 180, "warnings": []},
+  "message": "Library\nआपका स्वागत है",
+  "spoken_response": "Library\nआपका स्वागत है",
+  "service_result": {
+    "service_name": "ocr",
+    "status": "ok",
+    "result": {
+      "text": "Library\nआपका स्वागत है",
+      "regions": [
+        {"text": "Library", "confidence": 0.96, "bounding_box": {"x_min": 40, "y_min": 30, "x_max": 195, "y_max": 65}},
+        {"text": "आपका स्वागत है", "confidence": 0.92, "bounding_box": {"x_min": 40, "y_min": 100, "x_max": 255, "y_max": 145}}
+      ],
+      "image_size": {"width": 640, "height": 360},
+      "languages": ["en", "hi"]
+    },
+    "confidence": 0.94,
+    "warnings": [],
+    "spoken_response": "Library\nआपका स्वागत है",
+    "processing_time_ms": 205
+  },
+  "clarification": null
+}
+```
+
+- Send `mode=ocr` or use an OCR query in `auto` mode. Display `service_result.result.text` as Unicode with line breaks. The text and regions follow the engine’s reading order. `languages` lists the configured models for the request.
+- Each region is a recognized line. Its box uses the full-resolution EXIF-oriented image coordinate space from `result.image_size`. Service confidence is the mean of retained line scores. These scores are model estimates.
+- Speak the top-level `spoken_response` once, including any uncertainty or photo guidance. Retained lines below 0.75 trigger the `low_text_confidence` warning. Use `quality.warnings` if rendering photo feedback separately.
+- An empty result returns HTTP 200 with empty `text` and `regions`, null service confidence, and the prompt “No readable text was detected. Try moving closer or improving the lighting.”
+
+Printed documents, signs, menus, and packaging may contain recognizable text. Small or stylized print, glare, skew, curved labels, and complex layouts can reduce accuracy or disrupt reading order. OCR preserves the recognized script and does no translation or medical interpretation.
+
 ### HTTP 501 · Recognition placeholder
 
-Example for a 16 × 12 black PNG sent in `ocr` mode. Timing varies per request.
+Example for a 16 × 12 black PNG sent in `expiry` mode. Timing varies per request.
 
 ```json
 {
   "status": "not_implemented",
-  "mode": "ocr",
+  "mode": "expiry",
   "image": {"width": 16, "height": 12, "format": "PNG"},
   "processed_size": {"width": 16, "height": 12},
   "quality": {
@@ -164,9 +238,9 @@ Example for a 16 × 12 black PNG sent in `ocr` mode. Timing varies per request.
     ]
   },
   "message": "Image validated. Recognition is not implemented.",
-  "spoken_response": "Text recognition is not available yet.",
+  "spoken_response": "Expiry date recognition is not available yet.",
   "service_result": {
-    "service_name": "ocr",
+    "service_name": "expiry",
     "status": "not_implemented",
     "result": null,
     "confidence": null,
@@ -174,7 +248,7 @@ Example for a 16 × 12 black PNG sent in `ocr` mode. Timing varies per request.
       {"code": "blurry", "message": "The image is blurry. Please hold your camera steady."},
       {"code": "too_dark", "message": "The image is too dark. Please move towards better lighting."}
     ],
-    "spoken_response": "Text recognition is not available yet.",
+    "spoken_response": "Expiry date recognition is not available yet.",
     "processing_time_ms": 0.0015420373529195786
   },
   "clarification": null
@@ -218,7 +292,7 @@ Example for the same PNG in `auto` mode with no query.
 
 | HTTP | Body | Meaning |
 | --- | --- | --- |
-| 200 | `status: "ok"` or `status: "clarification_required"` | Object detection completed or the request needs clarification. |
+| 200 | `status: "ok"` or `status: "clarification_required"` | Object detection or OCR completed, or the request needs clarification. |
 | 400 | `{"status":"error","detail":"Missing boundary in multipart."}` | Multipart parsing failed. The detail varies with the parser error. |
 | 413 | `{"status":"error","detail":"Image exceeds the upload size limit"}` | The image exceeds the file limit, or the request exceeds the streaming body limit with detail `Request exceeds the multipart body size limit`. |
 | 415 | `{"status":"error","detail":"Supported image formats are JPEG, PNG, and WEBP"}` | Pillow identified an unsupported format. |
@@ -271,4 +345,4 @@ The caller can render `quality.warnings` and speak `spoken_response` from the re
 
 ## Implementation status
 
-Image upload, content validation, EXIF correction, RGB conversion, downscaling, quality feedback, deterministic routing, and YOLO11n object detection are implemented. OCR, currency recognition, expiry detection, and LLM agent integration are pending. The quality thresholds are initial heuristics awaiting calibration.
+Image upload, content validation, EXIF correction, RGB conversion, downscaling, quality feedback, deterministic routing, YOLO11n object detection, and English/Hindi OCR are implemented. Currency recognition, expiry detection, and LLM agent integration are pending. The quality thresholds are initial heuristics awaiting calibration.

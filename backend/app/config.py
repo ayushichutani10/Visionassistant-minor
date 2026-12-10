@@ -66,6 +66,31 @@ def load_detection_settings() -> DetectionSettings:
     )
 
 
+@dataclass(frozen=True)
+class OCRSettings:
+    model_dir: Path
+    languages: tuple[str, ...]
+    confidence: float
+
+    def __post_init__(self):
+        if not self.languages or any(lang not in {"en", "hi"} for lang in self.languages):
+            raise ValueError("OCR_LANGUAGES must contain en, hi, or both")
+        if not 0 <= self.confidence <= 1:
+            raise ValueError("OCR_CONFIDENCE must be between 0 and 1")
+
+
+@cache
+def load_ocr_settings() -> OCRSettings:
+    load_dotenv()
+    default_dir = Path(__file__).resolve().parents[2] / "ml/models/ocr"
+    languages = tuple(dict.fromkeys(value.strip().lower() for value in getenv("OCR_LANGUAGES", "en,hi").split(",")))
+    return OCRSettings(
+        model_dir=Path(getenv("OCR_MODEL_DIR", str(default_dir))).expanduser().resolve(),
+        languages=languages,
+        confidence=float(getenv("OCR_CONFIDENCE", "0.50")),
+    )
+
+
 def load_settings() -> Settings:
     load_dotenv()
     origins = getenv("CORS_ORIGINS", DEFAULT_CORS_ORIGINS)

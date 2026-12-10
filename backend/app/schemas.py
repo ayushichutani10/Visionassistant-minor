@@ -51,6 +51,19 @@ class DetectionResult(BaseModel):
     objects: list[DetectedObject]
 
 
+class TextRegion(BaseModel):
+    text: str
+    confidence: Annotated[float, Field(ge=0, le=1)]
+    bounding_box: BoundingBox
+
+
+class OCRResult(BaseModel):
+    text: str
+    regions: list[TextRegion]
+    image_size: ImageDimensions
+    languages: tuple[str, ...]
+
+
 class AnalyzeError(BaseModel):
     status: Literal["error"] = "error"
     detail: str

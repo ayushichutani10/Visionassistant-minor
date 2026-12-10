@@ -22,16 +22,16 @@ def image_bytes(image_format="PNG", size=(16, 12)):
 
 
 @pytest.mark.parametrize("image_format", ["JPEG", "PNG", "WEBP"])
-async def test_valid_image(client, image_format):
+async def test_valid_image(client, image_format, mock_ocr):
     response = await client.post(
         URL,
         files={"image": ("misleading.gif", image_bytes(image_format), "image/gif")},
         data={"mode": "ocr", "query": "What does this say?"},
     )
 
-    assert response.status_code == 501
+    assert response.status_code == 200
     body = response.json()
-    assert body["status"] == "not_implemented"
+    assert body["status"] == "ok"
     assert body["mode"] == "ocr"
     assert body["image"] == {"format": image_format, "width": 16, "height": 12}
     assert body["processed_size"] == {"width": 16, "height": 12}
@@ -39,7 +39,9 @@ async def test_valid_image(client, image_format):
     assert body["quality"]["mean_brightness"] == 0
     assert {warning["code"] for warning in body["quality"]["warnings"]} == {"blurry", "too_dark"}
     assert body["service_result"]["service_name"] == "ocr"
-    assert body["service_result"]["result"] is None
+    assert body["service_result"]["result"] == {
+        "text": "", "regions": [], "image_size": {"width": 16, "height": 12}, "languages": ["en", "hi"]
+    }
     assert body["service_result"]["confidence"] is None
     assert body["service_result"]["warnings"] == body["quality"]["warnings"]
     assert body["spoken_response"] == body["service_result"]["spoken_response"]

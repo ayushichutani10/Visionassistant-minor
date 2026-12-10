@@ -19,11 +19,11 @@ def image():
 @pytest.mark.parametrize(
     ("mode", "service"), [("ocr", "ocr"), ("currency", "currency"), ("expiry", "expiry"), ("object", "detection")]
 )
-def test_explicit_modes(image, mode, service, mock_detector):
+def test_explicit_modes(image, mode, service, mock_detector, mock_ocr):
     result = route_analysis(mode, image)
 
     assert result.service_name == service
-    assert result.status == ("ok" if service == "detection" else "not_implemented")
+    assert result.status == ("ok" if service in {"detection", "ocr"} else "not_implemented")
 
 
 @pytest.mark.parametrize(
@@ -37,7 +37,7 @@ def test_explicit_modes(image, mode, service, mock_detector):
         ("What is in front of me?", "detection"),
     ],
 )
-def test_auto_routing(image, query, service, mock_detector):
+def test_auto_routing(image, query, service, mock_detector, mock_ocr):
     assert route_analysis("auto", image, query).service_name == service
 
 
@@ -58,7 +58,7 @@ def test_clarification(image, query, reason):
     assert "Please choose one task" in result.spoken_response
 
 
-def test_explicit_mode_overrides_query_and_forwards_it(image, monkeypatch):
+def test_explicit_mode_overrides_query_and_forwards_it(image, monkeypatch, mock_ocr):
     query = "What currency note is this?"
     original = SERVICE_REGISTRY["ocr"]
 
@@ -71,4 +71,4 @@ def test_explicit_mode_overrides_query_and_forwards_it(image, monkeypatch):
     result = route_analysis("ocr", image, query)
 
     assert result.service_name == "ocr"
-    assert result.status == "not_implemented"
+    assert result.status == "ok"

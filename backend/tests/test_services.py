@@ -19,16 +19,19 @@ def image():
 
 
 @pytest.mark.parametrize(("service_name", "service"), SERVICES)
-def test_service_response(service_name, service, image, mock_detector):
+def test_service_response(service_name, service, image, mock_detector, mock_ocr):
+    expected_result = {
+        "detection": {"image_size": {"width": 40, "height": 20}, "count": 0, "objects": []},
+        "ocr": {
+            "image_size": {"width": 40, "height": 20}, "text": "", "regions": [], "languages": ["en", "hi"],
+        },
+    }.get(service_name)
     for response in (service.analyze(image), service.analyze(image, query="What is shown?")):
         payload = response.model_dump(mode="json")
         assert payload == {
             "service_name": service_name,
-            "status": "ok" if service_name == "detection" else "not_implemented",
-            "result": (
-                {"image_size": {"width": 40, "height": 20}, "count": 0, "objects": []}
-                if service_name == "detection" else None
-            ),
+            "status": "ok" if expected_result is not None else "not_implemented",
+            "result": expected_result,
             "confidence": None,
             "warnings": [warning.model_dump() for warning in image.quality.warnings],
             "spoken_response": response.spoken_response,
@@ -36,6 +39,8 @@ def test_service_response(service_name, service, image, mock_detector):
         }
         if service_name == "detection":
             assert response.spoken_response == "No recognizable objects were detected."
+        elif service_name == "ocr":
+            assert response.spoken_response == "No readable text was detected. Try moving closer or improving the lighting."
         else:
             assert response.spoken_response.endswith("is not available yet.")
         assert response.processing_time_ms >= 0

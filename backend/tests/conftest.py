@@ -5,9 +5,9 @@ import numpy as np
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from backend.app.config import DetectionSettings
+from backend.app.config import DetectionSettings, OCRSettings
 from backend.app.main import app
-from backend.app.services import detection
+from backend.app.services import detection, ocr
 
 
 @pytest.fixture
@@ -42,3 +42,16 @@ def mock_detector(monkeypatch, tmp_path):
 
     set_predictions([])
     return SimpleNamespace(model=model, loader=loader, set_predictions=set_predictions, settings=settings)
+
+
+@pytest.fixture
+def mock_ocr(monkeypatch, tmp_path):
+    settings = OCRSettings(tmp_path, ("en", "hi"), 0.50)
+    reader = Mock()
+    loader = Mock(return_value=reader)
+    read_lines = Mock(return_value=[])
+    monkeypatch.setattr(ocr, "_reader", None)
+    monkeypatch.setattr(ocr, "_load_reader", loader)
+    monkeypatch.setattr(ocr, "_read_lines", read_lines)
+    monkeypatch.setattr(ocr, "load_ocr_settings", lambda: settings)
+    return SimpleNamespace(settings=settings, reader=reader, loader=loader, read_lines=read_lines)

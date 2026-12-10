@@ -30,6 +30,7 @@ ml/datasets/*
 *.h5
 *.keras
 *.safetensors
+*.traineddata
 
 # PaddleOCR models
 .paddlex/
