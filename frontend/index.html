@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="styles.css">
   <link rel="manifest" href="manifest.json">
   <script src="app.js" defer></script>
+  <script src="camera.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to dashboard</a>
@@ -55,20 +56,29 @@
         <section class="panel preview" aria-labelledby="preview-title">
           <div class="panel-header">
             <h2 id="preview-title">Camera preview</h2>
-            <span class="camera-state">Camera off</span>
+            <span class="camera-state" id="camera-state">Camera off</span>
           </div>
-          <div class="viewfinder">
+          <div class="viewfinder" id="camera-placeholder">
             <div class="preview-icon" aria-hidden="true"><span></span></div>
-            <p><strong>Camera preview placeholder</strong></p>
-            <p>Camera access is unavailable in this phase.</p>
+            <p>The live preview will appear here.</p>
           </div>
+          <video id="camera-video" class="camera-media" autoplay muted playsinline aria-label="Live camera preview" hidden></video>
+          <img id="camera-image" class="camera-media" alt="Captured camera frame" hidden>
+          <div class="camera-controls" role="group" aria-label="Camera controls">
+            <button type="button" id="camera-start">Start Camera</button>
+            <button type="button" id="camera-stop" aria-disabled="true">Stop Camera</button>
+            <button type="button" id="camera-switch" aria-disabled="true">Switch Camera</button>
+            <button type="button" id="camera-capture" aria-disabled="true">Capture Image</button>
+            <button type="button" id="camera-retake" aria-disabled="true">Retake Image</button>
+          </div>
+          <p id="camera-message" role="status" aria-atomic="true"></p>
         </section>
 
         <section class="panel results" aria-labelledby="results-title">
           <h2 id="results-title">Results</h2>
           <div role="status" aria-atomic="true">
             <p id="result-feature"><strong>Object Detection</strong></p>
-            <p id="result-message">No results. Object detection requires camera access and inference.</p>
+            <p id="result-message">No results. Object detection processing is unavailable.</p>
           </div>
         </section>
       </div>
@@ -78,7 +88,7 @@
       <span class="status-dot" aria-hidden="true"></span>
       <span><strong>Status:</strong> <span id="status-message">Ready to explore.</span></span>
     </div>
-    <noscript><p>Enable JavaScript to use feature selection and accessibility settings.</p></noscript>
+    <noscript><p>Enable JavaScript to use the camera, feature selection and accessibility settings.</p></noscript>
   </main>
 </body>
 </html>

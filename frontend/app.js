@@ -1,10 +1,10 @@
 "use strict";
 
 const featureMessages = {
-  object: "No results. Object detection requires camera access and inference.",
-  ocr: "No results. Reading text requires camera access and OCR processing.",
-  currency: "No results. Currency recognition requires camera access and inference.",
-  expiry: "No results. Expiry date detection requires camera access and processing.",
+  object: "No results. Object detection processing is unavailable.",
+  ocr: "No results. OCR processing is unavailable.",
+  currency: "No results. Currency recognition processing is unavailable.",
+  expiry: "No results. Expiry date detection processing is unavailable.",
   voice: "Voice assistant placeholder. Microphone access and voice recognition are unavailable."
 };
 
