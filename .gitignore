@@ -47,3 +47,6 @@ build/
 
 # IDE
 .idea/
+
+# Local currency dataset thumbnails
+/ml/reports/currency_*_grid.jpg

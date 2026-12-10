@@ -1,0 +1,177 @@
+{
+  "common_dimensions": [
+    [
+      3000,
+      4000,
+      1030
+    ],
+    [
+      1200,
+      1600,
+      438
+    ],
+    [
+      4000,
+      3000,
+      299
+    ],
+    [
+      1600,
+      1200,
+      118
+    ],
+    [
+      960,
+      1280,
+      97
+    ],
+    [
+      259,
+      194,
+      95
+    ],
+    [
+      300,
+      168,
+      95
+    ],
+    [
+      1536,
+      2048,
+      72
+    ]
+  ],
+  "conflicting_components": 25,
+  "dispositions": {
+    "conflicting_label_group": 120,
+    "exact_duplicate": 435,
+    "kept": 3347,
+    "manual_label_exclusion": 9,
+    "unlabeled_original_test": 91
+  },
+  "exact_conflicting_label_groups": 11,
+  "exact_cross_source_groups": 230,
+  "exact_duplicate_files_beyond_first": 570,
+  "exact_groups": 457,
+  "files": 4002,
+  "final_class_counts": {
+    "10": {
+      "test": 69,
+      "train": 323,
+      "validation": 69
+    },
+    "100": {
+      "test": 62,
+      "train": 290,
+      "validation": 62
+    },
+    "20": {
+      "test": 69,
+      "train": 322,
+      "validation": 69
+    },
+    "200": {
+      "test": 48,
+      "train": 223,
+      "validation": 48
+    },
+    "2000": {
+      "test": 53,
+      "train": 290,
+      "validation": 88
+    },
+    "50": {
+      "test": 68,
+      "train": 319,
+      "validation": 68
+    },
+    "500": {
+      "test": 56,
+      "train": 280,
+      "validation": 70
+    },
+    "background": {
+      "test": 60,
+      "train": 281,
+      "validation": 60
+    }
+  },
+  "final_split_counts": {
+    "test": 485,
+    "train": 2328,
+    "validation": 534
+  },
+  "formats": {
+    "JPEG": 3980,
+    "PNG": 22
+  },
+  "height_min_median_max": [
+    89,
+    1280.0,
+    4608
+  ],
+  "largest_component": 48,
+  "largest_retained_group": 189,
+  "near_candidate_edges": 978,
+  "near_components": 225,
+  "near_cross_source_components": 91,
+  "near_cross_source_edges": 276,
+  "seed": 42,
+  "session_component_merges": 1381,
+  "source_class_counts": {
+    "10": {
+      "test": 0,
+      "training": 448,
+      "validation": 45
+    },
+    "100": {
+      "test": 0,
+      "training": 450,
+      "validation": 45
+    },
+    "20": {
+      "test": 0,
+      "training": 450,
+      "validation": 45
+    },
+    "200": {
+      "test": 0,
+      "training": 500,
+      "validation": 45
+    },
+    "2000": {
+      "test": 0,
+      "training": 438,
+      "validation": 45
+    },
+    "50": {
+      "test": 0,
+      "training": 450,
+      "validation": 45
+    },
+    "500": {
+      "test": 0,
+      "training": 437,
+      "validation": 45
+    },
+    "background": {
+      "test": 0,
+      "training": 393,
+      "validation": 30
+    }
+  },
+  "source_counts": {
+    "test": 91,
+    "training": 3566,
+    "validation": 345
+  },
+  "source_test_exact_labeled_match": 91,
+  "source_test_labeled_component": 91,
+  "source_test_same_basename": 84,
+  "width_min_median_max": [
+    117,
+    1200.0,
+    6000
+  ],
+  "with_camera_capture_time": 2204
+}
