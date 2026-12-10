@@ -1,6 +1,8 @@
 from dataclasses import dataclass
+from functools import cache
 from math import isfinite
 from os import getenv
+from pathlib import Path
 
 from dotenv import load_dotenv
 
@@ -34,6 +36,34 @@ class Settings:
     log_level: str
     max_upload_bytes: int
     preprocessing: PreprocessingSettings
+
+
+@dataclass(frozen=True)
+class DetectionSettings:
+    model_path: Path
+    confidence: float
+    max_detections: int
+    device: str
+
+    def __post_init__(self):
+        if not 0 <= self.confidence <= 1:
+            raise ValueError("YOLO_CONFIDENCE must be between 0 and 1")
+        if self.max_detections < 1:
+            raise ValueError("YOLO_MAX_DETECTIONS must be positive")
+        if self.device not in {"cpu", "mps"}:
+            raise ValueError("YOLO_DEVICE must be cpu or mps")
+
+
+@cache
+def load_detection_settings() -> DetectionSettings:
+    load_dotenv()
+    default_path = Path(__file__).resolve().parents[2] / "ml/models/yolo11n.pt"
+    return DetectionSettings(
+        model_path=Path(getenv("YOLO_MODEL_PATH", str(default_path))).expanduser().resolve(),
+        confidence=float(getenv("YOLO_CONFIDENCE", "0.35")),
+        max_detections=int(getenv("YOLO_MAX_DETECTIONS", "20")),
+        device=getenv("YOLO_DEVICE", "cpu").strip().lower(),
+    )
 
 
 def load_settings() -> Settings:

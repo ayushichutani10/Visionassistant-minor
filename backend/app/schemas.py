@@ -31,6 +31,26 @@ class ImageMetadata(ImageDimensions):
     format: ImageFormat
 
 
+class BoundingBox(BaseModel):
+    x_min: float
+    y_min: float
+    x_max: float
+    y_max: float
+
+
+class DetectedObject(BaseModel):
+    label: str
+    confidence: Annotated[float, Field(ge=0, le=1)]
+    bounding_box: BoundingBox
+    position: Literal["left", "center", "right"]
+
+
+class DetectionResult(BaseModel):
+    image_size: ImageDimensions
+    count: int
+    objects: list[DetectedObject]
+
+
 class AnalyzeError(BaseModel):
     status: Literal["error"] = "error"
     detail: str

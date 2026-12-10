@@ -19,11 +19,11 @@ def image():
 @pytest.mark.parametrize(
     ("mode", "service"), [("ocr", "ocr"), ("currency", "currency"), ("expiry", "expiry"), ("object", "detection")]
 )
-def test_explicit_modes(image, mode, service):
+def test_explicit_modes(image, mode, service, mock_detector):
     result = route_analysis(mode, image)
 
     assert result.service_name == service
-    assert result.status == "not_implemented"
+    assert result.status == ("ok" if service == "detection" else "not_implemented")
 
 
 @pytest.mark.parametrize(
@@ -37,7 +37,7 @@ def test_explicit_modes(image, mode, service):
         ("What is in front of me?", "detection"),
     ],
 )
-def test_auto_routing(image, query, service):
+def test_auto_routing(image, query, service, mock_detector):
     assert route_analysis("auto", image, query).service_name == service
 
 
