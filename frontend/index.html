@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <title>VisionAssistant</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="manifest" href="manifest.json">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to dashboard</a>
+  <header class="site-header">
+    <div class="site-header-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"><span></span></span>VisionAssistant</div>
+      <details class="settings">
+        <summary>Accessibility settings</summary>
+        <div class="settings-panel">
+          <label for="text-size">Text size</label>
+          <select id="text-size">
+            <option value="standard">Standard</option>
+            <option value="large">Large</option>
+            <option value="extra-large">Extra large</option>
+          </select>
+          <button type="button" id="contrast" aria-pressed="false">High contrast <span id="contrast-state" aria-hidden="true">Off</span></button>
+        </div>
+      </details>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <div class="intro">
+      <h1>Assistance dashboard</h1>
+      <p>Choose a feature to explore the available controls.</p>
+    </div>
+    <div class="dashboard">
+      <section class="panel features" aria-labelledby="features-title">
+        <h2 id="features-title">Features</h2>
+        <div class="feature-list" role="group" aria-labelledby="features-title">
+          <button type="button" data-feature="object" aria-pressed="true"><span class="feature-icon" aria-hidden="true">◎</span><span>Object Detection</span><span class="selection" aria-hidden="true">✓</span></button>
+          <button type="button" data-feature="ocr" aria-pressed="false"><span class="feature-icon" aria-hidden="true">Aa</span><span>Read Text (OCR)</span><span class="selection" aria-hidden="true">✓</span></button>
+          <button type="button" data-feature="currency" aria-pressed="false"><span class="feature-icon" aria-hidden="true">¤</span><span>Currency Recognition</span><span class="selection" aria-hidden="true">✓</span></button>
+          <button type="button" data-feature="expiry" aria-pressed="false"><span class="feature-icon" aria-hidden="true">▦</span><span>Expiry Date Detection</span><span class="selection" aria-hidden="true">✓</span></button>
+          <button type="button" data-feature="voice" aria-pressed="false"><span class="feature-icon" aria-hidden="true">◖</span><span>Voice Assistant</span><span class="selection" aria-hidden="true">✓</span></button>
+        </div>
+        <div class="voice-control">
+          <button type="button" id="microphone" aria-describedby="voice-note"><span class="mic-icon" aria-hidden="true"></span>Open voice assistant</button>
+          <p id="voice-note">Microphone access is unavailable.</p>
+        </div>
+      </section>
+
+      <div class="workspace">
+        <section class="panel preview" aria-labelledby="preview-title">
+          <div class="panel-header">
+            <h2 id="preview-title">Camera preview</h2>
+            <span class="camera-state">Camera off</span>
+          </div>
+          <div class="viewfinder">
+            <div class="preview-icon" aria-hidden="true"><span></span></div>
+            <p><strong>Camera preview placeholder</strong></p>
+            <p>Camera access is unavailable in this phase.</p>
+          </div>
+        </section>
+
+        <section class="panel results" aria-labelledby="results-title">
+          <h2 id="results-title">Results</h2>
+          <div role="status" aria-atomic="true">
+            <p id="result-feature"><strong>Object Detection</strong></p>
+            <p id="result-message">No results. Object detection requires camera access and inference.</p>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <div class="status-bar" role="status" aria-atomic="true">
+      <span class="status-dot" aria-hidden="true"></span>
+      <span><strong>Status:</strong> <span id="status-message">Ready to explore.</span></span>
+    </div>
+    <noscript><p>Enable JavaScript to use feature selection and accessibility settings.</p></noscript>
+  </main>
+</body>
+</html>
