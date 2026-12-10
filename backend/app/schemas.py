@@ -5,6 +5,20 @@ from pydantic import BaseModel, Field, JsonValue, model_validator
 AnalysisMode = Literal["auto", "ocr", "currency", "expiry", "object"]
 ImageFormat = Literal["JPEG", "PNG", "WEBP"]
 ServiceName = Literal["ocr", "currency", "expiry", "detection"]
+QueryIntent = Literal["object_detection", "scene_description", "text_recognition",
+                      "currency_recognition", "expiry_recognition", "help", "unsupported", "ambiguous"]
+QueryLanguage = Literal["en", "hi", "ta", "hinglish", "tanglish", "mixed", "unsupported", "unknown"]
+
+
+class RoutingMetadata(BaseModel):
+    intent: QueryIntent
+    selected_service: ServiceName | None = None
+    language: QueryLanguage
+    reason: Literal["explicit_mode", "matched_intent", "help", "missing_query", "unclear_query",
+                    "conflicting_intents", "negated_request", "unsupported_request", "unsupported_language",
+                    "unsupported_ocr_language"]
+    ambiguous: bool = False
+    availability: Literal["not_applicable", "enabled", "disabled", "unavailable"] = "not_applicable"
 
 
 class ServiceWarning(BaseModel):
@@ -137,3 +151,19 @@ class AnalyzeResponse(BaseModel):
     spoken_response: str
     service_result: ServiceResult | None = None
     clarification: Clarification | None = None
+    routing: RoutingMetadata | None = None
+
+
+class QueryGuidanceResponse(BaseModel):
+    """The existing analysis envelope for guidance requested without an image."""
+
+    status: Literal["clarification_required"] = "clarification_required"
+    mode: Literal["auto"] = "auto"
+    image: None = None
+    processed_size: None = None
+    quality: None = None
+    message: str
+    spoken_response: str
+    service_result: None = None
+    clarification: Clarification
+    routing: RoutingMetadata

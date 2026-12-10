@@ -1,0 +1,80 @@
+language,query,intent,service
+English,Read the expiry date on this box,expiry_recognition,expiry
+English,Tell me how much this note is worth,currency_recognition,currency
+English,Can you read this sign for me?,text_recognition,ocr
+English,What objects are in front of me?,object_detection,detection
+English,Describe this photograph,scene_description,detection
+English,Describe the room,scene_description,detection
+English,Do not read the text; identify the currency,currency_recognition,currency
+English,What can you do?,help,
+English,Please translate the sign,unsupported,
+English,Read the text and identify the currency,ambiguous,
+English,Is this past its best-before date?,expiry_recognition,expiry
+English,Please read this label,text_recognition,ocr
+English,Are there any chairs here?,object_detection,detection
+English,What denomination is this?,currency_recognition,currency
+English,Find me a route across the road,unsupported,
+English,What is this?,ambiguous,
+Hindi,इस डिब्बे की समाप्ति तिथि बताओ,expiry_recognition,expiry
+Hindi,इस पर क्या लिखा है?,text_recognition,ocr
+Hindi,यह कितने रुपये का नोट है?,currency_recognition,currency
+Hindi,मेरे सामने कौन सी वस्तुएँ हैं?,object_detection,detection
+Hindi,मेरे आसपास क्या है?,scene_description,detection
+Hindi,इस बोर्ड को पढ़िए,text_recognition,ocr
+Hindi,लिखावट मत पढ़ो; मुद्रा पहचानो,currency_recognition,currency
+Hindi,आप क्या कर सकते हैं?,help,
+Hindi,मौसम बताओ,unsupported,
+Hindi,टेक्स्ट पढ़ो और मुद्रा पहचानो,ambiguous,
+Hindi,इसकी एक्सपायरी डेट बताइए,expiry_recognition,expiry
+Hindi,इधर क्या है?,scene_description,detection
+Tamil,இந்தப் பொருளின் காலாவதி தேதி என்ன?,expiry_recognition,expiry
+Tamil,இதில் என்ன எழுதப்பட்டுள்ளது?,text_recognition,ocr
+Tamil,இது எத்தனை ரூபாய்?,currency_recognition,currency
+Tamil,என் முன்னால் என்ன பொருட்கள் உள்ளன?,object_detection,detection
+Tamil,என்னைச் சுற்றிலும் என்ன இருக்கிறது?,scene_description,detection
+Tamil,இந்தப் பலகையைப் படி,text_recognition,ocr
+Tamil,உரையைப் படிக்க வேண்டாம்; நோட்டை அடையாளம் காண்,currency_recognition,currency
+Tamil,என்ன செய்ய முடியும்?,help,
+Tamil,இதை மொழிபெயர்,unsupported,
+Tamil,உரையைப் படி மற்றும் பணத்தை அடையாளம் காண்,ambiguous,
+Tamil,தமிழ் எழுத்தைப் படி,unsupported,
+Tamil,இது என்ன?,ambiguous,
+Hinglish,Ye note kitne rupaye ka hai?,currency_recognition,currency
+Hinglish,Is par kya likha hai?,text_recognition,ocr
+Hinglish,Expiry kab hai bhai?,expiry_recognition,expiry
+Hinglish,Mere saamne kya hai?,scene_description,detection
+Hinglish,Yahan kaun si cheezein hain?,object_detection,detection
+Hinglish,Text mat padho; is note ki kimat batao,currency_recognition,currency
+Hinglish,Thodi madad chahiye,help,
+Hinglish,Iska anuvad kar do,unsupported,
+Hinglish,Text padho aur note pehchano,ambiguous,
+Hinglish,Ya kya?,ambiguous,
+Tanglish,Indha note enna?,currency_recognition,currency
+Tanglish,Board ah read pannunga,text_recognition,ocr
+Tanglish,Expiry eppo sollu,expiry_recognition,expiry
+Tanglish,Munnadi enna irukku?,scene_description,detection
+Tanglish,Inga enna porul iruku?,object_detection,detection
+Tanglish,Text read pannatha; note evlo?,currency_recognition,currency
+Tanglish,Udhavi venum,help,
+Tanglish,Weather sollu,unsupported,
+Tanglish,Text ah padi apram expiry check pannu,ambiguous,
+Tanglish,Idhu enna?,ambiguous,
+Mixed,Read इस बोर्ड को,text_recognition,ocr
+Mixed,Please tell me காலாவதி தேதி,expiry_recognition,expiry
+Mixed,Describe the scene मेरे सामने,scene_description,detection
+Mixed,What denomination is இந்த நோட்டு?,currency_recognition,currency
+Mixed,Text मत पढ़ो; identify the currency,currency_recognition,currency
+Mixed,Read the text and check காலாவதி தேதி,ambiguous,
+Mixed,Read Tamil text please,unsupported,
+Mixed,பலகையைப் படி; check the expiry date,ambiguous,
+Other,今何が見えますか,unsupported,
+Other,ما هذا الشيء,unsupported,
+Other,,ambiguous,
+Other,... !,ambiguous,
+Other,Skip the currency recognition,ambiguous,
+English,Could you make out these letters?,text_recognition,ocr
+English,What am I looking at right now?,scene_description,detection
+Hindi,यह कब तक ठीक रहेगा?,expiry_recognition,expiry
+Tamil,சுற்றியுள்ளதை விளக்குங்கள்,scene_description,detection
+Hinglish,Iski date nikal gayi kya?,expiry_recognition,expiry
+Tanglish,Nottu oda value sollu,currency_recognition,currency

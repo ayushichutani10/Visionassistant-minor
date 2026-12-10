@@ -106,11 +106,49 @@ Send a `multipart/form-data` request.
 
 | Field | Type | Required | Behavior |
 | --- | --- | --- | --- |
-| `image` | File | Yes | JPEG, PNG, or WebP image. |
+| `image` | File | Conditional | JPEG, PNG, or WebP image. Required except for recognized help or unsupported requests in `auto`. |
 | `mode` | Text | No | `auto` (default), `ocr`, `currency`, `expiry`, or `object`. Send lowercase values. |
 | `query` | Text | No | User’s question or command. In `auto` mode it determines which service to call. |
 
-Explicit modes take precedence over the query. `auto` matches words and phrases case-insensitively and handles punctuation. For example, “Read this text” selects OCR, “What currency note is this?” selects currency, “Has this medicine expired?” selects expiry, and “What is in front of me?” selects object detection. The response `mode` echoes the selected request mode, including `auto`. The chosen service appears in `service_result.service_name` as `ocr`, `currency`, `expiry`, or `detection`. Use `object` in requests for object detection.
+Explicit modes take precedence over the query. Use `object` for object detection. The response `mode` echoes the requested mode, and `service_result.service_name` identifies the selected recognition service.
+
+### Multilingual routing
+
+The offline router supports English, Hindi, Tamil, and common Hinglish, Tanglish, and mixed-script commands. Unicode normalization retains Indic marks and handles capitalization, punctuation, and spacing. Language-specific patterns match whole tokens or phrases and distinguish general context from more specific task cues. In a single clause, a general reading cue can defer to a specific expiry or currency task. Independent requests for different services return clarification. Negated clauses are skipped, with a shared negative scope across joined phrases such as “do not read or identify currency.” A clear contrast or a new sentence can introduce a positive action.
+
+| Command | Intent | Selected service |
+| --- | --- | --- |
+| Read this sign | `text_recognition` | `ocr` |
+| Read the expiry date | `expiry_recognition` | `expiry` |
+| Tell me how much this note is worth | `currency_recognition` | `currency` |
+| What objects are in front of me? | `object_detection` | `detection` |
+| Describe this scene | `scene_description` | `detection` |
+| क्या लिखा है? | `text_recognition` | `ocr` |
+| இந்தப் பொருளின் காலாவதி தேதி என்ன? | `expiry_recognition` | `expiry` |
+| Ye note kitne rupaye ka hai? | `currency_recognition` | `currency` |
+| Board ah read pannunga | `text_recognition` | `ocr` |
+| Do not read the text; identify the currency | `currency_recognition` | `currency` |
+
+Scene description uses the same detector and spoken object summary as object mode. Its output is limited to detected objects. The language field is advisory and leaves OCR model selection and service response language as configured. Router guidance has English, Hindi, and Tamil templates for the corresponding detected language. Other classifications use English guidance. Routing a Tamil command to OCR still uses the configured OCR languages, currently English and Hindi. An automatic request to read Tamil text explicitly receives an unavailable explanation.
+
+The additive `routing` object appears on completed analysis and guidance responses:
+
+```json
+{
+  "intent": "expiry_recognition",
+  "selected_service": "expiry",
+  "language": "ta",
+  "reason": "matched_intent",
+  "ambiguous": false,
+  "availability": "enabled"
+}
+```
+
+Reasons distinguish explicit mode, a matched intent, help, missing or unclear queries, conflicting intents, negation, and unsupported requests or languages. Unmatched paraphrases and unclear references ask for clarification. For recognized help or unsupported `auto` requests, a form can omit the image. The response uses HTTP 200 and `clarification_required`, with null `image`, `processed_size`, `quality`, and `service_result`. The more specific `routing.reason` distinguishes those outcomes from legacy clarification. Other requests still require a valid image. Disabled currency recognition remains HTTP 501 with `routing.availability: "disabled"`. A recognition failure uses the existing error envelope and `routing.availability: "unavailable"`.
+
+The rules cover a bounded command vocabulary. Unseen paraphrases, pronunciation or transcription errors, novel transliterations, and complex negation may need rephrasing. Language identification is heuristic, especially for short or Latin-script queries. Match weights are ordinal rules with no probability interpretation. To reproduce developer-authored evaluation results, run `.venv/bin/python -m backend.evaluate_routing`. The fixture set does not establish real-user accuracy or speech accessibility.
+
+Future callers can use `plan_route` for intent metadata, `service_enabled` for feature policy, and `execute_route` with a validated preprocessed image. The existing registry and structured service outputs remain the execution interface. No agent or network call participates in routing.
 
 ### Image metadata and quality
 

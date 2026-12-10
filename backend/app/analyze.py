@@ -7,10 +7,14 @@ from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException
 from starlette.types import Message
 
-from .schemas import AnalysisMode, AnalyzeError, AnalyzeResponse, Clarification, ImageDimensions, ImageMetadata
+from .schemas import (
+    AnalysisMode, AnalyzeError, AnalyzeResponse, Clarification, ImageDimensions, ImageMetadata,
+    QueryGuidanceResponse,
+)
 from .services.image_validation import ImageValidationError, validate_image
 from .services.preprocessing import preprocess_image
-from .services.router import route_analysis
+from .services.query_intents import plan_route
+from .services.router import clarify_route, execute_route
 
 MULTIPART_OVERHEAD_BYTES = 2 * 1024 * 1024 + 16 * 1024
 
@@ -64,16 +68,29 @@ ROUTING_STATUS_CODES = {"ok": 200, "clarification_required": 200, "not_implement
 def analyze(
     request: Request,
     response: Response,
-    image: Annotated[UploadFile, File()],
+    image: Annotated[UploadFile | None, File()] = None,
     mode: Annotated[AnalysisMode, Form()] = "auto",
     query: Annotated[str | None, Form(description="Optional user query for recognition")] = None,
-) -> AnalyzeResponse:
+) -> AnalyzeResponse | QueryGuidanceResponse:
+    routing = plan_route(mode, query)
+    if image is None:
+        if routing.intent in {"help", "unsupported"}:
+            clarification = clarify_route(routing)
+            return QueryGuidanceResponse(
+                message=clarification.spoken_response, spoken_response=clarification.spoken_response,
+                clarification=clarification, routing=routing,
+            )
+        raise HTTPException(422, "image: Field required")
     settings = request.app.state.settings
     info = validate_image(image.file, settings.max_upload_bytes)
     processed = preprocess_image(image.file, settings.preprocessing)
-    outcome = route_analysis(mode, processed, query, source=image.file)
+    outcome = execute_route(routing, processed, query, source=image.file)
     response.status_code = ROUTING_STATUS_CODES[outcome.status]
     clarification = isinstance(outcome, Clarification)
+    if not clarification:
+        routing.availability = {
+            "ok": "enabled", "not_implemented": "disabled", "error": "unavailable",
+        }[outcome.status]
     return AnalyzeResponse(
         status=outcome.status,
         mode=mode,
@@ -88,4 +105,5 @@ def analyze(
         spoken_response=outcome.spoken_response,
         service_result=None if clarification else outcome,
         clarification=outcome if clarification else None,
+        routing=routing,
     )
