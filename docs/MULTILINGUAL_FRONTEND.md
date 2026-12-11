@@ -1,5 +1,7 @@
 # Multilingual frontend integration
 
+Start with the [frontend integration handover](FRONTEND_INTEGRATION.md) for application setup and accessible response handling.
+
 1. Include the user's preferred response language as the multipart `language` field. The API accepts `en`, `hi`, `ta` and their `-IN` variants. Read `language.response` for the resolved language and `routing.language` for the query classification. The latter can be Hinglish, Tanglish, mixed, or unknown.
 2. For OCR and expiry, send an `ocr_languages` list based on the document, such as `ta` or `en,hi,ta`. This choice is independent of the user's response language. Configure the server default profile when mixed-script OCR is needed without a client selection.
 3. Display or speak `spoken_response` once. Use the canonical nested fields for logic and overlays. For OCR, `service_result.result.text` and region text retain their source scripts. The response language describes the localized prompts, so a mixed OCR passage may require separate script-aware speech handling. The API provides no translated document text.

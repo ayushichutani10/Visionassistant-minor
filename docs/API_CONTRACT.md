@@ -2,6 +2,8 @@
 
 ## Local setup
 
+See the [frontend integration handover](FRONTEND_INTEGRATION.md) for browser setup, accessibility and branch integration, and the [verified API examples](FRONTEND_API_EXAMPLES.md) for captured responses.
+
 From the repository root, use Python 3.11.18 and create `.venv` if it is missing.
 
 ```sh
@@ -11,7 +13,7 @@ test -d .venv || python3.11 -m venv .venv
 .venv/bin/python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-The local base URL is `http://127.0.0.1:8000`. Interactive API docs are at `/docs`, and the OpenAPI document is at `/openapi.json`.
+The local base URL is `http://127.0.0.1:8000`. FastAPI also serves `GET /docs` (Swagger UI), `GET /docs/oauth2-redirect` (Swagger helper), `GET /redoc` and `GET /openapi.json`.
 
 For a Phase 2 virtual environment that already has `opencv-python-headless`, uninstall it before installing the updated requirements. If both OpenCV wheels are already installed, uninstall both first because they share the `cv2` package. The updated requirements install `opencv-python` at the same version to satisfy Ultralytics.
 
@@ -93,6 +95,8 @@ HTTP 200
 ```
 
 ## GET /health
+
+This endpoint checks process availability. Recognition models are loaded on demand, so use a valid analysis request to check that a model is available.
 
 HTTP 200
 
@@ -478,7 +482,7 @@ Example for the same PNG in `auto` mode with no query.
 | 500 | Analysis response with `status: "error"` | Recognition service failure. Metadata and quality remain available. |
 | 501 | Analysis response with `status: "not_implemented"` | Recognition placeholder or currency recognition disabled. |
 
-For a handled service failure, the analysis response has the same fields as the 501 example. Its `status` and `service_result.status` are both `error`, `clarification` is `null`, and the result and confidence are `null`. If a service throws, the nested warning code is `service_error` and the top-level `message` and `spoken_response` are both “I couldn't analyze the image right now. Please try again.” Keep a generic fallback for network failures and error responses outside this JSON contract.
+For a handled service failure, the analysis response has the same fields as the 501 example. Its `status` and `service_result.status` are both `error`, `clarification` is `null`, and the result and confidence are `null`. Unexpected service exceptions produce `service_error` and localized `message` and `spoken_response`. Missing OCR files produce `ocr_weights_unavailable`. Missing or incompatible currency checkpoints produce `currency_model_unavailable` when currency is enabled. Keep a generic fallback for network failures and error responses outside this JSON contract.
 
 ### Upload limits and CORS
 
@@ -487,39 +491,9 @@ For a handled service failure, the analysis response has the same fields as the 
 - CORS allows HTTP origins on `localhost` and `127.0.0.1` at ports 3000, 5173, and 5500. It allows GET and POST and accepts request headers. Credentialed CORS is disabled.
 - To replace the defaults, set `CORS_ORIGINS` to a comma-separated list of exact origins in the environment or `.env`, such as `CORS_ORIGINS=http://localhost:8080,http://127.0.0.1:8080`, and restart the backend. Serve the frontend over an allowed local HTTP origin.
 
-### Browser example
+### Browser integration
 
-The canvas in this example already contains the captured camera frame. Let the browser set the multipart `Content-Type` so it includes the boundary.
-
-```js
-async function analyzeCameraFrame(canvas, { mode = "auto", query } = {}) {
-  const image = await new Promise((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => blob ? resolve(blob) : reject(new Error("Could not capture the image.")),
-      "image/jpeg",
-      0.9,
-    );
-  });
-  const form = new FormData();
-  form.append("image", image, "camera.jpg");
-  form.append("mode", mode);
-  if (query?.trim()) form.append("query", query.trim());
-
-  const response = await fetch("http://127.0.0.1:8000/api/v1/analyze", {
-    method: "POST",
-    body: form,
-  });
-  const body = await response.json().catch(() => null);
-
-  if (response.status === 501 && body?.status === "not_implemented") return body;
-  if (!response.ok || !body) {
-    throw new Error(body?.spoken_response ?? body?.detail ?? `Request failed (HTTP ${response.status}).`);
-  }
-  return body;
-}
-```
-
-The caller can render `quality.warnings` and speak `spoken_response` from the returned body. If `status` is `clarification_required`, offer a follow-up question or a mode picker.
+See the [FormData and Fetch example](FRONTEND_INTEGRATION.md#browser-integration) for evaluating response envelopes, timing out or cancelling a request, and using the returned response locale.
 
 ## Implementation status
 
