@@ -1,6 +1,11 @@
-import { commandRegistry, interpretCommand } from "./voice-commands.mjs";
+import { interpretCommand } from "./voice-commands.mjs";
 import { voiceDiagnostic } from "./voice-diagnostics.mjs";
 import { cameraResponse, responseText } from "./voice-responses.mjs";
+import { setupCommandHelp } from "./command-help.mjs";
+import { setupOnboarding } from "./onboarding.mjs";
+import { createFeedback, estimateImageQuality, imageQualityMessage } from "./feedback.mjs";
+import { createHandsFreeSession } from "./hands-free.mjs";
+import { navigationConfirmation, localizedLanguage } from "./navigation-responses.mjs";
 
 export function parseVoiceCommand(transcript) {
   const { intents } = interpretCommand(transcript);
@@ -18,7 +23,15 @@ const hinglishSettings = document.querySelector("#hinglish-settings");
 const voiceAvailability = document.querySelector("#speech-voice-availability");
 const rate = document.querySelector("#speech-rate");
 const automatic = document.querySelector("#speech-automatic");
-const help = document.querySelector("#voice-help");
+const output = document.querySelector("#speech-output");
+const handsToggle = document.querySelector("#hands-free");
+const handsTimeout = document.querySelector("#hands-timeout");
+const speechStatus = document.querySelector("#speech-status");
+const operationStatus = document.querySelector("#operation-status");
+const guidanceStatus = document.querySelector("#camera-guidance");
+const settingsListen = document.querySelector("#settings-listen");
+const settingsStop = document.querySelector("#settings-stop");
+const sessionStop = document.querySelector("#session-stop");
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const synthesis = window.speechSynthesis;
 const Utterance = window.SpeechSynthesisUtterance;
@@ -39,22 +52,68 @@ let session = null;
 let utterance = null;
 let leaving = false;
 let cameraCommand = null;
+let speechTimer;
+let speechDeadline;
+let pendingStart;
+let lastQuality = "";
+let lastQualityNarration = -Infinity;
+const feedback = createFeedback(getInterfacePreferences);
+const hands = createHandsFreeSession({
+  onTimeout: () => endListening("Hands-free session ended after inactivity."),
+  restart: () => beginListening(true)
+});
 
-function setVoiceStatus(message) {
+function outputMode(recognitionMode = language.value) {
+  return output.value === "follow" ? recognitionMode : output.value;
+}
+
+function cue(type) {
+  if (leaving || document.hidden) return;
+  feedback.cue(type, !session && !utterance && !synthesis?.speaking);
+}
+
+function setOperation(message = "") {
+  operationStatus.hidden = !message;
+  if (operationStatus.textContent !== message) operationStatus.textContent = message;
+}
+
+function scheduleRestart() {
+  if (hands.active && !session && !pendingStart && !cameraCommand && !utterance &&
+      !leaving && !document.hidden) hands.schedule();
+}
+
+function setVoiceStatus(message, error = false) {
+  if (error) status.setAttribute("data-error", "");
+  else status.removeAttribute("data-error");
   if (status.textContent !== message) {
     status.textContent = message;
+    document.querySelector("#settings-microphone-status").textContent = message;
   }
 }
 
-function setMicrophoneState(message) {
+function setMicrophoneState(message, error = false) {
   updateVoiceControls();
-  setVoiceStatus(message);
+  setVoiceStatus(message, error);
 }
 
 function updateVoiceControls() {
-  startButton.setAttribute("aria-disabled", String(leaving || !Recognition || !window.isSecureContext || !!session || !!cameraCommand));
-  stopButton.setAttribute("aria-disabled", String(!session || session.stopping));
+  const busy = Boolean(session || pendingStart || hands.active || cameraCommand);
+  const disabled = String(leaving || !Recognition || !window.isSecureContext || busy);
+  const stopDisabled = String((!session || session.stopping) && !hands.active && !pendingStart);
+  startButton.setAttribute("aria-disabled", disabled);
+  settingsListen.setAttribute("aria-disabled", disabled);
+  stopButton.setAttribute("aria-disabled", stopDisabled);
+  settingsStop.setAttribute("aria-disabled", stopDisabled);
+  if (stopDisabled === "true" && document.activeElement === sessionStop) startButton.focus();
+  sessionStop.hidden = stopDisabled === "true";
+  const listening = session?.listening && !session.stopping;
+  startButton.setAttribute("data-stage", listening ? "listening" : "idle");
+  const label = listening ? "Listening" : hands.active ? "Hands-Free Session Active"
+    : handsToggle.checked ? "Start Hands-Free Session" : "Start Listening";
+  document.querySelector("#microphone-label").textContent = label;
+  settingsListen.textContent = label;
 }
+
 
 function playbackLocale(mode) {
   return mode === "hinglish" ? "en-IN" : mode;
@@ -70,7 +129,9 @@ function matchingVoice(locale) {
 
 function updateLanguageSettings() {
   hinglishSettings.hidden = language.value !== "hinglish";
-  const locale = playbackLocale(language.value);
+  const locale = playbackLocale(outputMode());
+  document.querySelector("#voice-language-indicator").textContent =
+    `Recognition: ${localizedLanguage(language.value)} · Speech: ${localizedLanguage(outputMode())}`;
   voiceAvailability.textContent = !synthesis || !Utterance
     ? "Speech playback is unavailable in this browser."
     : !matchingVoice(locale)
@@ -93,6 +154,9 @@ try {
   if ([...hinglish.options].some(option => option.value === saved?.hinglishLocale)) {
     hinglish.value = saved.hinglishLocale;
   }
+  if ([...output.options].some(option => option.value === saved?.output)) output.value = saved.output;
+  if ([...handsTimeout.options].some(option => option.value === saved?.handsTimeout)) handsTimeout.value = saved.handsTimeout;
+  handsToggle.checked = saved?.handsFree === true;
   automatic.setAttribute("aria-pressed", String(saved?.automatic === true));
 } catch {
   // The controls remain usable when storage is unavailable.
@@ -105,51 +169,94 @@ function savePreferences() {
       language: language.value,
       rate: rate.value,
       hinglishLocale: hinglish.value,
-      automatic: automatic.getAttribute("aria-pressed") === "true"
+      automatic: automatic.getAttribute("aria-pressed") === "true",
+      output: output.value,
+      handsFree: handsToggle.checked,
+      handsTimeout: handsTimeout.value
     }));
   } catch {
     // The changes apply for the current visit.
   }
 }
 
-export function stopSpeaking() {
+export function stopSpeaking(kind) {
+  if (kind && utterance?.kind !== kind) return;
+  const previous = utterance;
   utterance = null;
+  clearTimeout(speechTimer);
+  clearTimeout(speechDeadline);
   synthesis?.cancel();
+  if (synthesis?.paused) synthesis.resume();
+  speechStatus.textContent = "Speech off.";
+  previous?.onFinished?.("stopped");
+  scheduleRestart();
 }
 
-export function speakText(text, { lang = playbackLocale(language.value) } = {}) {
+export function speakText(text, { lang = playbackLocale(outputMode()), kind = "response", onFinished } = {}) {
   const message = text.trim();
-  if (!synthesis || !Utterance || session || leaving || !message) {
-    return false;
-  }
-  if (utterance?.text === message && utterance.lang === lang) {
-    return true;
-  }
-  stopSpeaking();
+  if (!synthesis || !Utterance || session || leaving || document.hidden || !message) return false;
+  if (utterance?.audio.text === message && utterance.audio.lang === lang && utterance.kind === kind) return true;
+  const previous = utterance;
+  if (previous) stopSpeaking();
   const next = new Utterance(message);
   next.lang = lang;
   next.rate = Number(rate.value);
   next.voice = matchingVoice(lang);
-  next.onend = () => {
-    if (utterance === next) {
-      utterance = null;
-    }
-  };
-  next.onerror = () => {
-    if (utterance === next) {
-      utterance = null;
-      setVoiceStatus("Microphone off. Speech playback failed. Check your device's speech voices.");
-    }
-  };
-  utterance = next;
-  try {
-    synthesis.speak(next);
-    return true;
-  } catch {
+  const job = { audio: next, kind, onFinished };
+  utterance = job;
+  function finish(reason) {
+    if (utterance !== job) return;
+    clearTimeout(speechDeadline);
     utterance = null;
-    return false;
+    speechStatus.textContent = reason === "end" ? "Speech off." : "Speech playback unavailable.";
+    onFinished?.(reason);
+    scheduleRestart();
   }
+  next.onstart = () => {
+    if (utterance === job) speechStatus.textContent = "Speaking.";
+  };
+  next.onend = () => finish("end");
+  next.onerror = () => finish("error");
+  speechStatus.textContent = "Speech queued.";
+  function play() {
+    try {
+      if (hands.active) {
+        speechDeadline = setTimeout(() => {
+          if (utterance !== job) return;
+          endListening("Speech playback did not finish. Start a new hands-free session to continue.");
+          stopSpeaking();
+        }, Math.max(15000, message.length * 135));
+      }
+      synthesis.speak(next);
+      return true;
+    } catch {
+      finish("error");
+      return false;
+    }
+  }
+  const delay = feedback.wait();
+  if (delay) {
+    speechTimer = setTimeout(play, delay);
+    return true;
+  }
+  return play();
 }
+
+const onboarding = setupOnboarding({
+  speak: speakText, stop: stopSpeaking,
+  pause() {
+    if (utterance?.kind !== "tutorial" || !synthesis?.speaking || typeof synthesis.pause !== "function") return false;
+    synthesis.pause();
+    speechStatus.textContent = "Speech paused.";
+    return true;
+  },
+  resume() {
+    if (utterance?.kind !== "tutorial" || !synthesis?.paused) return false;
+    synthesis.resume();
+    speechStatus.textContent = "Speaking.";
+    return true;
+  }
+});
 
 // Future result producers can render in the dashboard, then pass the same text here.
 export function narrateResult(text, options) {
@@ -169,7 +276,7 @@ function resultSpeech(label, message, feature, mode) {
     : `${label.trim()}. ${message.trim()}`;
 }
 
-function repeatResult(mode = language.value) {
+function repeatResult(mode = outputMode()) {
   const label = document.querySelector("#result-feature").textContent;
   const message = document.querySelector("#result-message").textContent;
   const feature = document.querySelector('[data-feature][aria-pressed="true"]')?.dataset.feature;
@@ -180,46 +287,87 @@ function repeatResult(mode = language.value) {
   }
 }
 
-const helpCategories = [
-  { label: "English commands", key: "en", lang: "en" },
-  { label: "Hindi commands", key: "hi", lang: "hi" },
-  { label: "Hinglish commands", key: "mixed", lang: "en-IN" }
-];
-for (const { label, key, lang } of helpCategories) {
-  const group = document.createElement("details");
-  const summary = document.createElement("summary");
-  summary.textContent = label;
-  const list = document.createElement("ul");
-  list.lang = lang;
-  for (const entry of commandRegistry) {
-    const item = document.createElement("li");
-    item.textContent = entry[key].slice(0, 2).join(" / ");
-    list.append(item);
-  }
-  group.append(summary, list);
-  document.querySelector("#voice-command-examples").append(group);
-}
+const helpExamples = setupCommandHelp();
 
-function readHelp(mode = language.value) {
-  help.open = true;
-  const key = mode === "hinglish" ? "mixed" : mode === "hi-IN" ? "hi" : "en";
-  const examples = commandRegistry.map(entry => entry[key][0]).join(", ");
-  if (!speakText(examples, { lang: playbackLocale(mode) })) {
+function readHelp(mode = outputMode()) {
+  showCommandHelp();
+  const preferred = mode === "hinglish" ? "mixed" : mode === "hi-IN" ? "hi" : "en";
+  const { text, key } = helpExamples(preferred);
+  if (!text) {
+    setVoiceStatus("No command examples match these filters.");
+  } else if (!speakText(text, { lang: key === "hi" ? "hi-IN" : key === "mixed" ? "en-IN" : "en-US" })) {
     setVoiceStatus(session
       ? "Microphone active. Stop listening before playing the instructions."
       : "Microphone off. Speech playback is unavailable. Instructions are visible in Voice command help.");
   }
 }
 
-export async function runVoiceCommand(command, mode = language.value) {
+const languageIntents = {
+  bothHindi: "hi-IN", bothEnglish: "en-IN", bothUS: "en-US", bothHinglish: "hinglish",
+  speakHindi: "hi-IN", speakEnglish: "en-IN", speakHinglish: "hinglish"
+};
+
+function runNavigation(intent, mode) {
+  if (intent === "home") onboarding.closeToHome();
+  const confirmation = applyInterfaceCommand(intent);
+  if (confirmation !== null) {
+    return navigationConfirmation(intent, mode, confirmation);
+  }
+  if (Object.hasOwn(languageIntents, intent)) {
+    const selected = languageIntents[intent];
+    if (intent.startsWith("both")) language.value = selected;
+    output.value = selected;
+    updateLanguageSettings();
+    savePreferences();
+    return navigationConfirmation(intent.startsWith("both") ? "bothLanguage" : "outputLanguage", selected);
+  }
+  if (intent === "slower" || intent === "faster") {
+    const rates = [...rate.options].map(option => option.value);
+    const next = rates.indexOf(rate.value) + (intent === "slower" ? -1 : 1);
+    if (!rates[next]) return navigationConfirmation("rateLimit", mode);
+    rate.value = rates[next];
+    savePreferences();
+  } else if (intent === "status") {
+    const camera = document.querySelector("#camera-state").textContent;
+    return `${status.textContent} ${camera}. ${document.querySelector("#result-state").textContent}.`;
+  } else if (intent === "handsOn" || intent === "handsOff" || intent === "listenStop") {
+    if (intent !== "listenStop") {
+      handsToggle.checked = intent === "handsOn";
+      savePreferences();
+    }
+    if (intent !== "handsOn") endListening("Listening stopped.");
+    updateVoiceControls();
+  } else if (intent === "tutorial" || intent === "instructions") {
+    endListening("Listening stopped.");
+    onboarding.open();
+    onboarding.play();
+    return "";
+  } else {
+    return null;
+  }
+  return navigationConfirmation(intent, mode);
+}
+
+export async function runVoiceCommand(command, mode = outputMode()) {
   if (session || leaving || cameraCommand) {
     return false;
   }
   const intents = Array.isArray(command) ? command : [command];
-  if (!intents.length || intents.some(intent => !cameraCommands.has(intent) &&
-      !features.has(intent) && !["repeat", "quiet", "help"].includes(intent))) {
-    return false;
+  if (!intents.length) return false;
+  if (intents.length === 1 && !cameraCommands.has(intents[0]) && !features.has(intents[0]) &&
+      !["repeat", "quiet", "help"].includes(intents[0])) {
+    const response = runNavigation(intents[0], mode);
+    if (response === null) return false;
+    if (response) {
+      const message = outputMode();
+      if (!document.querySelector("#settings-dialog").open) setVoiceStatus(`Microphone off. ${response}`);
+      else document.querySelector("#settings-status").textContent = response;
+      speakText(response, { lang: playbackLocale(message) });
+    }
+    return true;
   }
+  if (intents.some(intent => !cameraCommands.has(intent) && !features.has(intent)) &&
+      !(intents.length === 1 && ["repeat", "quiet", "help"].includes(intents[0]))) return false;
   if (intents[0] === "repeat") {
     repeatResult(mode);
     return true;
@@ -237,6 +385,7 @@ export async function runVoiceCommand(command, mode = language.value) {
   cameraCommand = workflow;
   updateVoiceControls();
   const spoken = [];
+  setOperation("Carrying out command.");
   try {
     for (const intent of intents) {
       if (workflow.signal.aborted) {
@@ -252,9 +401,13 @@ export async function runVoiceCommand(command, mode = language.value) {
         if (outcome.code !== "ready" || !intents.some(action => action === "capture" || action === "retake")) {
           spoken.push(cameraResponse(outcome, mode));
         }
+        if (outcome.code === "captured") {
+          const guidance = takeQualityNarration(mode);
+          if (guidance) spoken.push(guidance);
+        }
         if (!["ready", "captured", "stopped"].includes(outcome.code)) {
           if (document.querySelector("#camera-message").textContent !== outcome.message) {
-            setVoiceStatus(`Microphone off. ${outcome.message}`);
+            setVoiceStatus(`Microphone off. ${outcome.message}`, true);
           }
           break;
         }
@@ -269,125 +422,173 @@ export async function runVoiceCommand(command, mode = language.value) {
   } catch {
     if (!workflow.signal.aborted) {
       voiceDiagnostic("command execution failed", { intents });
-      setVoiceStatus("Microphone off. The command could not be completed. Check the controls and try again.");
+      setVoiceStatus("Microphone off. The command could not be completed. Check the controls and try again.", true);
     }
     return false;
   } finally {
     if (cameraCommand === workflow) {
       cameraCommand = null;
+      setOperation();
       updateVoiceControls();
+      scheduleRestart();
     }
   }
 }
 
 function finishListening(current) {
-  if (session !== current) {
-    return;
-  }
+  if (session !== current) return;
   clearTimeout(current.timer);
   session = null;
+  const mode = outputMode(current.mode);
   if (current.transcript && !current.message) {
     const { normalized, intents } = interpretCommand(current.transcript);
     voiceDiagnostic("command interpreted", { raw: current.transcript, normalized, intents });
     if (intents.length) {
+      hands.commandReceived();
+      cue("recognized");
       setMicrophoneState("Microphone off. Command recognized.");
-      void runVoiceCommand(intents, current.mode);
+      void runVoiceCommand(intents, mode).finally(scheduleRestart);
       return;
     }
-    const response = responseText("unknown", current.mode);
-    setMicrophoneState("Microphone off. Command not recognized. Try again or open Voice command help.");
-    speakText(response, { lang: playbackLocale(current.mode) });
+    hands.commandReceived();
+    cue("error");
+    setMicrophoneState("Microphone off. Command not recognized. Try again or open Voice command help.", true);
+    speakText(responseText("unknown", mode), { lang: playbackLocale(mode) });
+    scheduleRestart();
     return;
   }
+  const code = current.errorCode ?? "no-speech";
+  if (hands.active && !current.stopping && code === "no-speech" && hands.retrySilence()) {
+    setMicrophoneState("Hands-free session active. Waiting for the next command.");
+    scheduleRestart();
+    return;
+  }
+  const wasHandsFree = hands.active || current.automatic;
   const message = current.message ?? errors["no-speech"];
-  setMicrophoneState(`Microphone off. ${message}`);
+  hands.end();
+  cue(current.userStopped ? "stopped" : "error");
+  setMicrophoneState(`Microphone off. ${message}${wasHandsFree && !current.userStopped ? " Start a new session to retry." : ""}`, !current.userStopped);
   if (!current.userStopped) {
-    const code = current.errorCode ?? "no-speech";
     const key = ["language-not-supported", "language-unavailable"].includes(code) ? "language" : code;
-    speakText(responseText(key, current.mode) || responseText("recognitionError", current.mode),
-      { lang: playbackLocale(current.mode) });
+    speakText(responseText(key, mode) || responseText("recognitionError", mode), { lang: playbackLocale(mode) });
   }
 }
 
-function stopListening(current, message, userStopped = false) {
-  if (!current || session !== current || current.stopping) {
-    return;
+function endListening(message = "Listening stopped.", { immediate = false } = {}) {
+  const restoreFocus = document.activeElement === sessionStop;
+  hands.end();
+  if (pendingStart !== undefined) {
+    clearTimeout(pendingStart);
+    pendingStart = undefined;
+    feedback.cancel();
   }
-  current.stopping = true;
-  current.userStopped = userStopped;
-  current.message = message;
-  current.transcript = "";
-  clearTimeout(current.timer);
-  setMicrophoneState(userStopped ? "Stopping the microphone." : "Microphone stopping. No speech was heard.");
-  if (!userStopped) {
-    voiceDiagnostic("recognition error", { code: "no-speech", locale: current.recognition.lang });
+  const current = session;
+  if (immediate) session = null;
+  if (current && !current.stopping) {
+    current.stopping = true;
+    current.userStopped = true;
+    current.message = message;
+    current.transcript = "";
+    clearTimeout(current.timer);
+    current.recognition.abort();
   }
-  current.recognition.abort();
+  if (!session) cue("stopped");
+  setMicrophoneState(session ? "Stopping the microphone." : `Microphone off. ${message}`);
+  if (restoreFocus) startButton.focus();
 }
 
-function startListening() {
-  if (session || cameraCommand || !Recognition || !window.isSecureContext || leaving) {
+function beginListening(automatic = false) {
+  if (session || cameraCommand || pendingStart || !Recognition || !window.isSecureContext ||
+      leaving || document.hidden || (automatic && !hands.active)) return;
+  if (automatic && (utterance || synthesis?.speaking || synthesis?.pending)) {
+    if (!utterance) endListening("Speech playback is still active. Start Hands-Free Session manually to continue.");
     return;
   }
-  stopSpeaking();
-  if (synthesis?.speaking || synthesis?.pending) {
-    setVoiceStatus("Microphone off. Wait for speech playback to stop, then try Start Listening again.");
-    return;
+  hands.awaitCommand();
+  cue("listening");
+  const delay = feedback.wait();
+  if (delay) {
+    pendingStart = setTimeout(() => {
+      pendingStart = undefined;
+      startRecognition(automatic);
+    }, delay);
+    setMicrophoneState("Preparing the microphone.");
+  } else {
+    startRecognition(automatic);
   }
+}
 
+function startRecognition(automatic) {
+  if (session || leaving || document.hidden || (automatic && !hands.active)) return;
+  if (utterance || synthesis?.speaking || synthesis?.pending) {
+    endListening("Wait for speech playback to stop, then start listening again.");
+    return;
+  }
   const mode = language.value;
   let current;
   try {
     const recognition = new Recognition();
-    current = { recognition, mode };
+    current = { recognition, mode, automatic };
     session = current;
     recognition.lang = mode === "hinglish" ? hinglish.value : mode;
     voiceDiagnostic("recognition starting", { mode, locale: recognition.lang });
     recognition.continuous = false;
     recognition.interimResults = false;
-    transcriptText.textContent = "";
-    transcriptText.lang = recognition.lang;
-    transcriptLine.hidden = true;
+    if (!automatic) {
+      transcriptText.textContent = "";
+      transcriptLine.hidden = true;
+    }
     setMicrophoneState("Starting the microphone. Respond to the browser permission prompt if it appears.");
 
     recognition.onstart = () => {
-      if (session !== current || current.stopping) {
-        return;
+      if (session !== current || current.stopping) return;
+      current.listening = true;
+      setMicrophoneState(hands.active ? "Microphone listening. Hands-free session active." : "Microphone listening. Say one command.");
+      if (!hands.active) {
+        current.timer = setTimeout(() => {
+          current.stopping = true;
+          current.errorCode = "no-speech";
+          current.message = errors["no-speech"];
+          current.transcript = "";
+          setMicrophoneState("Microphone stopping. No speech was heard.");
+          voiceDiagnostic("recognition error", { code: "no-speech", locale: recognition.lang });
+          recognition.abort();
+        }, 12000);
       }
-      setMicrophoneState("Microphone listening. Say one command.");
-      current.timer = setTimeout(() => stopListening(current, errors["no-speech"]), 12000);
     };
     recognition.onresult = event => {
-      if (session !== current || current.stopping || current.transcript) {
-        return;
-      }
+      if (session !== current || current.stopping || current.transcript) return;
       const result = event.results[event.resultIndex];
       if (result?.isFinal && result[0].transcript.trim()) {
         current.transcript = result[0].transcript;
+        transcriptText.lang = recognition.lang;
         transcriptText.textContent = current.transcript;
         transcriptLine.hidden = false;
+        clearTimeout(current.timer);
         recognition.stop();
       }
     };
     recognition.onnomatch = () => {
-      if (session === current && !current.stopping) {
-        current.message = errors.nomatch;
-        current.errorCode = "unknown";
-        voiceDiagnostic("recognition error", { code: "nomatch", locale: recognition.lang });
-      }
+      if (session !== current || current.stopping) return;
+      current.message = errors.nomatch;
+      current.errorCode = "unknown";
+      voiceDiagnostic("recognition error", { code: "nomatch", locale: recognition.lang });
     };
     recognition.onerror = event => {
-      if (session === current && !current.stopping) {
-        current.errorCode = event.error;
-        current.message = Object.hasOwn(errors, event.error) ? errors[event.error]
-          : "Speech recognition failed. Select Start Listening to try again.";
-        voiceDiagnostic("recognition error", { code: event.error, locale: recognition.lang });
+      if (session !== current || current.stopping) return;
+      current.errorCode = event.error;
+      current.message = Object.hasOwn(errors, event.error) ? errors[event.error]
+        : "Speech recognition failed. Select Start Listening to try again.";
+      if (automatic && ["not-allowed", "service-not-allowed", "aborted"].includes(event.error)) {
+        current.message += " The browser may require you to start listening manually.";
       }
+      voiceDiagnostic("recognition error", { code: event.error, locale: recognition.lang });
     };
     recognition.onend = () => finishListening(current);
     recognition.start();
   } catch (error) {
-    const message = error.name === "NotAllowedError" ? errors["not-allowed"]
+    const message = automatic ? "The browser could not restart recognition. Start Hands-Free Session manually to continue."
+      : error.name === "NotAllowedError" ? errors["not-allowed"]
       : "Speech recognition could not start. Check browser microphone settings and try again.";
     voiceDiagnostic("recognition error", { code: error.name, locale: current?.recognition.lang });
     if (current) {
@@ -395,10 +596,24 @@ function startListening() {
       current.message = message;
       finishListening(current);
     } else {
+      hands.end();
       setMicrophoneState(`Microphone off. ${message}`);
       speakText(message);
     }
   }
+}
+
+function startListening() {
+  if (session || cameraCommand || pendingStart || hands.active || !Recognition ||
+      !window.isSecureContext || leaving || document.hidden) return;
+  stopSpeaking();
+  feedback.unlock();
+  if (synthesis?.speaking || synthesis?.pending) {
+    setVoiceStatus("Microphone off. Wait for speech playback to stop, then try Start Listening again.");
+    return;
+  }
+  if (handsToggle.checked) hands.start(Number(handsTimeout.value));
+  beginListening();
 }
 
 function resetMicrophoneStatus() {
@@ -408,60 +623,133 @@ function resetMicrophoneStatus() {
 }
 
 startButton.addEventListener("click", startListening);
-stopButton.addEventListener("click", () => stopListening(session, "Listening stopped.", true));
-document.querySelector("#speech-repeat").addEventListener("click", () => repeatResult());
-document.querySelector("#speech-stop").addEventListener("click", () => {
-  stopSpeaking();
-  if (!session) {
-    setVoiceStatus("Microphone off. Speech playback stopped.");
-  }
-});
+settingsListen.addEventListener("click", startListening);
+for (const button of [stopButton, settingsStop, sessionStop]) {
+  button.addEventListener("click", () => {
+    if (session || pendingStart || hands.active) endListening();
+  });
+}
+for (const id of ["#speech-repeat", "#result-repeat"]) {
+  document.querySelector(id).addEventListener("click", () => repeatResult());
+}
+for (const id of ["#speech-stop", "#result-stop", "#settings-speech-stop"]) {
+  document.querySelector(id).addEventListener("click", () => {
+    stopSpeaking();
+    if (!session) setVoiceStatus("Microphone off. Speech playback stopped.");
+  });
+}
 document.querySelector("#speech-help").addEventListener("click", () => readHelp());
-language.addEventListener("change", () => {
-  updateLanguageSettings();
+for (const control of [language, output, hinglish, rate, handsTimeout]) {
+  control.addEventListener("change", () => {
+    updateLanguageSettings();
+    savePreferences();
+  });
+}
+handsToggle.addEventListener("change", () => {
+  if (!handsToggle.checked && hands.active) endListening();
+  updateVoiceControls();
   savePreferences();
 });
-hinglish.addEventListener("change", savePreferences);
 synthesis?.addEventListener?.("voiceschanged", updateLanguageSettings);
 updateLanguageSettings();
-rate.addEventListener("change", savePreferences);
 automatic.addEventListener("click", () => {
   const enabled = automatic.getAttribute("aria-pressed") !== "true";
   automatic.setAttribute("aria-pressed", String(enabled));
   updateAutomaticButton();
   savePreferences();
   if (enabled) {
-    if (!session && !speakText("Automatic speech is on.")) {
-      setVoiceStatus("Microphone off. This browser does not support speech playback.");
-    }
+    if (!session && !speakText("Automatic speech is on.")) setVoiceStatus("Microphone off. Speech playback is unavailable.");
   } else {
     stopSpeaking();
   }
 });
+document.addEventListener("visionassistant:reset", () => {
+  endListening("Preferences reset.");
+  stopSpeaking();
+  language.value = "en-IN";
+  output.value = "follow";
+  hinglish.value = "hi-IN";
+  rate.value = "1";
+  handsToggle.checked = false;
+  handsTimeout.value = "30000";
+  automatic.setAttribute("aria-pressed", "false");
+  updateAutomaticButton();
+  updateLanguageSettings();
+  updateVoiceControls();
+  savePreferences();
+});
 
-document.addEventListener("visionassistant:feature", event => {
-  const { label, message, feature } = event.detail;
-  if (!cameraCommand) {
-    automaticSpeech(resultSpeech(label, message, feature, language.value));
+function takeQualityNarration(mode) {
+  if (!lastQuality || Date.now() - lastQualityNarration < 5000) return "";
+  lastQualityNarration = Date.now();
+  return imageQualityMessage(lastQuality, mode);
+}
+
+document.addEventListener("pointerdown", feedback.unlock);
+document.addEventListener("keydown", feedback.unlock);
+document.addEventListener("visionassistant:preferences", event => {
+  if (event.detail.audio) feedback.unlock();
+  else feedback.cancel();
+  if (!event.detail.guidance) {
+    lastQuality = "";
+    guidanceStatus.hidden = true;
   }
 });
+document.addEventListener("visionassistant:image", () => {
+  lastQuality = "";
+  guidanceStatus.hidden = true;
+});
+document.addEventListener("visionassistant:quality", event => {
+  if (!getInterfacePreferences().guidance) return;
+  lastQuality = estimateImageQuality(event.detail);
+  const message = imageQualityMessage(lastQuality, outputMode());
+  guidanceStatus.textContent = message ? `Approximate quality estimate. ${message}` : "";
+  guidanceStatus.hidden = !message;
+});
+document.addEventListener("visionassistant:feature", event => {
+  const { label, message, feature } = event.detail;
+  cue("success");
+  if (!cameraCommand) automaticSpeech(resultSpeech(label, message, feature, outputMode()));
+});
+document.addEventListener("visionassistant:camera-progress", event => {
+  if (event.detail === "capturing") cue("processing");
+});
 document.addEventListener("visionassistant:camera", event => {
-  voiceDiagnostic("camera state", { status: event.detail.code });
+  const { code } = event.detail;
+  voiceDiagnostic("camera state", { status: code });
+  if (code === "ready" || code === "captured" || code === "stopped") cue(code);
+  else if (!["off", "noAlternative"].includes(code)) cue("error");
   if (!cameraCommand) {
-    automaticSpeech(cameraResponse(event.detail, language.value));
+    const mode = outputMode();
+    const guidance = code === "captured" && automatic.getAttribute("aria-pressed") === "true"
+      ? takeQualityNarration(mode) : "";
+    automaticSpeech([cameraResponse(event.detail, mode), guidance].filter(Boolean).join(" "));
   }
+});
+document.addEventListener("visionassistant:result", event => {
+  const { state, text } = event.detail;
+  cue(state === "processing" ? "processing" : state === "success" ? "success" : "error");
+  automaticSpeech(text);
+});
+document.addEventListener("visionassistant:tutorial", () => {
+  if (hands.active || session || pendingStart) endListening();
+});
+
+function cleanUpSpeech(message) {
+  endListening(message, { immediate: true });
+  cameraCommand?.abort();
+  cameraCommand = null;
+  setOperation();
+  stopSpeaking();
+  feedback.suspend();
+  updateVoiceControls();
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) cleanUpSpeech("Listening ended because the page was hidden.");
 });
 window.addEventListener("pagehide", () => {
   leaving = true;
-  cameraCommand?.abort();
-  cameraCommand = null;
-  if (session) {
-    const { recognition, timer } = session;
-    session = null;
-    clearTimeout(timer);
-    recognition.abort();
-  }
-  stopSpeaking();
+  cleanUpSpeech("Listening ended.");
 }, { capture: true });
 window.addEventListener("pageshow", event => {
   if (event.persisted) {

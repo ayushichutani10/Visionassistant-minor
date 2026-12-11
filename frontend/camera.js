@@ -36,7 +36,7 @@ function hasCameraFrame(video) {
 }
 
 // Returns an unmodified-aspect-ratio JPEG Blob for any feature that needs a camera frame.
-async function captureImage(video) {
+async function captureImage(video, sampleFrame) {
   if (!hasCameraFrame(video)) {
     throw new Error("No camera frame is available.");
   }
@@ -48,6 +48,7 @@ async function captureImage(video) {
     throw new Error("Canvas is unavailable.");
   }
   context.drawImage(video, 0, 0, canvas.width, canvas.height);
+  sampleFrame?.(canvas);
   return new Promise((resolve, reject) => {
     canvas.toBlob(blob => {
       if (blob?.type === "image/jpeg") {
@@ -73,6 +74,7 @@ function updateCameraControls() {
   for (const [action, button] of Object.entries(cameraControls)) {
     button.setAttribute("aria-disabled", String(!available[action]));
   }
+  document.querySelector("#result-retake").setAttribute("aria-disabled", String(!available.retake));
 }
 
 function setCameraState(phase, label, message, code = phase) {
@@ -82,12 +84,18 @@ function setCameraState(phase, label, message, code = phase) {
   cameraVideo.hidden = phase !== "live" && phase !== "previewing";
   cameraImage.hidden = phase !== "review";
   cameraPlaceholder.hidden = !cameraVideo.hidden || !cameraImage.hidden;
+  if (["off", "stopped", "opening", "previewing", "ready", "captured", "noAlternative"].includes(code)) {
+    cameraMessage.removeAttribute("data-error");
+  } else {
+    cameraMessage.setAttribute("data-error", "");
+  }
   if (cameraMessage.textContent !== message) {
     cameraMessage.textContent = message;
     if (phase !== "opening" && phase !== "previewing") {
       document.dispatchEvent(new CustomEvent("visionassistant:camera", { detail: cameraOutcome }));
     }
   }
+  document.dispatchEvent(new CustomEvent("visionassistant:camera-progress", { detail: phase }));
   updateCameraControls();
 }
 
@@ -100,12 +108,14 @@ function releaseCameraStream() {
 
 function releaseCapturedImage() {
   captureRequest = null;
+  const hadImage = Boolean(capturedImageBlob);
   capturedImageBlob = null;
   if (capturedImageUrl) {
     cameraImage.removeAttribute("src");
     URL.revokeObjectURL(capturedImageUrl);
     capturedImageUrl = null;
   }
+  if (hadImage) document.dispatchEvent(new CustomEvent("visionassistant:image", { detail: null }));
 }
 
 function stopCamera(message = "Camera stopped. Select Start Camera to restart.", code = "stopped") {
@@ -302,9 +312,26 @@ async function getNextCameraConstraints() {
 
 async function showCapturedImage() {
   const stream = cameraStream;
-  const request = captureImage(cameraVideo);
+  let sample;
+  const request = captureImage(cameraVideo, getInterfacePreferences().guidance
+    ? canvas => {
+      try {
+        const thumbnail = document.createElement("canvas");
+        thumbnail.width = 48;
+        thumbnail.height = 36;
+        const context = thumbnail.getContext("2d", { willReadFrequently: true });
+        context.drawImage(canvas, 0, 0, thumbnail.width, thumbnail.height);
+        sample = context.getImageData(0, 0, thumbnail.width, thumbnail.height);
+      } catch {
+        // Guidance is optional. Capture still succeeds if pixel sampling is unavailable.
+      }
+    }
+    : undefined);
   captureRequest = request;
   updateCameraControls();
+  cameraState.textContent = "Capturing image";
+  cameraMessage.textContent = "Capturing image.";
+  document.dispatchEvent(new CustomEvent("visionassistant:camera-progress", { detail: "capturing" }));
 
   try {
     const blob = await request;
@@ -318,6 +345,8 @@ async function showCapturedImage() {
     capturedImageBlob = blob;
     capturedImageUrl = imageUrl;
     cameraImage.src = imageUrl;
+    document.dispatchEvent(new CustomEvent("visionassistant:image", { detail: blob }));
+    if (sample) document.dispatchEvent(new CustomEvent("visionassistant:quality", { detail: sample }));
     setCameraState("review", "Image captured", "Image captured. Select Retake Image to return to the live preview.", "captured");
     return true;
   } catch {

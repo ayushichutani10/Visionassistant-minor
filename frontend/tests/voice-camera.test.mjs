@@ -24,6 +24,15 @@ class Element extends EventTarget {
   getAttribute(name) { return this.attributes.get(name); }
   removeAttribute(name) { delete this[name]; }
   append(...children) { this.children.push(...children); }
+  replaceChildren(...children) { this.children = children; }
+  before(element) { this.previousPanel = element; this.nextPanel = undefined; }
+  after(element) { this.nextPanel = element; this.previousPanel = undefined; }
+  contains(element) { return this === element || this.children.includes(element); }
+  showModal() { this.open = true; }
+  close() {
+    this.open = false;
+    this.dispatchEvent(new Event("close"));
+  }
   click() { this.dispatchEvent(new Event("click")); }
 }
 
@@ -40,7 +49,8 @@ function mediaStream(facingMode = "environment", deviceId = "rear") {
   return { track, getVideoTracks: () => [track], getTracks: () => [track] };
 }
 
-async function dashboard({ recognition = true, secure = true, synthesis = true, storage = new Map() } = {}) {
+async function dashboard({ recognition = true, secure = true, synthesis = true, storage = new Map(),
+  audio = false, haptics = false, sample = false } = {}) {
   const nodes = new Map();
   for (const [, id] of html.matchAll(/\bid="([^"]+)"/g)) {
     nodes.set(`#${id}`, new Element());
@@ -55,10 +65,11 @@ async function dashboard({ recognition = true, secure = true, synthesis = true, 
       nodes.set(`[data-feature="${feature}"]`, button);
       return button;
     });
-  for (const selector of ["#text-size", "#speech-language", "#hinglish-locale", "#speech-rate"]) {
-    const options = [...html.split(`id="${selector.slice(1)}"`)[1].split("</select>")[0].matchAll(/option value="([^"]+)"/g)];
+  for (const selector of ["#text-size", "#speech-language", "#hinglish-locale", "#speech-rate",
+    "#speech-output", "#hands-timeout", "#tutorial-language", "#command-category", "#command-language"]) {
+    const options = [...html.split(`id="${selector.slice(1)}"`)[1].split("</select>")[0].matchAll(/option value="([^"]*)"([^>]*)>/g)];
     node(selector).options = options.map(([, value]) => ({ value }));
-    node(selector).value = options[0][1];
+    node(selector).value = (options.find(([, , attrs]) => attrs.includes("selected")) ?? options[0])[1];
   }
   nodes.set("#result-feature strong", Object.assign(new Element(), { textContent: "Object Detection" }));
   Object.defineProperty(node("#result-feature"), "textContent", {
@@ -78,7 +89,12 @@ async function dashboard({ recognition = true, secure = true, synthesis = true, 
     createElement(tag) {
       if (tag !== "canvas") return new Element();
       return {
-        getContext: () => ({ drawImage() {} }),
+        getContext: () => ({
+          drawImage() {},
+          getImageData: sample ? (_, __, width, height) => ({
+            data: new Uint8Array(width * height * 4), width, height
+          }) : undefined
+        }),
         toBlob(callback, type) {
           encodes.push({ callback, type, width: this.width, height: this.height });
         }
@@ -87,9 +103,13 @@ async function dashboard({ recognition = true, secure = true, synthesis = true, 
   });
 
   const spoken = [], recognizers = [], requests = [], revoked = [], timers = new Map();
+  const tones = [], vibrations = [];
+  for (const element of nodes.values()) element.focus = () => { document.activeElement = element; };
   const engine = Object.assign(new EventTarget(), {
     getVoices: () => ["en-IN", "en-US", "hi-IN"].map(lang => ({ lang })),
-    cancel() { this.speaking = false; },
+    cancel() { this.speaking = false; this.paused = false; },
+    pause() { this.paused = true; },
+    resume() { this.paused = false; },
     speak(next) { this.speaking = true; spoken.push(next); }
   });
   class Recognition {
@@ -103,6 +123,17 @@ async function dashboard({ recognition = true, secure = true, synthesis = true, 
     isSecureContext: secure,
     webkitSpeechRecognition: recognition ? Recognition : undefined,
     speechSynthesis: synthesis ? engine : undefined,
+    AudioContext: audio ? class {
+      state = "running";
+      currentTime = 0;
+      createOscillator() {
+        return { frequency: {}, connect() {}, disconnect() {}, start() { tones.push(this.frequency.value); }, stop() {} };
+      }
+      createGain() {
+        return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {}, disconnect() {} };
+      }
+      suspend() { this.state = "suspended"; return Promise.resolve(); }
+    } : undefined,
     SpeechSynthesisUtterance: class {
       constructor(text) { this.text = text; }
     }
@@ -110,6 +141,7 @@ async function dashboard({ recognition = true, secure = true, synthesis = true, 
   const stream = mediaStream();
   let openCamera = async () => stream;
   const navigator = {
+    vibrate: haptics ? pattern => vibrations.push(pattern) : undefined,
     mediaDevices: {
       getUserMedia(constraints) {
         requests.push(constraints);
@@ -130,7 +162,8 @@ async function dashboard({ recognition = true, secure = true, synthesis = true, 
   const context = vm.createContext({
     window, document, navigator, location: new URL("http://localhost/"), URL: URLMock,
     URLSearchParams, AbortController, DOMException, CustomEvent, console,
-    localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
+    localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value),
+      removeItem: key => storage.delete(key) },
     setTimeout: (callback, delay) => { const id = Symbol(); timers.set(id, { callback, delay }); return id; },
     clearTimeout: id => timers.delete(id)
   });
@@ -148,19 +181,26 @@ async function dashboard({ recognition = true, secure = true, synthesis = true, 
   await voice.evaluate();
 
   return {
-    window, document, node, video, stream, engine, spoken, recognizers, requests, encodes, revoked,
+    window, document, node, video, stream, engine, spoken, recognizers, requests, encodes, revoked, tones, vibrations,
     useCamera: handler => { openCamera = handler; },
     run: voice.namespace.runVoiceCommand,
     speak: voice.namespace.speakText,
     jpeg: () => vm.runInContext("getCapturedCameraImage()", context),
+    result: data => vm.runInContext("setAnalysisResult", context)(data),
+    finishSpeech() {
+      engine.speaking = false;
+      spoken.at(-1)?.onend();
+    },
+    hasTimer(delay) { return [...timers.values()].some(timer => timer.delay === delay); },
     frame() {
       Object.assign(video, { readyState: 2, videoWidth: 640, videoHeight: 480, currentTime: video.currentTime + 0.1 });
       video.dispatchEvent(new Event("timeupdate"));
     },
     timeout(delay) {
-      const entry = [...timers.values()].find(timer => timer.delay === delay);
+      const entry = [...timers.entries()].find(([, timer]) => timer.delay === delay);
       assert.ok(entry, `Expected ${delay}ms timer`);
-      entry.callback();
+      timers.delete(entry[0]);
+      entry[1].callback();
     },
     listen() {
       node("#microphone").click();
@@ -448,4 +488,295 @@ test("silence and explicit Stop Listening end a session without restarting it", 
   assert.match(h.status(), /Listening stopped/);
   assert.equal(h.recognizers.length, 2);
   assert.equal(h.requests.length, 0);
+});
+
+test("37abd08 baseline inventory preserves all 292 original intents", async () => {
+  const baseline = JSON.parse(await readFile(new URL("baseline-aliases.json", import.meta.url), "utf8"));
+  let count = 0;
+  for (const [intent, aliases] of Object.entries(baseline)) {
+    for (const phrase of aliases) {
+      assert.deepEqual(interpretCommand(phrase).intents, [intent], phrase);
+      count++;
+    }
+  }
+  assert.equal(count, 292);
+});
+
+test("mode changes preserve a single stream, captured image and active feature", async () => {
+  const storage = new Map();
+  const h = await dashboard({ storage });
+  const taking = h.run("capture");
+  await settle();
+  h.frame();
+  await settle();
+  const jpeg = new Blob(["one frame"], { type: "image/jpeg" });
+  h.encodes[0].callback(jpeg);
+  await taking;
+  await h.run("currency");
+  for (const mode of ["low-vision", "camera", "voice"]) {
+    h.change("#interface-mode", mode);
+    assert.equal(h.document.documentElement.getAttribute("data-mode"), mode);
+    assert.equal(h.video.srcObject, h.stream);
+    assert.equal(h.jpeg(), jpeg);
+    assert.equal(h.node("#result-feature strong").textContent, "Currency Recognition");
+    assert.equal(h.requests.length, 1);
+  }
+  await h.run("cameraMode");
+  assert.equal((await dashboard({ storage })).document.documentElement.getAttribute("data-mode"), "camera");
+  assert.equal([...html.matchAll(/id="camera-video"/g)].length, 1);
+  assert.equal([...html.matchAll(/id="microphone"/g)].length, 1);
+});
+
+test("manual and voice capture use the same camera controls in every mode", async () => {
+  for (const mode of ["voice", "low-vision", "camera"]) {
+    const h = await dashboard();
+    h.change("#interface-mode", mode);
+    h.node("#camera-start").click();
+    await settle();
+    h.frame();
+    await settle();
+    h.node("#camera-capture").click();
+    h.encodes[0].callback(new Blob(["manual"], { type: "image/jpeg" }));
+    await settle();
+    assert.equal(h.node("#result-state").textContent, "Image ready");
+    const retake = h.run("retake");
+    await settle();
+    h.frame();
+    await settle();
+    h.encodes[1].callback(new Blob(["voice"], { type: "image/jpeg" }));
+    await retake;
+    assert.equal(await h.jpeg().text(), "voice");
+    assert.equal(h.requests.length, 1);
+  }
+});
+
+test("multilingual navigation changes settings and preserves dialog focus", async () => {
+  const h = await dashboard();
+  const settings = h.node("#settings-open");
+  settings.focus();
+  await h.run(interpretCommand("Settings kholo").intents);
+  assert.equal(h.node("#settings-dialog").open, true);
+  assert.equal(h.document.activeElement, h.node("#settings-heading"));
+  await h.run(interpretCommand("Settings बंद करो").intents);
+  assert.equal(h.node("#settings-dialog").open, false);
+  assert.equal(h.document.activeElement, settings);
+  await h.run(interpretCommand("Text bada karo").intents);
+  assert.equal(h.document.documentElement.dataset.textSize, "large");
+  await h.run(interpretCommand("लाइट मोड चालू करो").intents);
+  assert.equal(h.document.documentElement.getAttribute("data-theme"), "light");
+  await h.run(interpretCommand("Enable high contrast").intents);
+  assert.equal(h.document.documentElement.dataset.contrast, "high");
+  await h.run(interpretCommand("Speak in Hindi").intents);
+  assert.equal(h.node("#speech-language").value, "en-IN");
+  assert.equal(h.node("#speech-output").value, "hi-IN");
+  assert.equal(h.spoken.at(-1).lang, "hi-IN");
+  await h.run(interpretCommand("Switch to US English").intents);
+  assert.equal(h.node("#speech-language").value, "en-US");
+  assert.equal(h.node("#speech-output").value, "en-US");
+  await h.run(interpretCommand("धीरे बोलो").intents);
+  assert.equal(h.node("#speech-rate").value, "0.75");
+  await h.run(interpretCommand("Help kholo").intents);
+  assert.equal(h.node("#voice-help").open, true);
+  assert.equal(h.document.activeElement, h.node("#command-search"));
+  await h.run(interpretCommand("Wapas jao").intents);
+  assert.equal(h.document.activeElement, h.node("#home-heading"));
+});
+
+test("hands-free turns require activation and resume only after speech ends", async () => {
+  const h = await dashboard();
+  await h.run(interpretCommand("Hands free mode on karo").intents);
+  assert.equal(h.recognizers.length, 0);
+  assert.equal(h.node("#microphone-label").textContent, "Start Hands-Free Session");
+  const first = h.listen();
+  assert.equal(h.hasTimer(30000), true);
+  assert.equal(h.node("#session-stop").hidden, false);
+  first.onresult(finalResult("Read text"));
+  first.onresult(finalResult("Start camera"));
+  first.onend();
+  await settle();
+  assert.equal(h.requests.length, 0);
+  assert.equal(h.engine.speaking, true);
+  assert.equal(h.hasTimer(140), false);
+  h.finishSpeech();
+  assert.equal(h.hasTimer(140), true);
+  h.timeout(140);
+  const next = h.recognizers.at(-1);
+  assert.notEqual(next, first);
+  next.onstart();
+  assert.equal(h.engine.speaking, false);
+  next.onresult(finalResult("Sunna band karo"));
+  next.onend();
+  await settle();
+  h.finishSpeech();
+  assert.equal(h.hasTimer(140), false);
+  assert.equal(h.node("#session-stop").hidden, true);
+});
+
+test("hands-free silence is bounded and service failures and tab hiding stop the session", async () => {
+  const h = await dashboard();
+  h.node("#hands-free").checked = true;
+  h.node("#hands-free").dispatchEvent(new Event("change"));
+  h.change("#hands-timeout", "15000");
+  const first = h.listen();
+  first.onerror({ error: "no-speech" });
+  first.onend();
+  assert.equal(h.hasTimer(140), true);
+  h.timeout(140);
+  const second = h.recognizers.at(-1);
+  h.timeout(15000);
+  assert.equal(second.aborted, true);
+  second.onend();
+  assert.match(h.status(), /inactivity/);
+  assert.equal(h.hasTimer(140), false);
+
+  const failed = h.listen();
+  failed.onerror({ error: "network" });
+  failed.onend();
+  assert.match(h.status(), /could not connect/);
+  assert.equal(h.hasTimer(140), false);
+  const hidden = h.listen();
+  h.document.hidden = true;
+  h.document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(hidden.aborted, true);
+  hidden.onend();
+  assert.equal(h.hasTimer(140), false);
+  assert.match(h.status(), /page was hidden/);
+});
+
+test("onboarding is optional, local, multilingual and restores focus when dismissed", async () => {
+  const storage = new Map();
+  const h = await dashboard({ storage });
+  assert.equal(h.node("#onboarding-invitation").hidden, false);
+  assert.equal(h.spoken.length, 0);
+  h.node("#onboarding-start").click();
+  assert.equal(h.node("#onboarding-dialog").open, true);
+  assert.equal(h.document.activeElement, h.node("#tutorial-title"));
+  h.change("#tutorial-language", "hi");
+  h.node("#tutorial-play").click();
+  assert.equal(h.spoken.at(-1).lang, "hi-IN");
+  assert.match(h.spoken.at(-1).text, /बैकएंड/);
+  h.node("#tutorial-pause").click();
+  assert.equal(h.engine.paused, true);
+  h.node("#tutorial-resume").click();
+  assert.equal(h.engine.paused, false);
+  h.node("#tutorial-skip").click();
+  assert.equal(h.engine.speaking, false);
+  assert.equal(h.document.activeElement, h.node("#home-heading"));
+  assert.equal((await dashboard({ storage })).node("#onboarding-invitation").hidden, true);
+  assert.equal(h.recognizers.length, 0);
+});
+
+test("validated preferences retain legacy values and reset all new settings", async () => {
+  const storage = new Map([
+    ["visionassistant.accessibility", JSON.stringify({ textSize: "extra-large", highContrast: true, mode: "invalid" })],
+    ["visionassistant.speech", JSON.stringify({ language: "hi-IN", rate: "0.75", handsTimeout: "fake", output: "misspelled" })]
+  ]);
+  const h = await dashboard({ storage });
+  assert.equal(h.node("#text-size").value, "extra-large");
+  assert.equal(h.document.documentElement.getAttribute("data-mode"), "voice");
+  assert.equal(h.node("#speech-language").value, "hi-IN");
+  assert.equal(h.node("#speech-output").value, "follow");
+  assert.equal(h.node("#hands-timeout").value, "30000");
+  h.change("#text-size", "200");
+  h.change("#theme", "light");
+  for (const control of ["#audio-cues", "#haptic-feedback", "#reduce-motion", "#quality-guidance"]) {
+    h.node(control).checked = true;
+    h.node(control).dispatchEvent(new Event("change"));
+  }
+  const restored = await dashboard({ storage });
+  assert.equal(restored.node("#text-size").value, "200");
+  assert.equal(restored.node("#theme").value, "light");
+  assert.equal(restored.node("#audio-cues").checked, true);
+  assert.equal(restored.node("#haptic-feedback").checked, true);
+  assert.equal(restored.document.documentElement.getAttribute("data-motion"), "reduce");
+  h.node("#preferences-reset").click();
+  const reset = await dashboard({ storage });
+  assert.equal(reset.node("#text-size").value, "standard");
+  assert.equal(reset.node("#theme").value, "dark");
+  assert.equal(reset.node("#audio-cues").checked, false);
+  assert.equal(reset.node("#haptic-feedback").checked, false);
+  assert.equal(reset.node("#speech-language").value, "en-IN");
+});
+
+test("quality estimates are approximate and displayed only when enabled", async () => {
+  const { estimateImageQuality } = await import("../feedback.mjs");
+  assert.equal(estimateImageQuality({ data: new Uint8Array(36), width: 3, height: 3 }), "dark");
+  assert.equal(estimateImageQuality({ data: new Uint8Array(36).fill(245), width: 3, height: 3 }), "bright");
+  assert.equal(estimateImageQuality({ data: new Uint8Array(36).fill(110), width: 3, height: 3 }), "blur");
+  const h = await dashboard();
+  const detail = { data: new Uint8Array(36), width: 3, height: 3 };
+  h.node("#quality-guidance").checked = true;
+  h.node("#quality-guidance").dispatchEvent(new Event("change"));
+  h.document.dispatchEvent(new CustomEvent("visionassistant:quality", { detail }));
+  assert.match(h.node("#camera-guidance").textContent, /Approximate quality estimate.*too dark/);
+  h.node("#quality-guidance").checked = false;
+  h.node("#quality-guidance").dispatchEvent(new Event("change"));
+  assert.equal(h.node("#camera-guidance").hidden, true);
+});
+
+test("the results adapter preserves prior valid content and enables only supplied retries", async () => {
+  const h = await dashboard();
+  assert.equal(h.node("#result-retry").hidden, true);
+  h.result({ state: "success", text: "Backend-supplied test fixture." });
+  let retried = false;
+  h.result({ state: "networkError", text: "Service disconnected.", retry: () => { retried = true; } });
+  assert.equal(h.node("#result-state").textContent, "Network error");
+  assert.match(h.node("#result-previous").textContent, /Backend-supplied test fixture/);
+  h.node("#result-retry").click();
+  await settle();
+  assert.equal(retried, true);
+  assert.equal(h.node("#result-state").textContent, "Processing");
+});
+
+test("command help searches aliases and can filter and read a language without activating the mic", async () => {
+  const h = await dashboard();
+  h.change("#command-category", "Image capture");
+  h.change("#command-language", "hi");
+  h.node("#command-search").value = "खींचो";
+  h.node("#command-search").dispatchEvent(new Event("input"));
+  const groups = h.node("#voice-command-examples").children;
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].children[0].textContent, "Image capture");
+  h.node("#speech-help").click();
+  assert.equal(h.spoken.at(-1).lang, "hi-IN");
+  assert.match(h.spoken.at(-1).text, /फोटो खींचो/);
+  assert.equal(h.recognizers.length, 0);
+});
+
+test("optional cues and vibration are independent and audio stays quiet during recognition", async () => {
+  const h = await dashboard({ audio: true, haptics: true });
+  h.node("#audio-cues").checked = true;
+  h.node("#audio-cues").dispatchEvent(new Event("change"));
+  h.node("#haptic-feedback").checked = true;
+  h.node("#haptic-feedback").dispatchEvent(new Event("change"));
+  h.node("#microphone").click();
+  assert.equal(h.recognizers.length, 0);
+  assert.deepEqual(h.tones, [660]);
+  h.timeout(85);
+  const active = h.recognizers[0];
+  active.onstart();
+  h.document.dispatchEvent(new CustomEvent("visionassistant:camera-progress", { detail: "capturing" }));
+  h.document.dispatchEvent(new CustomEvent("visionassistant:camera", { detail: { code: "captured", message: "Captured." } }));
+  assert.deepEqual(h.tones, [660]);
+  assert.deepEqual([...h.vibrations[0]], [30, 35, 65]);
+  h.node("#audio-cues").checked = false;
+  h.node("#audio-cues").dispatchEvent(new Event("change"));
+  h.node("#voice-stop").click();
+  active.onend();
+  assert.deepEqual(h.tones, [660]);
+});
+
+test("quality sampling during capture leaves the original encoding dimensions intact", async () => {
+  const h = await dashboard({ sample: true });
+  h.node("#quality-guidance").checked = true;
+  h.node("#quality-guidance").dispatchEvent(new Event("change"));
+  const taking = h.run("capture");
+  await settle();
+  h.frame();
+  await settle();
+  assert.deepEqual([h.encodes[0].width, h.encodes[0].height], [640, 480]);
+  h.encodes[0].callback(new Blob(["full-resolution"], { type: "image/jpeg" }));
+  await taking;
+  assert.match(h.node("#camera-guidance").textContent, /Approximate quality estimate.*too dark/);
+  assert.match(h.spoken.at(-1).text, /captured successfully.*too dark/);
 });

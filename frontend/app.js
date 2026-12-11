@@ -7,72 +7,249 @@ const featureMessages = {
   expiry: "No results. Expiry date detection processing is unavailable.",
   voice: "Use Start Listening to give a command, or open Voice command help for examples."
 };
-
+const interfaceModes = {
+  voice: ["Voice First", "How can I help?", "Use your voice or choose a tool below."],
+  "low-vision": ["Low Vision", "Choose a tool", "Use the large controls or start a voice command."],
+  camera: ["Camera First", "Capture an image", "Choose a tool, then use the camera to take a photo."]
+};
+const sizeSteps = ["standard", "large", "extra-large", "175", "200"];
+const sizeLabels = ["100%", "125%", "150%", "175%", "200%"];
+const preferenceKey = "visionassistant.accessibility";
+const interfaceDefaults = {
+  textSize: "standard", highContrast: false, mode: "voice", theme: "dark",
+  reducedMotion: false, audio: false, haptics: false, guidance: false
+};
 const featureButtons = [...document.querySelectorAll("[data-feature]")];
 const resultFeature = document.querySelector("#result-feature strong");
 const resultMessage = document.querySelector("#result-message");
+const resultState = document.querySelector("#result-state");
+const resultPrevious = document.querySelector("#result-previous");
+const resultRetry = document.querySelector("#result-retry");
 const statusMessage = document.querySelector("#status-message");
+const settingsDialog = document.querySelector("#settings-dialog");
+const settingsStatus = document.querySelector("#settings-status");
 const textSize = document.querySelector("#text-size");
 const contrast = document.querySelector("#contrast");
 const contrastState = document.querySelector("#contrast-state");
-const preferenceKey = "visionassistant.accessibility";
-let preferences = { textSize: "standard", highContrast: false };
+const modeControl = document.querySelector("#interface-mode");
+const themeControl = document.querySelector("#theme");
+const featurePanel = document.querySelector("#feature-panel");
+const cameraPanel = document.querySelector("#camera-panel");
+const interfaceToggles = {
+  reducedMotion: document.querySelector("#reduce-motion"),
+  audio: document.querySelector("#audio-cues"),
+  haptics: document.querySelector("#haptic-feedback"),
+  guidance: document.querySelector("#quality-guidance")
+};
+let preferences = { ...interfaceDefaults };
+let settingsOpener = null;
+let activeFeature = "object";
+let analysisResult = null;
+let lastValidResult = null;
+let hasAnalysisImage = false;
 
 try {
   const saved = JSON.parse(localStorage.getItem(preferenceKey));
-  if (saved && [...textSize.options].some(option => option.value === saved.textSize)) {
-    preferences.textSize = saved.textSize;
+  if (sizeSteps.includes(saved?.textSize)) preferences.textSize = saved.textSize;
+  if (Object.hasOwn(interfaceModes, saved?.mode)) preferences.mode = saved.mode;
+  if (["dark", "light"].includes(saved?.theme)) preferences.theme = saved.theme;
+  for (const key of ["highContrast", ...Object.keys(interfaceToggles)]) {
+    preferences[key] = saved?.[key] === true;
   }
-  preferences.highContrast = saved?.highContrast === true;
 } catch {
-  // The dashboard can still apply preferences during this visit.
+  // The default presentation remains available when storage cannot be read.
+}
+
+function getInterfacePreferences() {
+  return { ...preferences };
 }
 
 function applyPreferences() {
-  document.documentElement.dataset.textSize = preferences.textSize;
-  document.documentElement.dataset.contrast = preferences.highContrast ? "high" : "default";
+  const root = document.documentElement;
+  const previousMode = root.getAttribute("data-mode");
+  root.dataset.textSize = preferences.textSize;
+  root.dataset.contrast = preferences.highContrast ? "high" : "default";
+  root.setAttribute("data-mode", preferences.mode);
+  root.setAttribute("data-theme", preferences.theme);
+  root.setAttribute("data-motion", preferences.reducedMotion ? "reduce" : "system");
+  const [label, heading, description] = interfaceModes[preferences.mode];
+  document.querySelector("#mode-label").textContent = label;
+  document.querySelector("#home-heading").textContent = heading;
+  document.querySelector("#mode-description").textContent = description;
   textSize.value = preferences.textSize;
   contrast.setAttribute("aria-pressed", String(preferences.highContrast));
   contrastState.textContent = preferences.highContrast ? "On" : "Off";
+  modeControl.value = preferences.mode;
+  themeControl.value = preferences.theme;
+  for (const [key, control] of Object.entries(interfaceToggles)) control.checked = preferences[key];
+  if (previousMode !== preferences.mode) {
+    // Move only the feature panel. Keeping the video in place preserves playback.
+    const focused = document.activeElement;
+    if (preferences.mode === "camera") cameraPanel.after(featurePanel);
+    else cameraPanel.before(featurePanel);
+    if (focused && featurePanel.contains(focused)) focused.focus({ preventScroll: true });
+  }
 }
 
-function savePreferences() {
+function saveInterfacePreferences(changes) {
+  preferences = { ...preferences, ...changes };
   applyPreferences();
+  let message = "Preferences saved.";
   try {
     localStorage.setItem(preferenceKey, JSON.stringify(preferences));
-    statusMessage.textContent = "Accessibility preferences saved.";
   } catch {
-    statusMessage.textContent = "Accessibility preferences applied for this visit. Storage is unavailable.";
+    message = "Preferences apply for this visit. Storage is unavailable.";
   }
+  if (settingsDialog.open) settingsStatus.textContent = message;
+  document.dispatchEvent(new CustomEvent("visionassistant:preferences", { detail: getInterfacePreferences() }));
+}
+
+function showSettings(opener = document.activeElement) {
+  if (!settingsDialog.open) {
+    settingsOpener = opener;
+    settingsStatus.textContent = "";
+    settingsDialog.showModal();
+  }
+  document.querySelector("#settings-heading").focus();
+}
+
+function closeSettings({ restoreFocus = true } = {}) {
+  if (settingsDialog.open) {
+    if (!restoreFocus) settingsOpener = null;
+    settingsDialog.close();
+  }
+}
+
+function showHome() {
+  closeSettings({ restoreFocus: false });
+  document.querySelector("#home-heading").focus();
+}
+
+function showCommandHelp() {
+  closeSettings({ restoreFocus: false });
+  document.querySelector("#voice-help").open = true;
+  document.querySelector("#command-search").focus();
+}
+
+function applyInterfaceCommand(intent) {
+  const modes = { voiceMode: "voice", lowVisionMode: "low-vision", cameraMode: "camera" };
+  const themes = { lightMode: "light", darkMode: "dark" };
+  if (intent === "home") {
+    showHome();
+  } else if (intent === "settingsOpen") {
+    showSettings();
+  } else if (intent === "settingsClose") {
+    closeSettings();
+  } else if (Object.hasOwn(modes, intent)) {
+    saveInterfacePreferences({ mode: modes[intent] });
+    return `${interfaceModes[modes[intent]][0]} mode.`;
+  } else if (["textUp", "textDown", "textReset"].includes(intent)) {
+    const step = sizeSteps.indexOf(preferences.textSize);
+    const next = intent === "textReset" ? 0 : Math.max(0, Math.min(sizeSteps.length - 1, step + (intent === "textUp" ? 1 : -1)));
+    saveInterfacePreferences({ textSize: sizeSteps[next] });
+    return `Text size ${sizeLabels[next]}.`;
+  } else if (["contrastOn", "contrastOff"].includes(intent)) {
+    saveInterfacePreferences({ highContrast: intent === "contrastOn" });
+  } else if (Object.hasOwn(themes, intent)) {
+    saveInterfacePreferences({ theme: themes[intent] });
+  } else {
+    return null;
+  }
+  return "";
+}
+
+const analysisStates = {
+  noImage: "No image captured", ready: "Image ready", processing: "Processing",
+  success: "Result available", noResult: "No result", lowConfidence: "Low confidence",
+  unavailable: "Service unavailable", networkError: "Network error",
+  invalidImage: "Invalid image", retry: "Retry available"
+};
+
+function renderAnalysis() {
+  const result = analysisResult;
+  const current = result?.feature === activeFeature ? result : null;
+  const fallback = hasAnalysisImage ? "ready" : "noImage";
+  resultState.textContent = analysisStates[current?.state ?? fallback];
+  resultMessage.textContent = current?.text ?? featureMessages[activeFeature];
+  resultRetry.hidden = !current?.retry;
+  const previous = lastValidResult?.feature === activeFeature && lastValidResult !== current
+    ? lastValidResult.text : "";
+  resultPrevious.hidden = !previous;
+  resultPrevious.textContent = previous ? `Previous result: ${previous}` : "";
+}
+
+// A future analysis provider can publish a real result and an optional retry callback.
+function setAnalysisResult({ feature = activeFeature, state, text = "", retry } = {}) {
+  if (!Object.hasOwn(featureMessages, feature) || !Object.hasOwn(analysisStates, state) ||
+      typeof text !== "string") return false;
+  analysisResult = { feature, state, text: text.trim() || analysisStates[state], retry: typeof retry === "function" ? retry : null };
+  if (state === "success" && text.trim()) lastValidResult = analysisResult;
+  renderAnalysis();
+  if (feature === activeFeature) {
+    document.dispatchEvent(new CustomEvent("visionassistant:result", { detail: analysisResult }));
+  }
+  return true;
 }
 
 function selectFeature(selectedButton) {
-  featureButtons.forEach(button => {
-    button.setAttribute("aria-pressed", String(button === selectedButton));
-  });
-
+  featureButtons.forEach(button => button.setAttribute("aria-pressed", String(button === selectedButton)));
+  activeFeature = selectedButton.dataset.feature;
   const label = selectedButton.children[1].textContent;
-  const message = featureMessages[selectedButton.dataset.feature];
-  if (resultMessage.textContent !== message) {
-    resultFeature.textContent = label;
-    resultMessage.textContent = message;
-  }
+  resultFeature.textContent = label;
+  renderAnalysis();
   statusMessage.textContent = `${label} selected.`;
-  document.dispatchEvent(new CustomEvent("visionassistant:feature", { detail: { label, message, feature: selectedButton.dataset.feature } }));
+  document.dispatchEvent(new CustomEvent("visionassistant:feature", {
+    detail: { label, message: resultMessage.textContent, feature: activeFeature }
+  }));
 }
 
-featureButtons.forEach(button => {
-  button.addEventListener("click", () => selectFeature(button));
-});
-
+for (const button of featureButtons) button.addEventListener("click", () => selectFeature(button));
 textSize.addEventListener("change", () => {
-  preferences.textSize = textSize.value;
-  savePreferences();
+  if (sizeSteps.includes(textSize.value)) saveInterfacePreferences({ textSize: textSize.value });
 });
-
-contrast.addEventListener("click", () => {
-  preferences.highContrast = !preferences.highContrast;
-  savePreferences();
+contrast.addEventListener("click", () => saveInterfacePreferences({ highContrast: !preferences.highContrast }));
+modeControl.addEventListener("change", () => {
+  if (Object.hasOwn(interfaceModes, modeControl.value)) saveInterfacePreferences({ mode: modeControl.value });
+});
+themeControl.addEventListener("change", () => {
+  if (["dark", "light"].includes(themeControl.value)) saveInterfacePreferences({ theme: themeControl.value });
+});
+for (const [key, control] of Object.entries(interfaceToggles)) {
+  control.addEventListener("change", () => saveInterfacePreferences({ [key]: control.checked }));
+}
+document.querySelector("#settings-open").addEventListener("click", event => showSettings(event.currentTarget));
+document.querySelector("#settings-close").addEventListener("click", () => closeSettings());
+settingsDialog.addEventListener("close", () => {
+  const opener = settingsOpener;
+  settingsOpener = null;
+  opener?.focus();
+});
+document.querySelector("#settings-help").addEventListener("click", showCommandHelp);
+document.querySelector("#help-link").addEventListener("click", event => {
+  event.preventDefault();
+  showCommandHelp();
+});
+document.querySelector("#preferences-reset").addEventListener("click", () => {
+  saveInterfacePreferences(interfaceDefaults);
+  document.dispatchEvent(new CustomEvent("visionassistant:reset"));
+  settingsStatus.textContent = "Preferences reset.";
+});
+document.querySelector("#result-retake").addEventListener("click", () => runCameraControl("retake"));
+resultRetry.addEventListener("click", async () => {
+  const current = analysisResult;
+  if (current?.feature !== activeFeature || !current.retry) return;
+  setAnalysisResult({ feature: current.feature, state: "processing" });
+  try {
+    await current.retry();
+  } catch {
+    setAnalysisResult({ feature: current.feature, state: "networkError", retry: current.retry });
+  }
+});
+document.addEventListener("visionassistant:image", event => {
+  hasAnalysisImage = Boolean(event.detail);
+  analysisResult = null;
+  renderAnalysis();
 });
 
 applyPreferences();
+renderAnalysis();
