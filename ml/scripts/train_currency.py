@@ -17,16 +17,16 @@ import numpy as np
 import torch
 import torchvision
 from torch import nn
-from torch.utils.data import DataLoader, Dataset
+from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
 from torchvision import transforms
 from torchvision.transforms import functional as TF
 from torchvision.models import MobileNet_V3_Small_Weights, mobilenet_v3_small
 
-from prepare_currency import DATA
-
 PROJECT = Path(__file__).resolve().parents[2]
 if str(PROJECT) not in sys.path:
     sys.path.insert(0, str(PROJECT))
+
+from ml.scripts.prepare_currency import DATA
 
 from backend.app.services.currency_model import (
     ARCHITECTURE, CLASSES, CLASS_TO_INDEX, INPUT_POLICY, MEAN, PADDING, SIZE, STD, decode_fitted, pad,
@@ -84,6 +84,19 @@ class ManifestImages(Dataset):
             fitted = TF.adjust_brightness(fitted, random.uniform(*LOW_LIGHT["brightness"]))
             fitted = TF.adjust_contrast(fitted, random.uniform(*LOW_LIGHT["contrast"]))
         return self.transform(pad(fitted)), label
+
+
+def training_loader(dataset, *, seed, batch_size, workers, balance_classes=False):
+    generator = torch.Generator().manual_seed(seed)
+    sampler = None
+    if balance_classes:
+        labels = torch.tensor([label for _, label in dataset.rows])
+        counts = labels.bincount()
+        # Temper inverse-frequency weights so a few minority images do not dominate.
+        weights = counts[labels].to(torch.double).rsqrt()
+        sampler = WeightedRandomSampler(weights, len(labels), replacement=True, generator=generator)
+    return DataLoader(dataset, batch_size=batch_size, num_workers=workers,
+                      shuffle=sampler is None, sampler=sampler, generator=generator)
 
 
 def select_device(requested):
@@ -239,6 +252,8 @@ def main():
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--balance-classes", action="store_true",
+                        help="Sample training images with inverse-square-root class frequency")
     parser.add_argument("--smoke", action="store_true", help="Run three batches per split for one epoch per stage")
     parser.add_argument("--resume", action="store_true", help="Resume from the last complete epoch")
     parser.add_argument("--pause-after", type=int, metavar="EPOCH", help="Stop after saving this epoch")
@@ -300,6 +315,8 @@ def main():
                             for path in (train_path, val_path)},
         "examples": {"train": len(train), "validation": len(validation)},
     }
+    if args.balance_classes:
+        config["training_sampler"] = "inverse_sqrt_frequency"
     if args.low_light:
         config["augmentation"]["low_light"] = LOW_LIGHT
     if args.freeze_bn:
@@ -353,8 +370,8 @@ def main():
 
         seed_epoch(args.seed + epoch)
         loader_options = {"batch_size": args.batch_size, "num_workers": args.workers}
-        train_loader = DataLoader(train, shuffle=True, generator=torch.Generator().manual_seed(args.seed + epoch),
-                                  **loader_options)
+        train_loader = training_loader(train, seed=args.seed + epoch, batch_size=args.batch_size,
+                                       workers=args.workers, balance_classes=args.balance_classes)
         val_loader = DataLoader(validation, shuffle=False, **loader_options)
         limit = config["limit_batches"]
         rates = [group["lr"] for group in optimizer.param_groups]
