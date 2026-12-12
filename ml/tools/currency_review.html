@@ -30,7 +30,7 @@
 <p id="progress" aria-live="polite"></p>
 <div class="controls">
   <label>Denomination <select id="label-filter"><option value="">All denominations</option></select></label>
-  <label>Design <select id="series-filter"><option value="">All designs</option><option value="modern">Modern only</option><option value="older">Older only</option><option value="unknown">Unknown design</option></select></label>
+  <label>Design <select id="series-filter"><option value="">All designs</option><option value="modern">Modern only (confirmed)</option><option value="older">Older only (confirmed)</option><option value="unknown">Unconfirmed design (includes hints)</option><option value="suspected_modern">Suspected modern</option></select></label>
   <label>Side <select id="side-filter"><option value="">All sides</option><option>front</option><option>back</option><option>unknown</option></select></label>
   <label>Source <select id="source-filter"><option value="">All sources</option></select></label>
   <label><input id="modern-first" type="checkbox" checked> Modern priority</label>
@@ -43,7 +43,7 @@
   <p id="group-count"></p>
   <label>Breakdown <select id="coverage-dimension">
     <option value="label">Denomination</option><option value="series">Reviewed design</option>
-    <option value="series_hint">Source design hints</option><option value="source">Source</option>
+    <option value="design_evidence">Design evidence</option><option value="series_hint">Source design hints</option><option value="source">Source</option>
     <option value="side">Reviewed side</option><option value="legal_tender">Legal-tender status</option>
   </select></label>
   <table><thead><tr><th>Group</th><th>Accepted</th><th>Rejected</th><th>Pending</th><th>Flagged or withheld</th></tr></thead>
@@ -58,7 +58,8 @@
     <li>₹2,000 magenta · Mangalyaan. Withdrawn from circulation and remains legal tender.</li></ul>
   <p><a target="_blank" rel="noopener" href="https://indiancurrency.rbi.org.in/">RBI front and reverse references</a> ·
     <a target="_blank" rel="noopener" href="https://www.rbi.org.in/scripts/FS_Notification.aspx?Id=13476">RBI ₹2,000 circular</a> ·
-    <a target="_blank" rel="noopener" href="https://rbi.org.in/commonman/English/Scripts/FAQs.aspx?Id=3158">RBI legal-tender FAQ</a></p>
+    <a target="_blank" rel="noopener" href="https://rbi.org.in/commonman/English/Scripts/FAQs.aspx?Id=3158">RBI legal-tender FAQ</a> ·
+    <a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:20_RUPEES_2019.jpg">Modern ₹20 reverse reference (CC BY-SA)</a></p>
 </details>
 <main id="detail" hidden>
   <section aria-label="Image preview">
@@ -135,10 +136,13 @@ function updateVisible() {
   const order = byId('modern-first').checked ? model.modern_order : model.items.map((_, i) => i);
   visible = order.filter(id => {
     const item = model.items[id], review = model.decisions[id];
-    const reviewedSeries = review?.series || item.series;
-    const effectiveSeries = reviewedSeries === "unknown" ? item.series_hint : reviewedSeries;
+    const reviewedSeries = review?.series || 'unknown';
+    const confirmedSeries = reviewedSeries === 'unknown' ? item.confirmed_series : reviewedSeries;
+    const designMatches = !series || (series === 'suspected_modern'
+      ? confirmedSeries === 'unknown' && item.series_hint === 'modern'
+      : confirmedSeries === series);
     return (!label || item.label === label) && (!status || (review?.status || 'unreviewed') === status)
-      && (!series || effectiveSeries === series) && (!side || (review?.side || item.side) === side)
+      && designMatches && (!side || (review?.side || item.side) === side)
       && (!source || source === item.source);
   });
 }
@@ -222,7 +226,7 @@ function render() {
     byId('session').value = decision?.session_id || item.session_id;
     byId('session').readOnly = Boolean(item.session_id);
     byId('notes').value = decision?.notes || '';
-    byId('design-hint').textContent = `Source design hint: ${item.series_hint}. Verify it against the image.`;
+    byId('design-hint').textContent = `Confirmed design: ${decision?.series && decision.series !== "unknown" ? decision.series : item.confirmed_series}. Source hint: ${item.series_hint}.`;
     for (const name of designFields) byId(name).value = decision?.[name] || item[name];
     setZoom(0);
   }

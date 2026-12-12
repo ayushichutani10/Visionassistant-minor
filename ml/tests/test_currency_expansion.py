@@ -8,7 +8,7 @@ from PIL import Image
 
 from ml.scripts.prepare_currency import CLASSES
 from ml.scripts.prepare_currency_training_only import REVIEW_FIELDS
-from ml.tools.currency_design import valid_positive
+from ml.tools.currency_design import annotate, coverage, order_modern, valid_positive
 from ml.tools.currency_expansion import audit_intake, reconcile, visual_hit
 from ml.tools.currency_review import Review, create_app
 
@@ -94,3 +94,19 @@ def test_intake_provenance_duplicate_gate_and_legacy_decisions(data, tmp_path):
     assert sum(report["training_manifest"]["counts"].values()) == 8
     assert report["by"]["side"]["front"]["accepted"] == 1
     assert {p.name for p in (tmp_path / "version/manifests").iterdir()} == {"dataset.json", "train.csv"}
+
+def test_confirmed_design_stays_separate_from_source_hints():
+    def item(category, observed=None, decision=None):
+        row = {"category": category, "label": "20", "source": "example", "coverage_status": "pending"}
+        if observed:
+            row["observed_series"] = observed
+        return {**row, **annotate(row, decision)}
+
+    rows = [item("INDIA500"), item("INDIA20"), item("pilot", "modern"),
+            item("INDIA500", "modern", {"series": "older"})]
+    assert [row["design_evidence"] for row in rows] == [
+        "suspected_modern", "unknown", "confirmed_modern", "confirmed_older",
+    ]
+    assert [row["confirmed_series"] for row in rows] == ["unknown", "unknown", "modern", "older"]
+    assert order_modern(rows, {}) == [2, 0, 1, 3]
+    assert coverage(rows)["by"]["design_evidence"]["suspected_modern"] == {"pending": 1}

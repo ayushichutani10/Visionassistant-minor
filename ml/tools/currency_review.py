@@ -132,6 +132,7 @@ class Review:
                 "evidence": row["flags"] + ([f"Observed intake side: {row['observed_side']}"]
                                            if row.get("observed_side") else []),
                 "series_hint": row.get("series_hint", "unknown"),
+                "observed_series": row.get("observed_series", "unknown"),
             })
 
     def coverage_rows(self, decisions):
@@ -170,7 +171,7 @@ class Review:
                      for index, item in enumerate(self.items)]
             modern_counts = {}
             for row in rows:
-                if row["coverage_status"] == "accepted" and row["series"] == "modern":
+                if row["coverage_status"] == "accepted" and row["confirmed_series"] == "modern":
                     modern_counts[row["label"]] = modern_counts.get(row["label"], 0) + 1
             return {
                 **({"items": [{**item, **annotate(item, None)} for item in self.items]}

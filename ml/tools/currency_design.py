@@ -46,12 +46,18 @@ def valid_positive(label, metadata):
 def annotate(item, decision):
     values = {field: (decision or {}).get(field, "unknown") for field in FIELDS}
     values["series_hint"] = item.get("series_hint", design_hint(item["category"]))
+    observed = item.get("observed_series", "unknown")
+    values["confirmed_series"] = values["series"] if values["series"] != "unknown" else observed
+    confirmed = values["confirmed_series"]
+    hint = values["series_hint"]
+    values["design_evidence"] = (f"confirmed_{confirmed}" if confirmed != "unknown" else
+                                 f"suspected_{hint}" if hint != "unknown" else "unknown")
     return values
 
 
 def coverage(rows):
     """Count review outcomes and observed metadata without counting hints as confirmation."""
-    dimensions = ("label", "series", "series_hint", "side", "source", "legal_tender", "circulation")
+    dimensions = ("label", "series", "series_hint", "design_evidence", "side", "source", "legal_tender", "circulation")
     groups = {name: {} for name in dimensions}
     totals = Counter()
     verified = set()
@@ -69,9 +75,8 @@ def coverage(rows):
 def order_modern(items, accepted):
     """Rank observed/publisher modern candidates first, then unknown and older."""
     return sorted(range(len(items)), key=lambda index: (
-        {"modern": 0, "unknown": 1, "older": 2}[
-            items[index]["series"] if items[index]["series"] != "unknown" else items[index]["series_hint"]
-        ],
+        {"confirmed_modern": 0, "suspected_modern": 1, "unknown": 2,
+         "confirmed_older": 3, "suspected_older": 3}[items[index]["design_evidence"]],
         accepted.get(items[index]["label"], 0),
         PRIORITY.index(items[index]["label"]),
         index,

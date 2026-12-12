@@ -67,3 +67,29 @@ For future use, gather reviewed unsupported and demonetised negatives separately
 ## A2.3 gate
 
 The review workflow and export now support modern-series expansion. Full training requires reviewed modern positives (especially ₹20), sufficient distinct note groups, separate and leakage-checked development validation, diverse negatives and an independent holdout. No validation/test manifests, evaluation metrics or model weights were produced in A2.2.
+
+## Focused acquisition follow-up
+
+The local evidence audit counts publisher hints separately from reviewed or visually observed design. No modern ₹20 design was identifiable in two thumbnail sheets covering all 200 primary ₹20 frames. This visual pass does not classify indistinct frames or establish note identities. The table counts INR rows by source and denomination and excludes foreign/background images and the reference-only download.
+
+| Source and denomination | Confirmed modern before → after | Suspected modern | Suspected older | Unknown before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Meshram ₹10 | 0 → 0 | 200 | 200 | 0 → 0 |
+| Meshram ₹20 | 0 → 0 | 0 | 0 | 200 → 200 |
+| Meshram ₹50 | 0 → 0 | 200 | 200 | 0 → 0 |
+| Meshram ₹100 | 0 → 0 | 200 | 200 | 0 → 0 |
+| Meshram ₹200 | 0 → 0 | 200 | 0 | 0 → 0 |
+| Meshram ₹500 | 0 → 0 | 200 | 0 | 0 → 0 |
+| Meshram ₹2,000 | 0 → 0 | 200 | 0 | 0 → 0 |
+| Veeramsetty mirror ₹200 | 4 → 6 | 0 | 0 | 0 → 0 |
+| Veeramsetty mirror ₹500 | 2 → 3 | 0 | 0 | 2 → 3 |
+
+The Meshram numbers describe recorded design evidence, not the absence of usable modern designs. The visual confidence of previously curated labels and the legal status of older notes are independent questions. The 63 saved decisions are unchanged. The reviewer can filter confirmed modern designs independently of Modern Priority. Unconfirmed includes rows with no verified design, and Suspected modern isolates hints.
+
+Four additional pinned mirror files (6,140,086 bytes) passed the publisher object hash, format, and full decode checks. Two show the modern ₹200 reverse, one the modern ₹500 front, and one ₹500-labeled corner is too blurry to confirm. All four are pending. Exact and perceptual checks found no candidates for the four against the A1.4 inventory or the mirror intake. Visual inspection still linked the new ₹500 front to a prior mirror photo by matching the printed serial. No serial was exported. The known mirror minimum is one physical ₹200 and one physical ₹500. The linked mirror ₹500 differs from the verified Meshram ₹500, so at least two distinct modern ₹500 physical notes are documented across those sources. The added backs, crops, and filename dates establish no additional distinct notes or capture sessions. None qualify as independent holdout samples. [Original CC BY 4.0 deposit](https://data.mendeley.com/datasets/48ympv8jjf/1) · [Pinned mirror](https://huggingface.co/datasets/CaptainNemo18/IndianCurrencyDataset/tree/965e69abb768012e965d63851af2f0042a49359b)
+
+A 1024 × 493 Commons JPEG of the modern ₹20 Ellora Caves reverse passed the publisher SHA-1, decoded, and had no exact or perceptual candidate against the primary ₹20 folder or the mirror intake. The file page attributes it to the uploader as own work under CC BY-SA 4.0. It is a cropped design reference, with no independently verifiable physical-note or capture identity. The original and its attribution are under the ignored expansion directory's `references/` and audit ledger. It is excluded from the review queue and from training and evaluation counts. [Commons original and license](https://commons.wikimedia.org/wiki/File:20_RUPEES_2019.jpg) · [RBI design reference](https://www.rbi.org.in/cw/rupees-twenty.aspx)
+
+No new clean, diverse modern ₹20 camera source was verified. Kadam's official file listing remains a selective option through its browser interface if it permits access. The damaged-note Mendeley deposit remains a 763 MB archive without individually listed images. The GitHub collection with a stated modern ₹20 class still lacks a verified accessible distribution and image-rights chain. The existing Meshram and mirror collections provide candidates for modern ₹10/₹50/₹100/₹200/₹500; the mirror's ₹20 class is explicitly older. No large archive or previously denied endpoint was retried. [Kadam file listing](https://data.mendeley.com/datasets/8ckhkssyn3/1) · [Damaged notes](https://data.mendeley.com/datasets/jh6979fg2t/4) · [GitHub listing](https://github.com/Jaydeep-Chaudhary/Indian-currency-notes_dataset)
+
+Start with the modern ₹20 gap. Collect two separate notes per priority denomination (₹20, ₹200, ₹500) for development validation and two other notes per denomination for holdout, four images each (front/back in even light and front/back in dim or oblique light). That yields 48 positives across 12 distinct notes. For a clean training source, photograph additional distinct notes in a third set of sessions. Keep similar household objects and unsupported-currency negatives from separate sessions in each partition. Add modern ₹10/₹50/₹100 and ₹2,000 before all-class evaluation. Use the existing camera metadata template and opaque IDs. Currency remains disabled, the training-only manifest still has 165 rows and no validation or holdout inputs were added.
