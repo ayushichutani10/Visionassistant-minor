@@ -93,3 +93,96 @@ A 1024 × 493 Commons JPEG of the modern ₹20 Ellora Caves reverse passed the p
 No new clean, diverse modern ₹20 camera source was verified. Kadam's official file listing remains a selective option through its browser interface if it permits access. The damaged-note Mendeley deposit remains a 763 MB archive without individually listed images. The GitHub collection with a stated modern ₹20 class still lacks a verified accessible distribution and image-rights chain. The existing Meshram and mirror collections provide candidates for modern ₹10/₹50/₹100/₹200/₹500; the mirror's ₹20 class is explicitly older. No large archive or previously denied endpoint was retried. [Kadam file listing](https://data.mendeley.com/datasets/8ckhkssyn3/1) · [Damaged notes](https://data.mendeley.com/datasets/jh6979fg2t/4) · [GitHub listing](https://github.com/Jaydeep-Chaudhary/Indian-currency-notes_dataset)
 
 Start with the modern ₹20 gap. Collect two separate notes per priority denomination (₹20, ₹200, ₹500) for development validation and two other notes per denomination for holdout, four images each (front/back in even light and front/back in dim or oblique light). That yields 48 positives across 12 distinct notes. For a clean training source, photograph additional distinct notes in a third set of sessions. Keep similar household objects and unsupported-currency negatives from separate sessions in each partition. Add modern ₹10/₹50/₹100 and ₹2,000 before all-class evaluation. Use the existing camera metadata template and opaque IDs. Currency remains disabled, the training-only manifest still has 165 rows and no validation or holdout inputs were added.
+
+## Roboflow v1 intake
+
+The supplied YOLOv8 ZIP is 46,985,943 bytes with SHA-256 `5a23f716b6f940b315ac687bf1142296fe063a70fc98aa7245845223a375c94a`. CRC passed for all 4,330 entries. Three byte-identical `data.yaml` entries were extracted once, leaving 4,328 files under the ignored `ml/datasets/indian_currency_a1/raw/modern-expansion/roboflow-v1/`. The original ZIP is preserved. No publisher checksum was available for independent comparison.
+
+Attribute the original dataset to **yagniks Workspace, Indian Currency Notes**. The exported v1 metadata says CC BY 4.0, with no preprocessing or augmentation selected. The original public listing could not be independently reopened during intake. The archive includes watermarked and reference material, so the export license alone cannot establish rights for every image. Hold those images and verify origin before training or redistribution. Keep the publisher attribution, license and original images together in the local intake records. [Original Roboflow listing](https://universe.roboflow.com/yagniks-workspace/indian-currency-notes-q41gc) · [CC BY 4.0 terms](https://creativecommons.org/licenses/by/4.0/)
+
+All **2,163** JPEGs decoded (train 1,740, valid 280, test 143). There were 1,407 at 224 × 224 and 633 at 640 × 640. Sixteen had no annotations, 184 had multiple annotation rows and 258 had out-of-range coordinates. There were 1,653 files with polygon rows and 496 with box rows. The annotation map also contains ₹5 (114 images) and `None` (234 images). None of these labels or missing annotations was mapped to background. Full images were used for review because individual annotation regions may only identify denomination marks. Spot review found visibly wrong denomination tags (including three ₹5 images tagged ₹200), stock watermarks, reference/specimen images, composites, multiple notes, poor lighting and partial or unreadable notes. The automated audit did not determine the prevalence of these visual issues.
+
+SHA-256 found zero exact duplicates within the export or against the 7,036 prior image references, which included the accepted training images. Perceptual and difference hashing, including rotation and mirror variants, flagged 956 internal pairs (281 crossing publisher splits) and 234 prior-source pairs. In total, 1,452 new images had at least one perceptual match. These are review leads for resized, compressed or transformed copies and similar artwork. The hashes cannot establish note identity or capture session. The publisher split names are retained for provenance only.
+
+### Coverage and review queue
+
+Counts in the annotation column overlap. Modern and legacy counts below describe visually screened, camera-like candidates added to the queue. A photo-level rights review is still pending. Before counts refer to the existing A2.2 inventory. The 107 held rows are the remaining images in a 168-image visual sample and include both visual rejects and unresolved cases. Another 1,995 archive images sit outside that sample, with their designs unaudited. Perceptual leads overlap other statuses and are not confirmed duplicates.
+
+| Denomination | Available before | New annotation hits | Modern before → after | Added legacy | Added front / reverse / unclear side | New rows pending / sampled held | Archive images with perceptual leads | Accepted training before → after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| ₹10 | 400 | 265 | 0 → 5 | 1 | 3 / 3 / 0 | 6 / 18 | 157 | 21 → 21 |
+| ₹20 | 200 | 234 | 0 → 5 | 9 | 6 / 7 / 1 | 14 / 10 | 138 | 9 → 9 |
+| ₹50 | 400 | 282 | 0 → 8 | 0 | 7 / 0 / 1 | 8 / 16 | 227 | 26 → 26 |
+| ₹100 | 400 | 241 | 0 → 4 | 6 | 4 / 6 / 0 | 10 / 14 | 142 | 27 → 27 |
+| ₹200 | 206 | 308 | 6 → 15 | 0 | 6 / 3 / 0 | 9 / 15 | 216 | 9 → 9 |
+| ₹500 | 206 | 261 | 3 → 8 | 0 | 4 / 1 / 0 | 5 / 19 | 191 | 12 → 12 |
+| ₹2,000 | 200 | 208 | 0 → 9 | 0 | 6 / 3 / 0 | 9 / 15 | 116 | 10 → 10 |
+| Background | — | — | — | — | — | 0 added | — | 51 → 51 |
+
+The detailed ₹20 pass identified eight modern views. Five entered the queue (three fronts and two Ellora Caves reverses), and three similar reverse views were held. The three queued ₹20 fronts have visibly different printed serials, yielding a verified minimum of three physical notes in the export. Only opaque IDs were assigned to those fronts. Reverse-to-front identity, capture sessions, and additional distinct notes for other denominations remain unresolved. The earlier minimums of one modern ₹200 and two modern ₹500 physical notes remain the only documented counts for those denominations. Modern ₹200 and ₹500 candidates show the Sanchi Stupa and Red Fort reverses respectively. Legacy designs stay eligible for review. Design, legal-tender status and circulation remain separate fields.
+
+The existing reviewer grew from 1,676 to **1,737 items**, with **63 decisions** and **1,674 pending**. Of the 61 new pending items, 45 have visually confirmed modern designs and 16 have visually confirmed legacy designs. No new items were accepted. Use **Source → Roboflow - yagniks Workspace v1** and **Modern Only**, then choose ₹20, ₹200 or ₹500. Unconfirmed design and Modern Priority remain separate controls. Record visual evidence for repeated notes and hold unresolved matches. Leave undocumented capture sessions blank. Inspect the origin and rights for each prospective training photograph. The 165-row training-only manifest is unchanged.
+
+### Reproduce and proceed
+
+Run the audit with the supplied ZIP. For an existing extraction, add `--reuse-extracted --audit-output roboflow-recheck-local` with a fresh output name. Inventories and contact sheets stay in the ignored dataset directory. The visually curated ledger is separate from automated annotation and hash results.
+
+```bash
+.venv/bin/python -m ml.tools.roboflow_audit "$HOME/Downloads/indian currency-notes.v1i.yolov8 (1).zip"
+.venv/bin/python -m ml.tools.currency_review
+```
+
+The archive resolves the absence of modern ₹20 **review candidates**. Phase A2.3 remains blocked by pending photo rights and label review, unresolved related views and sessions, and missing independent development validation and holdout data. Start by reviewing the five queued modern ₹20 images and confirming metadata on the 63 saved decisions. Then review the nine modern ₹200 and five modern ₹500 additions. Maintain the existing priority pilot: capture two distinct modern notes per priority denomination (₹20, ₹200, ₹500) for development validation and two different notes per denomination for holdout. Take front and reverse in even light and in dim or oblique light, yielding 48 positives across 12 notes, with independent negative examples in each partition. Retain the broader 99-photo pilot and all-class validation requirements above. Keep Roboflow and all model-selection data out of the independent camera holdout. Currency recognition remains disabled.
+
+### Follow-up screening of remaining images
+
+The previous visual ledger identified 1,995 unscreened images. The local review pack under `ml/datasets/indian_currency_a1/roboflow-audit-local/remaining-review/` indexes all 1,995 in 61 labelled sheets, up to 36 frames per sheet. It groups by annotation hint, with ₹20, ₹200 and ₹500 taking precedence on mixed-label rows. The hash graph links 1,385 images across 625 multi-image clusters in the complete archive, with up to eight images per cluster. These transitive groups are review leads. Matching printed serials and repeated framing also linked views from different hash clusters. The audit stores opaque note IDs and omits serial text.
+
+The priority pass visually screened **731 additional images** (210 ₹20, 284 ₹200 and 237 ₹500). The remaining **1,264** have contact sheets and have yet to be visually screened. The priority ledger separates 11 queued images from 720 held at screening. Four shortlisted images were held by the duplicate or prior-source checks, and further repeats were held by visual comparison. Other examples include ₹5 notes tagged ₹200, visible stock-photo watermarks, specimen notes, reference composites, dark or folded frames and multiple-note images. Similar frames are visible despite the export README reporting no augmentation. The export documentation does not identify when transformations occurred or attribute individual photos.
+
+| Denomination | Newly screened | Still unscreened | Newly queued modern / legacy | Total Roboflow pending modern / legacy |
+| --- | ---: | ---: | ---: | ---: |
+| ₹10 | 0 | 241 | 0 / 0 | 5 / 1 |
+| ₹20 | 210 | 0 | 1 / 4 | 6 / 13 |
+| ₹50 | 0 | 258 | 0 / 0 | 8 / 0 |
+| ₹100 | 0 | 217 | 0 / 0 | 4 / 6 |
+| ₹200 | 284 | 0 | 4 / 0 | 13 / 0 |
+| ₹500 | 237 | 0 | 2 / 0 | 7 / 0 |
+| ₹2,000 | 0 | 184 | 0 / 0 | 9 / 0 |
+| ₹5, `None` and unlabelled | 0 | 364 | 0 / 0 | 0 / 0 |
+
+The new modern ₹20 front increases the verified Roboflow minimum to **four distinct modern ₹20 notes**. Three visibly different serials establish **at least three distinct modern ₹200 notes** within the newly screened Roboflow subset. Connections to other sources and capture sessions remain unverified. The two new ₹500 views show both sides, with their physical relationship unresolved. The queue now contains **1,748 items**, including 72 Roboflow candidates, with 63 saved decisions and 1,685 pending overall. The training-only export still contains 165 rows.
+
+The archive's README documents the export date and total and carries no photo-level credits. Its `data.yaml` identifies the exporting project and carries the CC BY 4.0 field. Preserve original attribution to yagniks Workspace and check photo-level origin before any training or redistribution. The stock watermarks show why the archive-level licence cannot settle every photo's rights. Keep uncertain origin and note identity flagged. Keep ₹5 and ambiguous background hints out of the eight model classes.
+
+Run `.venv/bin/python -m ml.tools.roboflow_screen` to generate the pack from the prior visual ledger in a fresh output directory. For the existing pack, open `index.csv` and match the sheet and numbered slot to the original. Review the remaining supported denominations first, then inspect the ₹5, `None` and unlabelled buckets for routing errors and flag uncertain cases. In the reviewer, select **Roboflow - yagniks Workspace v1 → Modern Only** to review the pending modern candidates and confirm rights, labels and group evidence. Use the separate priority screening ledger for held cases. Independent development validation and holdout captures still require distinct notes and sessions. Defer extra manual training photography until pending Roboflow rights and duplicate reviews show which denominations still need it. Phase A2.3 remains blocked.
+
+### Final Roboflow screening and handover
+
+All **2,163 images** received a visual pass. The final pass opened every remaining sheet and covered **1,264 images** at contact-sheet resolution, with shortlisted views rechecked at larger scale. No images remain unscreened. The ledger distinguishes the 25 new pending candidates from 1,239 held views. A held decision can mean the thumbnail was inconclusive or the image added little coverage. It does not establish a definitive rejection.
+
+| Denomination | Final pass screened by annotation bucket | Added modern / legacy | Final Roboflow pending modern / legacy |
+| --- | ---: | ---: | ---: |
+| ₹10 | 241 | 4 / 1 | 9 / 2 |
+| ₹20 | 0 | 0 / 0 | 6 / 13 |
+| ₹50 | 258 | 6 / 3 | 14 / 3 |
+| ₹100 | 217 | 2 / 4 | 6 / 10 |
+| ₹200 | 0 | 0 / 0 | 13 / 0 |
+| ₹500 | 0 | 0 / 0 | 7 / 0 |
+| ₹2,000 | 184 | 5 / 0 | 14 / 0 |
+| ₹5, `None`, unlabelled | 364 | 0 / 0 | 0 / 0 |
+
+The unlabelled frames included supported note designs and values, including recognizable ₹20 and ₹50 reverses and a ₹200 front. They were held due to partial views, similar framing or matching clusters. No eligible supported note was found in the ₹5 or `None` buckets. A modern ₹20 reverse appeared twice in the ₹10 bucket and was held as a folded repeat. Additional examples included stock watermarks, caption overlays, specimen images, rendered stacks and multi-note composites. Similar captures and apparent edits do not establish when augmentation occurred. None of these frames became background training examples.
+
+Visible serial differences establish lower bounds of four modern ₹20 notes, three modern ₹200 notes, three modern ₹50 notes, two modern ₹100 notes and two modern ₹2,000 notes within the reviewed Roboflow subsets. Prior exact hashes and the 625 perceptual clusters remain review evidence. For example, the same ₹2,000 serial was visible in two different clusters, and one view of that note was held. Counts are within-denomination lower bounds and do not establish that notes or sessions are independent across sources. No new source-wide physical count is assigned for ₹10 or ₹500. The handover retains only opaque local note IDs.
+
+**Review first.** Open the ignored `roboflow-audit-local/remaining-review/review-first.csv` inside the dataset root. It lists 22 pending candidates from the existing reviewer and six evidence cases to compare or hold. Start with the priority modern views, then the broader modern views and three legacy reverses. Use the source, denomination and design filters or use the stored basename to match the local file shown by the reviewer. The reviewer index is an identifier for this snapshot. Use the path after later queue changes. Check the six hold cases by the sheet and slot fields. Budget **45–75 minutes** for visual, group and metadata triage of these 28 cases. Rights follow-up is separate and has no reliable time estimate. The full queue has **1,773 items**, with 63 decisions and 1,710 pending. The 97 Roboflow candidates comprise 69 modern and 28 legacy views. The 165-row training manifest remains unchanged.
+
+Record denomination from readable text or numerals and design from visible series features. Record note identity only when direct evidence links or distinguishes views, and record a capture session only when independently known. Photo origin and usage rights require per-image attribution or a credible source record. Missing rights or unresolved cross-partition identity keeps a photo ineligible even when design and denomination are clear. Training eligibility also requires the existing label, condition, review and leakage checks. Preserve valid older notes, and keep legal-tender and circulation fields separate.
+
+**Readiness and capture checklist.** Start with the 22 pending photos and the 63 saved decisions that need metadata. Freeze and hash a versioned reviewed training ledger after resolving modern ₹20 and representative negatives. Check exact and perceptual overlaps, physical notes and capture sessions against development validation, calibration and independent holdout. Keep unresolved cases excluded from any partition where independence is required. A2.3 remains blocked until the reviewed data and separate validation satisfy the existing gates.
+
+- For the priority pilot (₹20, ₹200, ₹500 and ₹2,000), collect two distinct notes per denomination in development validation and two different notes per denomination in holdout. For all-class coverage, apply the same plan to ₹10, ₹50 and ₹100. This yields 32 development positives and 32 holdout positives for the four-denomination pilot, or 56 each with all seven denominations.
+- Capture four views per note in its assigned partition. Take front and reverse in even light, then front and reverse in dim light or at an oblique angle. Vary surfaces, angles and backgrounds across notes. Keep each positive identifiable. Record design and collect needed legacy variants using additional distinct notes.
+- In independent holdout, capture five examples each of blank backgrounds, fictional receipts, printed documents, dummy cards, household objects, foreign notes and unusable blur or occlusion, for 35 negatives. Use those same categories with separate scenes and sessions for development negatives. Keep separate calibration data with distinct notes and sessions. Use neither development nor calibration captures in holdout.
+- Put development images in `ml/datasets/indian_currency_a1/development-camera/images/` and holdout images in `ml/datasets/currency_camera/images/`, each with its own `metadata.csv`. Use names like `dv03_n014_front_dim_01.jpg` and `h02_n022_back_even_01.jpg`. Keep opaque note IDs stable for all views of a note and use disjoint session IDs across partitions. Exclude personal documents, identifying details and dataset/reference images from camera evaluation. Reserve holdout for the frozen model and thresholds. [Camera metadata template](currency_camera_metadata_template.csv) · [Existing priority pilot](CURRENCY_EXPERIMENTAL_TRAINING.md#ayushis-99-photo-priority-pilot)
