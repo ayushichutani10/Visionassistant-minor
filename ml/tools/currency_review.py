@@ -16,6 +16,9 @@ from PIL import Image, ImageOps
 from pydantic import BaseModel, ConfigDict, Field
 
 from ml.scripts.prepare_currency import CLASSES
+from ml.tools.currency_design import (
+    Circulation, LegalTender, Series, Side, annotate, coverage, design_hint, order_modern, valid_positive,
+)
 
 BASE = Path(__file__).resolve().parents[2] / "ml/datasets/indian_currency_a1"
 UI = Path(__file__).with_suffix(".html")
@@ -33,6 +36,17 @@ class Decision(BaseModel):
     physical_id: str = Field(default="", max_length=64, pattern=r"^[A-Za-z0-9_-]*$")
     session_id: str = Field(default="", max_length=64, pattern=r"^[A-Za-z0-9_-]*$")
     notes: str = Field(default="", max_length=600)
+    series: Series = "unknown"
+    legal_tender: LegalTender = "unknown"
+    circulation: Circulation = "unknown"
+    side: Side = "unknown"
+
+
+class BulkDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    indices: list[int] = Field(min_length=1, max_length=24)
+    status: Literal["reject", "uncertain", "possible_duplicate"]
+    confirmed: Literal[True]
 
 
 def image_path(raw, name):
@@ -45,7 +59,7 @@ def image_path(raw, name):
 
 
 class Review:
-    def __init__(self, raw, ledger, state_path, audit=None, verified=None):
+    def __init__(self, raw, ledger, state_path, audit=None, verified=None, intake=None):
         self.raw = raw.resolve(strict=True)
         self.state_path = state_path
         self.lock = Lock()
@@ -59,8 +73,10 @@ class Review:
         evidence = read_index(audit)
         confirmed = read_index(verified)
         with ledger.open(newline="", encoding="utf-8") as stream:
-            rows = [row for row in csv.DictReader(stream)
-                    if row["source"] == "Meshram INR v1" and row["decision"] == "awaiting_visual_review"]
+            original = list(csv.DictReader(stream))
+        self.inventory = original
+        rows = [row for row in original
+                if row["source"] == "Meshram INR v1" and row["decision"] == "awaiting_visual_review"]
         rows.sort(key=lambda row: (
             PRIORITY.index(row["label"]) if row["label"] in PRIORITY else len(PRIORITY),
             int(row["label"]), row["path"],
@@ -89,6 +105,48 @@ class Review:
             if saved["queue_sha256"] != fingerprint:
                 raise ValueError("Review queue changed. Preserve the previous decisions and use a separate state file.")
             self.state = saved
+        self.legacy_size = len(self.items)
+        self.supplement = {}
+        if intake and intake.exists():
+            for row in json.loads(intake.read_text(encoding="utf-8")):
+                name = row["path"]
+                path = image_path(self.raw, name)
+                if (not name.startswith("modern-expansion/") or path in seen
+                        or row["label"] not in CLASSES[:-1] or not row.get("license")
+                        or not row.get("source_url") or not re.fullmatch(r"[0-9a-f]{64}", row["sha256"])):
+                    raise ValueError("Invalid or duplicate audited intake row")
+                seen.add(path)
+                self.supplement[name] = row
+        # Legacy decisions use the original stable indices. Persist the appended
+        # path order before saving decisions on newly acquired photos.
+        appended = self.state.get("supplement_paths", [])
+        if any(name not in self.supplement for name in appended):
+            raise ValueError("A previously reviewed intake file is no longer in the inventory")
+        appended = appended + sorted(self.supplement.keys() - set(appended))
+        self.state = {**self.state, "supplement_paths": appended}
+        for name in appended:
+            row = self.supplement[name]
+            self.items.append({
+                "path": name, "label": row["label"], "source": row["source"], "category": row["category"],
+                "physical_id": row.get("verified_note_id", ""), "session_id": "", "sha256": row["sha256"],
+                "evidence": row["flags"] + ([f"Observed intake side: {row['observed_side']}"]
+                                           if row.get("observed_side") else []),
+                "series_hint": row.get("series_hint", "unknown"),
+            })
+
+    def coverage_rows(self, decisions):
+        queued = {item["path"]: (index, item) for index, item in enumerate(self.items)}
+        for row in self.inventory + list(self.supplement.values()):
+            queued_row = queued.get(row["path"])
+            index, item = queued_row if queued_row else (None, row)
+            decision = decisions.get(str(index))
+            status = (("accepted" if decision["status"] == "accept" else
+                       "rejected" if decision["status"] == "reject" else "flagged") if decision else
+                      "pending" if queued_row else "accepted" if row.get("decision") == "include" else "withheld")
+            yield {**item, **annotate(item, decision), "coverage_status": status,
+                   "physical_id": (decision or {}).get("physical_id") or item.get("physical_id", ""),
+                   "session_id": (decision or {}).get("session_id") or item.get("session_id", ""),
+                   "verified_physical_id": item.get("physical_id", "") or item.get("verified_note_id", "")}
 
     def item(self, index):
         if not 0 <= index < len(self.items):
@@ -104,9 +162,20 @@ class Review:
 
     def snapshot(self, include_items=True):
         with self.lock:
-            count = len(self.state["decisions"])
+            decisions = self.state["decisions"]
+            count = len(decisions)
+            rows = list(self.coverage_rows(decisions))
+            report = coverage(rows)
+            items = [{**item, **annotate(item, decisions.get(str(index)))}
+                     for index, item in enumerate(self.items)]
+            modern_counts = {}
+            for row in rows:
+                if row["coverage_status"] == "accepted" and row["series"] == "modern":
+                    modern_counts[row["label"]] = modern_counts.get(row["label"], 0) + 1
             return {
-                **({"items": self.items} if include_items else {}), "decisions": self.state["decisions"],
+                **({"items": [{**item, **annotate(item, None)} for item in self.items]}
+                   if include_items else {}), "decisions": decisions,
+                "coverage": report, "modern_order": order_modern(items, modern_counts),
                 "position": self.state["position"], "can_undo": self.state["undo"] is not None,
                 "reviewed": count, "remaining": len(self.items) - count,
             }
@@ -122,6 +191,11 @@ class Review:
                 raise HTTPException(409, f"Existing {key} cannot be replaced here")
             fields[key] = existing or fields[key]
         if decision.status == "accept":
+            if (decision.legal_tender == "demonetised"
+                    or item["label"] == "500" and decision.series == "older"):
+                raise HTTPException(422, "Demonetised designs cannot be accepted as supported INR")
+            if index >= self.legacy_size and not valid_positive(item["label"], fields):
+                raise HTTPException(422, "New photos require an explicitly reviewed design and legal-tender status")
             try:
                 with image_path(self.raw, item["path"]).open("rb") as stream:
                     digest = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -136,6 +210,25 @@ class Review:
             decisions[key] = fields
             self.save({**self.state, "decisions": decisions, "position": index, "undo": undo})
 
+    def bulk(self, selection):
+        ids = selection.indices
+        if len(set(ids)) != len(ids):
+            raise HTTPException(422, "Select each image only once")
+        for index in ids:
+            self.item(index)
+        with self.lock:
+            decisions = dict(self.state["decisions"])
+            previous = {str(index): decisions.get(str(index)) for index in ids}
+            for index in ids:
+                key = str(index)
+                item = self.items[index]
+                fields = decisions.get(key) or Decision(
+                    status=selection.status, physical_id=item["physical_id"], session_id=item["session_id"]
+                ).model_dump()
+                decisions[key] = {**fields, "status": selection.status, "corrected_label": None}
+            self.save({**self.state, "decisions": decisions,
+                       "undo": {"index": ids[0], "batch_previous": previous}})
+
     def position(self, index):
         self.item(index)
         with self.lock:
@@ -149,10 +242,12 @@ class Review:
                 return
             index = last["index"]
             decisions = dict(self.state["decisions"])
-            if last["previous"] is None:
-                del decisions[str(index)]
-            else:
-                decisions[str(index)] = last["previous"]
+            previous = last["batch_previous"] if "batch_previous" in last else {str(index): last["previous"]}
+            for key, value in previous.items():
+                if value is None:
+                    decisions.pop(key, None)
+                else:
+                    decisions[key] = value
             self.save({**self.state, "decisions": decisions, "position": index, "undo": None})
 
 
@@ -200,6 +295,11 @@ def create_app(review):
         review.decide(index, decision)
         return review.snapshot(include_items=False)
 
+    @app.post("/bulk")
+    def bulk(selection: BulkDecision):
+        review.bulk(selection)
+        return review.snapshot(include_items=False)
+
     @app.put("/position/{index}", status_code=204)
     def position(index: int):
         review.position(index)
@@ -212,17 +312,21 @@ def create_app(review):
     return app
 
 
+def local_review():
+    return Review(
+        BASE / "raw", BASE / "a14-local/review.csv", BASE / "a21-review/decisions.json",
+        BASE / "audit-meshram-v1-local/review_queue.csv", BASE / "audit-recovery-local/verified_note_links.csv",
+        BASE / "modern-expansion-local/intake.json",
+    )
+
+
 def main():
     import uvicorn
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
-    review = Review(
-        BASE / "raw", BASE / "a14-local/review.csv", BASE / "a21-review/decisions.json",
-        BASE / "audit-meshram-v1-local/review_queue.csv", BASE / "audit-recovery-local/verified_note_links.csv",
-    )
-    uvicorn.run(create_app(review), host="127.0.0.1", port=args.port)
+    uvicorn.run(create_app(local_review()), host="127.0.0.1", port=args.port)
 
 
 if __name__ == "__main__":

@@ -30,10 +30,36 @@
 <p id="progress" aria-live="polite"></p>
 <div class="controls">
   <label>Denomination <select id="label-filter"><option value="">All denominations</option></select></label>
+  <label>Design <select id="series-filter"><option value="">All designs</option><option value="modern">Modern only</option><option value="older">Older only</option><option value="unknown">Unknown design</option></select></label>
+  <label>Side <select id="side-filter"><option value="">All sides</option><option>front</option><option>back</option><option>unknown</option></select></label>
+  <label>Source <select id="source-filter"><option value="">All sources</option></select></label>
+  <label><input id="modern-first" type="checkbox" checked> Modern priority</label>
   <label>Status <select id="status-filter"><option value="unreviewed">Unreviewed</option><option value="">All statuses</option></select></label>
   <button id="previous">Previous</button><button id="next">Next</button><button id="undo">Undo last decision</button>
 </div>
 <p id="notice" role="status"></p>
+<details>
+  <summary>Dataset coverage</summary>
+  <p id="group-count"></p>
+  <label>Breakdown <select id="coverage-dimension">
+    <option value="label">Denomination</option><option value="series">Reviewed design</option>
+    <option value="series_hint">Source design hints</option><option value="source">Source</option>
+    <option value="side">Reviewed side</option><option value="legal_tender">Legal-tender status</option>
+  </select></label>
+  <table><thead><tr><th>Group</th><th>Accepted</th><th>Rejected</th><th>Pending</th><th>Flagged or withheld</th></tr></thead>
+    <tbody id="coverage-rows"></tbody></table>
+</details>
+<details>
+  <summary>RBI design reference</summary>
+  <p>Compare the motif, numeral, layout and side. Colour may change with lighting.</p>
+  <ul><li>₹10 chocolate brown · Konark Sun Temple</li><li>₹20 greenish-yellow · Ellora Caves</li>
+    <li>₹50 fluorescent blue · Hampi chariot</li><li>₹100 lavender · Rani ki Vav</li>
+    <li>₹200 bright yellow · Sanchi Stupa</li><li>₹500 stone grey · Red Fort</li>
+    <li>₹2,000 magenta · Mangalyaan. Withdrawn from circulation and remains legal tender.</li></ul>
+  <p><a target="_blank" rel="noopener" href="https://indiancurrency.rbi.org.in/">RBI front and reverse references</a> ·
+    <a target="_blank" rel="noopener" href="https://www.rbi.org.in/scripts/FS_Notification.aspx?Id=13476">RBI ₹2,000 circular</a> ·
+    <a target="_blank" rel="noopener" href="https://rbi.org.in/commonman/English/Scripts/FAQs.aspx?Id=3158">RBI legal-tender FAQ</a></p>
+</details>
 <main id="detail" hidden>
   <section aria-label="Image preview">
     <div class="controls">
@@ -48,6 +74,11 @@
     <h2 id="denomination"></h2>
     <p id="source"></p><p id="file"></p><p id="evidence"></p><p id="decision"></p>
     <div id="form">
+      <p id="design-hint"></p>
+      <label>Reviewed design <select id="series"><option value="unknown">Unknown</option><option value="modern">Modern</option><option value="older">Older</option></select></label>
+      <label>Legal tender <select id="legal_tender"><option value="unknown">Unknown</option><option value="legal_tender">Legal tender</option><option value="demonetised">Demonetised</option></select></label>
+      <label>Circulation <select id="circulation"><option value="unknown">Unrecorded</option><option value="withdrawn">Withdrawn</option></select></label>
+      <label>Side <select id="side"><option value="unknown">Unknown</option><option value="front">Front</option><option value="back">Back</option></select></label>
       <label>Proposed correction <select id="corrected"><option value="">Unspecified</option></select></label>
       <label>Physical-note ID <input id="physical" maxlength="64" autocomplete="off"></label>
       <label>Capture-session ID <input id="session" maxlength="64" autocomplete="off"></label>
@@ -60,6 +91,11 @@
 <details open>
   <summary>Contact sheet</summary>
   <div class="controls"><button id="grid-prev">Previous grid page</button><button id="grid-next">Next grid page</button><span id="page"></span></div>
+  <div class="controls">
+    <span id="selection-count"></span>
+    <label>Bulk action <select id="bulk-status"><option value="reject">Reject</option><option value="uncertain">Uncertain</option><option value="possible_duplicate">Possible duplicate</option></select></label>
+    <button id="bulk">Review selected</button><button id="clear-selection">Clear selection</button>
+  </div>
   <div id="grid"></div>
 </details>
 <details>
@@ -76,6 +112,8 @@ const actions = {
 };
 const names = Object.fromEntries(Object.values(actions));
 const pageSize = 24;
+const selected = new Set();
+const designFields = ["series", "legal_tender", "circulation", "side"];
 let model, current = null, visible = [], page = 0, zoom = 1, busy = false;
 
 async function request(path, options) {
@@ -93,15 +131,24 @@ async function act(work) {
 }
 function updateVisible() {
   const label = byId('label-filter').value, status = byId('status-filter').value;
-  visible = model.items.flatMap((item, id) =>
-    (!label || item.label === label) && (!status || (model.decisions[id]?.status || 'unreviewed') === status)
-      ? [id] : []);
+  const series = byId('series-filter').value, side = byId('side-filter').value, source = byId('source-filter').value;
+  const order = byId('modern-first').checked ? model.modern_order : model.items.map((_, i) => i);
+  visible = order.filter(id => {
+    const item = model.items[id], review = model.decisions[id];
+    const reviewedSeries = review?.series || item.series;
+    const effectiveSeries = reviewedSeries === "unknown" ? item.series_hint : reviewedSeries;
+    return (!label || item.label === label) && (!status || (review?.status || 'unreviewed') === status)
+      && (!series || effectiveSeries === series) && (!side || (review?.side || item.side) === side)
+      && (!source || source === item.source);
+  });
 }
 function setZoom(change) {
   zoom = change === 0 ? 1 : Math.max(1, Math.min(4, zoom + change));
   byId('preview').style.width = (zoom * 100) + '%';
 }
 function drawGrid() {
+  byId('selection-count').textContent = `${selected.size} selected`;
+  byId('bulk').disabled = selected.size === 0;
   const grid = byId('grid');
   grid.replaceChildren();
   const pages = Math.ceil(visible.length / pageSize);
@@ -118,10 +165,41 @@ function drawGrid() {
     button.append(image, document.createTextNode(`₹${model.items[id].label} · ${id + 1}`));
     if (id === current) button.setAttribute('aria-current', 'true');
     button.onclick = () => act(() => select(id));
-    grid.append(button);
+    const wrapper = document.createElement('div');
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = selected.has(id);
+    checkbox.setAttribute('aria-label', `Select image ${id + 1} for bulk review`);
+    checkbox.onchange = () => {
+      if (checkbox.checked && selected.size >= pageSize) {
+        checkbox.checked = false;
+        byId('notice').textContent = `Select at most ${pageSize} images per operation.`;
+      } else if (checkbox.checked) selected.add(id);
+      else selected.delete(id);
+      byId('selection-count').textContent = `${selected.size} selected`;
+      byId('bulk').disabled = selected.size === 0;
+    };
+    wrapper.append(checkbox, button);
+    grid.append(wrapper);
+  }
+}
+function drawCoverage() {
+  byId('group-count').textContent = `${model.coverage.verified_physical_groups} evidence-backed physical-note groups`;
+  const body = byId('coverage-rows');
+  body.replaceChildren();
+  for (const [key, counts] of Object.entries(model.coverage.by[byId('coverage-dimension').value])) {
+    const row = document.createElement('tr');
+    for (const value of [key, counts.accepted || 0, counts.rejected || 0, counts.pending || 0,
+      (counts.flagged || 0) + (counts.withheld || 0)]) {
+      const cell = document.createElement('td');
+      cell.textContent = value;
+      row.append(cell);
+    }
+    body.append(row);
   }
 }
 function render() {
+  drawCoverage();
   byId('progress').textContent = `${model.reviewed} reviewed · ${model.remaining} remaining · ${visible.length} matching filters`;
   byId('detail').hidden = current === null;
   byId('undo').disabled = !model.can_undo;
@@ -144,6 +222,8 @@ function render() {
     byId('session').value = decision?.session_id || item.session_id;
     byId('session').readOnly = Boolean(item.session_id);
     byId('notes').value = decision?.notes || '';
+    byId('design-hint').textContent = `Source design hint: ${item.series_hint}. Verify it against the image.`;
+    for (const name of designFields) byId(name).value = decision?.[name] || item[name];
     setZoom(0);
   }
   drawGrid();
@@ -162,7 +242,9 @@ function decide(status) {
   if (current === null) return;
   act(async () => {
     const id = current;
+    const following = visible.slice(visible.indexOf(id) + 1);
     const decision = {
+      ...Object.fromEntries(designFields.map(name => [name, byId(name).value])),
       status, corrected_label: status === 'incorrect_label' ? byId('corrected').value || null : null,
       physical_id: byId('physical').value, session_id: byId('session').value, notes: byId('notes').value,
     };
@@ -173,7 +255,7 @@ function decide(status) {
     updateVisible();
     render();
     byId('notice').textContent = `Saved ${names[status]} for image ${id + 1}.`;
-    await select(visible.find(next => next > id) ?? visible[0] ?? null);
+    await select(following.find(next => visible.includes(next)) ?? visible[0] ?? null);
   });
 }
 function undo() {
@@ -196,9 +278,26 @@ for (const [key, [status, name]] of Object.entries(actions)) {
   button.onclick = () => decide(status);
   byId('actions').append(button);
 }
-for (const id of ['label-filter', 'status-filter']) byId(id).onchange = () => act(async () => {
+for (const id of ['label-filter', 'status-filter', 'series-filter', 'side-filter', 'source-filter', 'modern-first']) byId(id).onchange = () => act(async () => {
+  selected.clear();
   updateVisible();
   await select(visible.includes(current) ? current : visible[0] ?? null);
+});
+byId('coverage-dimension').onchange = drawCoverage;
+byId('clear-selection').onclick = () => { selected.clear(); drawGrid(); };
+byId('bulk').onclick = () => act(async () => {
+  const status = byId('bulk-status').value;
+  const indices = [...selected];
+  if (!indices.length || !window.confirm(`${names[status]} ${indices.length} explicitly selected images?`)) return;
+  const updated = await request('/bulk', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({indices, status, confirmed: true}),
+  });
+  Object.assign(model, updated);
+  selected.clear();
+  updateVisible();
+  await select(visible.includes(current) ? current : visible[0] ?? null);
+  byId('notice').textContent = `Saved ${indices.length} decisions. Undo restores them together.`;
 });
 byId('previous').onclick = () => move(-1);
 byId('next').onclick = () => move(1);
@@ -220,6 +319,9 @@ document.addEventListener('keydown', event => {
 });
 act(async () => {
   model = await request('/queue');
+  for (const source of [...new Set(model.items.map(item => item.source))]) {
+    byId('source-filter').add(new Option(source, source));
+  }
   if (model.decisions[model.position]) byId('status-filter').value = '';
   updateVisible();
   await select(visible.includes(model.position) ? model.position : visible[0] ?? null);

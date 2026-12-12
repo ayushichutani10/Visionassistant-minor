@@ -13,6 +13,7 @@ from .prepare_currency import CLASSES, write_csv
 from .prepare_currency_manifest import normalize_label
 
 REVIEW_FIELDS = ("path", "label", "decision", "source", "category", "sha256", "physical_id", "session_id")
+OPTIONAL_DATASET_FIELDS = ("series", "legal_tender", "circulation", "side", "series_hint")
 OUTPUT_FIELDS = ("path", "label", "split", "sha256", "source", "category", "physical_id", "session_id")
 
 
@@ -28,6 +29,7 @@ def prepare(raw, review, output):
         reader = csv.DictReader(stream)
         if not set(REVIEW_FIELDS) <= set(reader.fieldnames or ()):
             raise ValueError("Review inventory is missing required columns")
+        metadata_fields = tuple(field for field in OPTIONAL_DATASET_FIELDS if field in reader.fieldnames)
         for row in sorted(reader, key=lambda item: item["path"] or ""):
             if any(row[field] is None for field in REVIEW_FIELDS):
                 raise ValueError("Incomplete review row")
@@ -67,7 +69,8 @@ def prepare(raw, review, output):
 
     output.mkdir(parents=True)
     manifest = output / "train.csv"
-    write_csv(manifest, OUTPUT_FIELDS, ([row[key] for key in OUTPUT_FIELDS] for row in included))
+    fields = (*OUTPUT_FIELDS, *metadata_fields)
+    write_csv(manifest, fields, ([row[key] for key in fields] for row in included))
     summary = {
         "training_only": True,
         "validation": None,
