@@ -1,0 +1,100 @@
+# Agent interface and proposed HTTP contract
+
+## B2 implemented interface
+
+B2 exposes an internal asynchronous planning interface only. `plan_request(context, settings, allowed_tools=..., provider=..., deadline=...)` returns a strict `PlanResult`. Provider adapters implement `plan(planner_context, allowed_tools, deadline)`.
+
+Supported provider statuses are `ok`, `unavailable`, `timeout`, `invalid_output` and `refused`. Successful results contain a plan, provider/model metadata and optional sanitized fallback provenance. Failures contain a bounded error code and no plan. Plans contain schema version `1`, a bounded goal, an action, at most four steps and an optional clarification code. No tool is executed.
+
+The immutable `PlannerContext` fields are `query`, `mode`, `language`, `image_available`, `ocr_languages` and `approved_cloud_query`. The approved cloud query is excluded from ordinary serialization and supplied explicitly by a trusted caller. Existing language aliases and explicit modes are reused.
+
+A hypothetical reading-plus-expiry proposal has this shape. It is test data, not an observed recognition result.
+
+```json
+{
+  "schema_version": "1",
+  "goal": "read_text_and_check_expiry",
+  "action": "execute",
+  "steps": [
+    {"id": "s1", "tool": "read_text", "arguments": {"image": "current"}, "depends_on": []},
+    {"id": "s2", "tool": "check_expiry", "arguments": {"image": "current", "ocr_step_id": "s1"}, "depends_on": ["s1"]}
+  ],
+  "clarification_code": null
+}
+```
+
+`recognize_currency` exists in the schema vocabulary for later integration. It is filtered out of available tools and rejected by proposal validation even if a caller supplies it in an allowlist. A currency goal cannot request a photo as a way around this policy.
+
+## Existing HTTP compatibility
+
+`POST /api/v1/analyze` retains its existing contract. Explicit modes, response-language versus OCR-profile behavior, envelopes and HTTP codes are unchanged. No agent route is registered in B2. The existing frontend can continue using the Phase 3.8 handover. [Existing API](API_CONTRACT.md) · [Frontend handover](FRONTEND_INTEGRATION.md)
+
+## B9 proposed chat endpoint
+
+`POST /api/v1/agent/chat` will accept multipart data with one optional image and at most eight text fields. This is a design awaiting implementation and contract tests.
+
+| Field | Proposed contract |
+| --- | --- |
+| `query` | Required user request or clarification answer, 1–2,000 characters |
+| `image` | Optional JPEG, PNG or WEBP, existing size and dimension limits |
+| `image_ref` | Optional opaque reference to an unexpired image owned by the session |
+| `session_id` | Optional, omit for a new session |
+| `request_id` | Required UUID for deduplication |
+| `expected_revision` | Required integer for an existing session |
+| `language` | Optional en, hi, ta or supported -IN alias |
+| `ocr_languages` | Optional supported document-language list |
+| `clarification_id` | Optional reference to the pending question |
+
+Reject simultaneous image and image reference. Reuse recent context only when the target image is clear. Existing sessions require a server-issued capability in a header, provisionally `X-Agent-Session-Token`. A session ID alone grants no access. B9 must define secure capability issuance and CORS exposure. Internet deployment additionally requires authentication and rate limiting.
+
+The proposed response includes `schema_version`, `request_id`, `session_id`, `revision`, `status`, `language`, `response_text`, `spoken_response`, `speech_segments`, `image_ref`, `tool_results`, `confidence`, `uncertainty`, `clarification`, `recapture`, `error` and `processing_time_ms`.
+
+| Response field | Meaning |
+| --- | --- |
+| `status` | completed, partial, clarification_required, image_required, recapture_required, unavailable or error |
+| `language` | Requested, detected and resolved language |
+| `speech_segments` | Text with known language and segment type |
+| `tool_results` | Validated evidence tied to image version and call ID |
+| `confidence` | Overall null, with separate per-tool and per-observation scores |
+| `clarification` | ID, reason, localized question and optional choices |
+| `recapture` | Reasons, localized guidance and image to replace |
+| `error` | Stable code, localized message, retryability and action |
+| `processing_time_ms` | Total request processing, distinct from tool timing |
+
+Do not combine detection and OCR scores into a fabricated overall probability. Expiry may have a successful calculation with an unknown or ambiguous domain status. Raw OCR retains its source script.
+
+| HTTP code | Proposed behavior |
+| --- | --- |
+| 200 | Result, partial result, clarification, image/recapture request or expected unavailable capability |
+| 400 | Malformed multipart |
+| 401 | Missing or invalid capability |
+| 404 | Unknown session or inaccessible image reference |
+| 409 | Stale revision, busy session or conflicting request ID reuse |
+| 410 | Known expired session |
+| 413 / 415 / 422 | Upload or schema validation |
+| 429 | Admission or rate limit |
+| 503 | No usable execution capacity |
+| 504 | Deadline exceeded without usable output |
+| 500 | Unexpected sanitized failure |
+
+Use no-store responses. Return useful partial results when possible. Identical retries within the bounded idempotency window reuse a completed response. Browser cancellation does not establish that native inference stopped.
+
+## Proposed tools for B3
+
+Each tool will have typed input/output, preconditions, availability, warnings, evidence references and measured duration. Reuse existing services and specific result schemas.
+
+| Tool | Input and result | Preconditions and errors | Initial deadline |
+| --- | --- | --- | --- |
+| detect_objects | Prepared image to DetectionResult, per-object scores | Valid image and local weights, missing model or inference failure | 5 seconds |
+| read_text | Prepared image and OCR profile to OCRResult, region/mean scores | Installed language files, empty text remains a domain result | 6 seconds |
+| check_expiry | Verified same-image OCR result to ExpiryResult, overall confidence null | OCR dependency, ambiguous/unknown dates preserved | 1 second after OCR |
+| assess_image_quality | Prepared image quality to ImageQuality, no probability | Existing brightness and blur metrics, invalid image errors | 2 seconds including preparation target |
+| recognize_currency | Approved image input to CurrencyResult | Independently validated release and explicit runtime enablement | 5 seconds if later enabled |
+
+These are proposed tool deadlines. B2 enforces only planning deadlines. Currency availability remains false.
+
+## Vedant's integration responsibilities
+
+Send final transcripts once, bind image references to captured JPEG Blobs, preserve explicit `/analyze` modes, and handle clarification and recapture. Store capabilities in memory, update references after retakes and exclude API data from PWA caches. Speak the returned response once, keep visible results and raw OCR, support typed input and image picking, and provide controls for speech cancellation and repetition. Coordinate live regions with speech to avoid duplicate announcements.
+
+Review the newer frontend tip before implementation. Browser permissions, voice availability, secure camera access, keyboard navigation, screen-reader behavior and PWA lifecycle require joint device testing. They were not measured during B2.
