@@ -2,8 +2,8 @@ from datetime import date, datetime
 from time import perf_counter
 
 from ..language import EXPIRY_LABEL_NAMES, EXPIRY_MESSAGES, Language, format_date
-from ..config import load_expiry_settings
-from ..schemas import ExpiryResult, ServiceResult, ServiceWarning
+from ..config import ExpirySettings, load_expiry_settings
+from ..schemas import ExpiryResult, OCRResult, ServiceResult, ServiceWarning
 from . import ocr
 from .expiry_dates import resolve_expiry
 from .preprocessing import PreprocessedImage
@@ -40,6 +40,25 @@ def analyze(
         )
     settings = load_expiry_settings()
     recognized = ocr.recognize_text(image, languages=languages) if languages else ocr.recognize_text(image)
+    return _analyze_recognized(image, recognized, settings, today, started)
+
+
+def analyze_recognized(
+    image: PreprocessedImage, recognized: OCRResult, *, today: date | None = None,
+) -> ServiceResult:
+    """Reuse trusted same-image OCR; callers must establish its provenance."""
+    started = perf_counter()
+    if not isinstance(image, PreprocessedImage) or not isinstance(recognized, OCRResult):
+        raise ValueError("Expected a preprocessed image and trusted OCR result")
+    if (recognized.image_size.width, recognized.image_size.height) != image.original.size:
+        raise ValueError("OCR dimensions do not match the prepared image")
+    return _analyze_recognized(image, recognized, load_expiry_settings(), today, started)
+
+
+def _analyze_recognized(
+    image: PreprocessedImage, recognized: OCRResult, settings: ExpirySettings,
+    today: date | None, started: float,
+) -> ServiceResult:
     result = resolve_expiry(recognized, today if today is not None else datetime.now(settings.timezone).date(), settings)
     warnings = list(image.quality.warnings)
     if result.reason == "low_ocr_confidence":

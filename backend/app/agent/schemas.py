@@ -21,12 +21,14 @@ ClarificationCode = Literal[
 ]
 Goal = Literal[
     "describe_scene", "read_text", "check_expiry", "read_text_and_check_expiry",
-    "assess_image_quality", "recognize_currency", "clarify_request", "unsupported_request"
+    "assess_image_quality", "recognize_currency", "clarify_request", "unsupported_request",
+    "read_text_and_describe_scene"
 ]
 GOAL_TO_TOOLS = {
     "describe_scene": {"detect_objects"}, "read_text": {"read_text"},
     "check_expiry": {"read_text", "check_expiry"},
     "read_text_and_check_expiry": {"read_text", "check_expiry"},
+    "read_text_and_describe_scene": {"read_text", "detect_objects"},
     "assess_image_quality": {"assess_image_quality"},
     "recognize_currency": {"recognize_currency"},
 }

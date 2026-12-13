@@ -2,7 +2,7 @@
 
 ## B2 implemented interface
 
-B2 exposes an internal asynchronous planning interface only. `plan_request(context, settings, allowed_tools=..., provider=..., deadline=...)` returns a strict `PlanResult`. Provider adapters implement `plan(planner_context, allowed_tools, deadline)`.
+B2 exposes an internal asynchronous planning interface. `plan_request(context, settings, allowed_tools=..., provider=..., deadline=...)` returns a strict `PlanResult`. Provider adapters implement `plan(planner_context, allowed_tools, deadline)`. B3 adds the separate internal execution interface described below.
 
 Supported provider statuses are `ok`, `unavailable`, `timeout`, `invalid_output` and `refused`. Successful results contain a plan, provider/model metadata and optional sanitized fallback provenance. Failures contain a bounded error code and no plan. Plans contain schema version `1`, a bounded goal, an action, at most four steps and an optional clarification code. No tool is executed.
 
@@ -27,7 +27,7 @@ A hypothetical reading-plus-expiry proposal has this shape. It is test data, not
 
 ## Existing HTTP compatibility
 
-`POST /api/v1/analyze` retains its existing contract. Explicit modes, response-language versus OCR-profile behavior, envelopes and HTTP codes are unchanged. No agent route is registered in B2. The existing frontend can continue using the Phase 3.8 handover. [Existing API](API_CONTRACT.md) · [Frontend handover](FRONTEND_INTEGRATION.md)
+`POST /api/v1/analyze` retains its existing contract. Explicit modes, response-language versus OCR-profile behavior, envelopes and HTTP codes are unchanged. No agent route is registered through B3. The existing frontend can continue using the Phase 3.8 handover. [Existing API](API_CONTRACT.md) · [Frontend handover](FRONTEND_INTEGRATION.md)
 
 ## B9 proposed chat endpoint
 
@@ -79,19 +79,29 @@ Do not combine detection and OCR scores into a fabricated overall probability. E
 
 Use no-store responses. Return useful partial results when possible. Identical retries within the bounded idempotency window reuse a completed response. Browser cancellation does not establish that native inference stopped.
 
-## Proposed tools for B3
+## Implemented B3 internal execution contract
 
-Each tool will have typed input/output, preconditions, availability, warnings, evidence references and measured duration. Reuse existing services and specific result schemas.
+Construct `ExecutionEngine(AgentSettings(enabled=True))` only in a trusted internal caller. Ordinary application defaults remain disabled. Call `await engine.execute(validated_plan, trusted_image_context, deadline=absolute_monotonic_deadline)`. Pass `EXECUTABLE_TOOLS` to the planner to advertise the exact execution allowlist. The B2 vocabulary still contains future quality/currency identifiers, but the B3 registry cannot execute them.
+
+`TrustedImageContext(prepared)` transfers ownership of an existing validated `PreprocessedImage`. `from_upload(source, settings)` performs the existing validation and preprocessing once at trusted synchronous ingress. Future async routes must perform that preparation with bounded admission off the event loop. A context can be claimed once; reusing an active or consumed context fails without closing another call's buffers. There is no image lookup by path, URL, request ID or provider-supplied reference.
 
 | Tool | Input and result | Preconditions and errors | Initial deadline |
 | --- | --- | --- | --- |
 | detect_objects | Prepared image to DetectionResult, per-object scores | Valid image and local weights, missing model or inference failure | 5 seconds |
 | read_text | Prepared image and OCR profile to OCRResult, region/mean scores | Installed language files, empty text remains a domain result | 6 seconds |
 | check_expiry | Verified same-image OCR result to ExpiryResult, overall confidence null | OCR dependency, ambiguous/unknown dates preserved | 1 second after OCR |
-| assess_image_quality | Prepared image quality to ImageQuality, no probability | Existing brightness and blur metrics, invalid image errors | 2 seconds including preparation target |
-| recognize_currency | Approved image input to CurrencyResult | Independently validated release and explicit runtime enablement | 5 seconds if later enabled |
+| assess_image_quality | Not registered; existing ImageQuality accompanies every successful observation | Execution unavailable | None |
+| recognize_currency | Not registered | Execution unavailable regardless of currency runtime settings | None |
 
-These are proposed tool deadlines. B2 enforces only planning deadlines. Currency availability remains false.
+These deadlines are enforced in B3. `ExecutionLimits` can lower them, with a maximum overall execution budget of 15 seconds and two native inferences. An optional absolute deadline can only shorten that budget. A response timeout does not kill native work or free its worker slot.
+
+`ExecutionResult` contains `status`, ordered `steps`, sanitized `error_code`, optional planning `clarification_code` and total `processing_time_ms`. Each `StepExecution` contains `step_id`, `tool`, `status`, typed `observation` or null, duration, error code and preceding dependency outcomes (`satisfied`/`failed`). Observations contain the original typed service data, available confidence, warnings and image quality. No `spoken_response` or generated assistant prose is exposed. Expiry confidence remains null.
+
+Step statuses are `ok`, `no_result`, `clarification_required`, `unavailable`, `timeout`, `cancelled`, `dependency_failed` and `error`. Aggregate statuses additionally include `partial_success` and `image_required`. Successful computation does not imply a usable expiry date or safe navigation: inspect domain results and warnings. Empty OCR is a completed dependency, allowing expiry to return `no_readable_text`. An OCR error/timeout blocks expiry. Successful independent steps survive another tool's failure.
+
+Cancellation while waiting returns a structured terminal result, preserving prior evidence when present; callers must inspect `cancelled`/`partial_success` and `error_code`. It intentionally does not propagate task cancellation after the executor has started handling a step. Unstarted tasks remain the caller's responsibility. B4 must accommodate this behavior when handling graph or request cancellation.
+
+The internal result may contain sensitive OCR text and must not be logged, persisted or sent to providers. This is not the B9 HTTP response contract. [Execution ownership and evidence](AGENT_TOOL_EXECUTION.md)
 
 ## Vedant's integration responsibilities
 

@@ -1,1 +1,1 @@
-"""Bounded planning foundation. Production execution is a later phase."""
+"""Internal planning and bounded ML execution. No public agent endpoint."""

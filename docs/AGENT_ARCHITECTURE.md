@@ -1,8 +1,8 @@
-# Agent architecture and B2 evidence
+# Agent architecture and B2–B3 evidence
 
 ## Scope and ownership
 
-Phase B2 establishes planning schemas, a provider protocol, deterministic and fake planners, an optional Gemini REST adapter, and a LangGraph compatibility test. These modules produce proposals. Tool execution, session memory, response synthesis and the agent HTTP endpoint belong to later phases.
+Phase B2 establishes planning schemas, a provider protocol, deterministic and fake planners, an optional Gemini REST adapter, and a LangGraph compatibility test. B3 adds internal typed ML adapters and bounded execution of validated proposals. Production LangGraph orchestration, session memory, response synthesis and the agent HTTP endpoint remain later-phase work.
 
 Ayushi owns backend architecture, ML adapters, providers, tests, benchmarking and deployment. Vedant owns camera capture, voice interaction, accessible presentation, PWA behavior and frontend integration. Both owners review the API and end-to-end accessibility results.
 
@@ -29,7 +29,7 @@ The B1 frontend remote-tracking snapshot was `37abd08`, while the live remote ad
 
 The B2 fallback imports the existing intent router and reuses its dictionaries. It loads no model. Independent OCR and expiry intentions remain a clarification case under the existing router. A single expiry goal proposes an OCR dependency followed by expiry calculation, without executing either.
 
-B3 should share one prepared image across tools. Validation currently decodes before preprocessing decodes again. Preserve that established behavior initially and avoid multiplying it with internal HTTP calls. Expiry currently invokes OCR internally. Extract a shared helper during B3 so an OCR-plus-expiry plan reuses one validated OCR result, the existing date resolver and expiry formatting. Protect the old image-based entry point with equivalence tests.
+B3 shares one owned `PreprocessedImage` across tools. Validation still decodes before preprocessing decodes again, preserving the existing ingress behavior. There are no internal HTTP calls. The new `expiry.analyze_recognized` entry point and the original image-based entry point share `_analyze_recognized`, including existing settings, date resolution, warnings and formatting. Five equivalence cases protect the original semantics. An expiry-only user goal executes reading followed by date resolution, with exactly one OCR inference.
 
 ## Framework decision
 
@@ -50,6 +50,14 @@ backend/app/agent/
     config.py
     schemas.py
     planner.py
+    execution_models.py
+    executor.py
+    image_context.py
+    workers.py
+    tools/
+        __init__.py
+        registry.py
+        vision.py
     providers/
         __init__.py
         base.py
@@ -62,13 +70,14 @@ backend/tests/agent/
     test_planners.py
     test_gemini.py
     test_langgraph.py
+    test_execution.py
 ```
 
 `PlannerContext` accepts a bounded local query, existing explicit mode, response-language preference, image-availability flag, optional OCR profile and a separate approved cloud query. It cannot carry images, OCR output, capabilities, datasets or conversation history. Language aliases use the existing normalizer. Document languages remain separate from response language.
 
 `AgentPlan` is immutable and rejects unknown fields. Goals use bounded task identifiers so provider output cannot introduce observational claims in free-form goal prose. Actions are `execute`, `clarify`, `request_image` and `unsupported`. Steps use IDs `s1` through `s4`, preceding dependencies and typed arguments. The only image argument is the symbolic value `current`. OCR profile arguments belong to reading, and expiry requires a reference to a preceding reading step. Goal/tool mismatches, duplicate tools, forward/self/cyclic dependencies and more than four steps are rejected.
 
-The B2 goal vocabulary covers scene description, reading, expiry, reading with expiry, quality assessment, currency, clarification and unsupported requests. Broader combinations can be added with tests during B4. No free-form executable strings, URLs, filesystem paths, configuration changes or visual-result fields exist in plans.
+The B2 goal vocabulary covers scene description, reading, expiry, reading with expiry, quality assessment, currency, clarification and unsupported requests. B3 adds the bounded `read_text_and_describe_scene` goal for the explicitly requested OCR-plus-detection workflow. Existing goal constraints and multilingual conflict clarification remain unchanged. Fake-provider tests demonstrate the new combination. No free-form executable strings, URLs, filesystem paths, configuration changes or visual-result fields exist in plans.
 
 `PlannerProvider.plan(context, allowed_tools, deadline)` is asynchronous. The deadline is an absolute `time.monotonic()` value. `PlanResult` normalizes `ok`, `unavailable`, `timeout`, `invalid_output` and `refused`, with provider/model metadata and bounded error codes. A non-success result contains no plan. Fallback metadata records the original failure category without its response content.
 
@@ -104,7 +113,17 @@ B1 also considered OpenAI-compatible APIs, Groq and Ollama. Hosted providers req
 | `AGENT_TRACING_DISABLED` | true, enabling tracing is rejected |
 | `LANGSMITH_TRACING`, `LANGCHAIN_TRACING_V2` | false in the example environment |
 
-Settings loading is independent of application startup. There is no new router registration. Direct Gemini use checks permission as well as the coordinator. Provider exceptions become bounded codes without raw exception details. The default planning deadline reserves one second after the provider budget for local fallback. Callers can supply an earlier absolute deadline. These are planning limits, with later tool execution budgets still proposed.
+Settings loading is independent of application startup. There is no new router registration. Direct Gemini use checks permission as well as the coordinator. Provider exceptions become bounded codes without raw exception details. The default planning deadline reserves one second after the provider budget for local fallback. Callers can supply an earlier absolute deadline. B3 separately enforces tool and execution limits; B4 must share an earlier absolute deadline across planning and execution.
+
+## Implemented B3 execution
+
+`ExecutionEngine.execute(plan, context, deadline=...)` revalidates the full plan, checks the closed registry, validates tool-specific arguments and budgets, then executes preceding dependencies in order. Unknown, disabled and unregistered tools fail preflight. The registry exposes only `read_text`, `detect_objects` and `check_expiry`. Quality metadata is attached to observations; a separate quality tool remains unregistered. Currency has no execution handler.
+
+Adapters call the existing OCR and YOLO services, or the shared expiry helper using same-invocation typed OCR. No provider receives execution output. Successful service evidence is independently validated, including image dimensions, boxes, detection counts and OCR text/region correspondence. Error outcomes carry no observations. Partial results retain successful independent evidence and identify failed dependencies.
+
+`TrustedImageContext` transfers ownership of prepared image buffers to one execution. A worker lease retains buffers through actual native completion, even after timeout or cancellation. The default process-wide pool permits two native calls and admits no excess queued work. Steps are sequential within one plan. Default limits are four steps, two ML inferences, 15 seconds overall, and OCR/detection/expiry deadlines of 6/5/1 seconds. Native operations cannot be forcibly interrupted; late results are abandoned and their slots remain occupied until completion.
+
+The agent remains disabled by default and has no application route. Original API behavior and dependency pins are unchanged. [B3 execution contract, evidence and limitations](AGENT_TOOL_EXECUTION.md)
 
 ## Dependency evidence
 
@@ -134,4 +153,4 @@ B5 will add isolated session IDs, owner capabilities, revisions, language, bound
 
 A follow-up about a bottle must not attach arbitrary OCR text to a detected bottle. Request a close-up unless visual association evidence exists. New images invalidate previous image-specific work. Future expiry caches must account for the evaluation date. Session isolation, image lifecycle and cleanup are B5 work.
 
-The planned four tool operations, two ML inferences and 15-second response budget require B4/B8 verification. A cancelled await does not terminate native inference. Later worker admission and cleanup must account for that distinction.
+B3 enforces four tool operations, two ML inferences and a 15-second execution budget. B4 must compose that with planning and later response work into one turn deadline. Native ownership, late-result disposal and admission are tested in B3; hard process cancellation, deployment load and worker health management remain later work. A fresh-cache YOLO startup exceeded the five-second deadline during real verification. The explicit standalone startup measurement and warm execution results are recorded separately in the B3 evidence document.

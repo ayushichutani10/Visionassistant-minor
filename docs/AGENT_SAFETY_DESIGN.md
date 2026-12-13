@@ -4,7 +4,7 @@
 
 B2 produces planning proposals and executes zero ML tools. Strict frozen Pydantic schemas reject unknown fields, unknown tools, invalid arguments, unsupported actions, observational prose, forward/self/cyclic dependencies, duplicate steps and plans longer than four steps. Goals use a bounded vocabulary. Step arguments contain only symbolic image selection, supported OCR languages and preceding OCR references.
 
-Available tools exclude currency. Proposal validation intersects caller-supplied tools with the B2 allowlist and checks required tools for the goal. This also blocks currency image requests. Runtime currency settings remain disabled. An accepted proposal is not authority to execute it. B3/B4 must perform availability, ownership and policy checks immediately before tool execution.
+Available tools exclude currency. Proposal validation intersects caller-supplied tools with the B2 allowlist and checks required tools for the goal. This also blocks currency image requests. Runtime currency settings remain disabled. An accepted proposal is not authority to execute it. B3 performs availability, request-image ownership and policy checks immediately before execution. B4 must preserve this boundary.
 
 Agent and cloud planning default to disabled. Gemini additionally requires a model, private API key, privacy approval and a separately approved non-sensitive query. Local user text is not automatically transmitted. Images, raw OCR, private session capabilities, dataset files, review records and conversation history have no fields in the hosted payload. The trusted caller remains responsible for approving the separate query. This is not an automated privacy classifier.
 
@@ -15,6 +15,8 @@ The coordinator revalidates injected provider results, enforces the allowlist an
 The LangGraph compatibility test explicitly disables tracing even when ambient tracing settings are enabled. The example environment disables LangSmith and LangChain tracing. Production graph construction is reserved for B4 and must preserve that explicit protection. Framework tracing configuration alone is not a replacement for payload minimization.
 
 ## Planned evidence rules
+
+B3 now implements evidence validation, execution allowlisting, typed dependencies, bounded work, request-local results, OCR injection isolation and timeout ownership. The response, session and deployment controls below remain later-phase responsibilities.
 
 | Hazard | Required later-phase behavior |
 | --- | --- |
@@ -45,7 +47,19 @@ B5 will enforce owner-bound opaque sessions, capabilities outside URLs/logs/prom
 
 Remove application references and cached sensitive evidence on expiration, deletion and failure. Python cleanup cannot guarantee forensic erasure from RAM or swap. Persistence, multi-worker state coordination and internet authentication require later designs. Current B2 has no session store or image store.
 
-Native inference cannot be forcibly stopped by cancelling an await. B4/B8 must distinguish a response deadline from actual worker completion, retain resource ownership until completion, discard late results and reject excess work. A supervised process is a possible later option if measured hard-deadline requirements justify its memory cost.
+Native inference cannot be forcibly stopped by cancelling an await. B3 retains image and worker ownership until completion, discards late results and rejects excess work. A stuck native operation can occupy a slot indefinitely and Python thread-pool shutdown can wait indefinitely; B3 does not claim hard cancellation. A supervised process is a possible later option if measured hard-deadline requirements justify its memory cost.
+
+## Implemented B3 controls and limits
+
+The closed registry has exactly three executable tools. Provider plans cannot register handlers, import code, choose files, change runtime settings or authorize currency. The executor reconstructs strict plan and tool argument models, rejects unknown fields and dependencies, and preflights the entire plan before starting native work. Required tools of unavailable image-request goals are also rejected.
+
+Evidence is validated from local service outputs. Service errors, bad result types, invalid probabilities, mismatched image dimensions, invalid boxes, inconsistent detection counts and OCR text/region mismatches cannot become successful observations. Numeric validation occurs before JSON serialization so NaN cannot silently become null. Serialization warnings are suppressed at untrusted-model boundaries because such warnings can include private input. Errors are bounded codes without exception text. Raw OCR exists only in intentional internal evidence fields, excluded from ordinary representations; do not log serialized results.
+
+Only same-invocation OCR can be supplied to expiry by the executor. Caller-supplied previous results, provider strings and arbitrary interpolation have no execution input fields. Empty OCR can produce an honest missing-date result; failed OCR stops dependent expiry. Injection text remains source text and never causes replanning or tool execution. Existing quality warnings and date ambiguity remain intact. Adapters omit existing service speech from the new execution contract and make no new safety claims.
+
+Default engines share two native worker slots per process. Admission precedes submission and returns `execution_busy` immediately when full. No automatic retry occurs. Timeout and cancellation do not cancel the underlying future; its lease retains image buffers and capacity until synchronous completion. Context ownership is single-use. Trusted callers must transfer buffers, stop using them after transfer, reuse the shared pool and avoid constructing per-request pools. Public upload admission, cross-process limits, sessions and owner capabilities remain unimplemented.
+
+Native cold-start behavior is a measured limitation: the first YOLO call with a fresh library/font cache exceeded the five-second deadline. A separate controlled startup took 14.179 seconds; warm executions passed unchanged limits. No production warmup or deadline relaxation was added. Startup readiness and worker health policy are required before exposure to users.
 
 ## Verification methodology
 
@@ -65,4 +79,6 @@ Agent tests block socket connection and DNS operations. Gemini behavior is exerc
 | LangGraph | Typed state, both conditional transitions, termination, explicit tracing suppression |
 | Existing backend | Full 218-test regression suite |
 
-Future suites must add session isolation/expiration, image cleanup, tool-call budgets, OCR injection during real evidence handling, concurrency, stale revisions, idempotency and HTTP contract compatibility. Use fake clocks and mocked providers in CI. Independently evaluate photographed inputs, provider language quality, cold/warm latency, memory and real assistive-technology behavior before deployment.
+B3 adds 89 deterministic tests for adapters, strict execution boundaries, dependencies, partial outcomes, missing resources, privacy, image ownership, request isolation, native timeout/cancellation and bounded concurrency. All 218 existing backend and 94 B2 tests remain passing. A separate opt-in real-service script verifies local OCR, expiry and YOLO without networking. [Full B3 record](AGENT_TOOL_EXECUTION.md)
+
+Future suites must add session isolation/expiration, stale revisions, idempotency, public agent HTTP contracts and deployment admission. Independently evaluate photographed inputs, provider language quality, cold/warm latency across devices, memory and real assistive-technology behavior before deployment. Developer fixtures and local smoke checks do not establish population accuracy or accessibility validation.
