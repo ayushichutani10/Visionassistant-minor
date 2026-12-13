@@ -27,6 +27,7 @@
 </head>
 <body>
 <h1>Currency dataset review</h1>
+<p><a id="assisted-link" href="/assisted" hidden>Assisted review</a></p>
 <p id="progress" aria-live="polite"></p>
 <div class="controls">
   <label>Denomination <select id="label-filter"><option value="">All denominations</option></select></label>
@@ -323,6 +324,7 @@ document.addEventListener('keydown', event => {
 });
 act(async () => {
   model = await request('/queue');
+  byId('assisted-link').hidden = !(await request('/assisted/available')).available;
   for (const source of [...new Set(model.items.map(item => item.source))]) {
     byId('source-filter').add(new Option(source, source));
   }

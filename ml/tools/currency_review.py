@@ -252,7 +252,7 @@ class Review:
             self.save({**self.state, "decisions": decisions, "position": index, "undo": None})
 
 
-def create_app(review):
+def create_app(review, assisted=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.middleware("http")
@@ -275,11 +275,9 @@ def create_app(review):
     def queue():
         return review.snapshot()
 
-    @app.get("/image/{index}")
-    def image(index: int, thumb: bool = False):
-        item = review.item(index)
+    def image_response(raw, item, thumb):
         try:
-            path = image_path(review.raw, item["path"])
+            path = image_path(raw, item["path"])
             if not thumb:
                 return FileResponse(path)
             with Image.open(path) as source:
@@ -290,6 +288,39 @@ def create_app(review):
             return Response(buffer.getvalue(), media_type="image/jpeg")
         except (OSError, ValueError) as exc:
             raise HTTPException(404, "Review image unavailable") from exc
+
+    @app.get("/image/{index}")
+    def image(index: int, thumb: bool = False):
+        return image_response(review.raw, review.item(index), thumb)
+
+    if assisted is not None:
+        from ml.tools.currency_assisted import AssistedDecision
+
+        @app.get("/assisted")
+        def assisted_index():
+            return FileResponse(UI.with_name("currency_assisted.html"), media_type="text/html")
+
+        @app.get("/assisted/queue")
+        def assisted_queue():
+            return assisted.snapshot()
+
+        @app.get("/assisted/image/{index}")
+        def assisted_image(index: int, thumb: bool = False):
+            return image_response(assisted.raw, assisted.item(index), thumb)
+
+        @app.put("/assisted/decision/{index}")
+        def assisted_decide(index: int, decision: AssistedDecision):
+            assisted.decide(index, decision)
+            return assisted.snapshot()
+
+        @app.post("/assisted/undo")
+        def assisted_undo():
+            index = assisted.undo()
+            return {**assisted.snapshot(), "position": index}
+
+    @app.get("/assisted/available")
+    def assisted_available():
+        return {"available": assisted is not None}
 
     @app.put("/decision/{index}")
     def decide(index: int, decision: Decision):
@@ -327,7 +358,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
-    uvicorn.run(create_app(local_review()), host="127.0.0.1", port=args.port)
+    from ml.tools.currency_assisted import LOCAL, load_assisted
+
+    review = local_review()
+    uvicorn.run(create_app(review, load_assisted(review.raw, BASE / LOCAL)), host="127.0.0.1", port=args.port)
 
 
 if __name__ == "__main__":

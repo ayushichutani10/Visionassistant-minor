@@ -57,4 +57,12 @@ Keep a `metadata.csv` and a separate local `provenance.csv` at each collection r
 - The original 215 decisions were all accepts (71 legacy ₹20 and 144 modern ₹200 based on visual audit), with no additions to the training manifest. The nine separately saved assisted decisions were five confirmations, two possible duplicates, one uncertain and one rejection. Neither decision file nor the 165-row training manifest changed. The manifest matched its recorded SHA-256 `d12c166722e765dcf8bdbf304e72f2b77345f2818b0e3af034219dcdf9da3435`.
 - The ML and backend suite passed all 244 tests. The readiness snapshot does not measure model accuracy or field reliability. Currency recognition remains disabled and Phase A2.3 training has not started.
 
+### Assisted-ledger integrity baseline
+
+The verification on 13 December 2026 established SHA-256 `110b3127d74d83ca5bd765703b794a0d686eb61b218896c12a0e2102f59b39d8` for the ignored `assisted-review-local/visual-decisions.json`. All nine saved outcomes were independently verified, comprising five confirmations, two possible duplicates, one uncertain decision and one rejection. All nine associated image hashes matched. The ledger remained unchanged during the audit, and its hash was recalculated before the implementation commit. This hash is the baseline for future checks.
+
+No historical hash baseline or backup was available for this assisted ledger, so historical byte-for-byte preservation could not be verified. The earlier preservation statement records stability during the audit. The original review ledger and training manifest were separately verified against their saved copies. The historical assisted-ledger evidence limitation was acknowledged and approved for the source-code commit.
+
+The preceding documentation commit is `b0c9f1802ad5cc8cd29d943d4a6fb03fd05bb81d`. The previously reported `3fd05bb81d` is its suffix. Git history requires no correction.
+
 [Roboflow audit and review handover](CURRENCY_MODERN_DATASET_EXPANSION.md#modern-training-priority-shortlist)

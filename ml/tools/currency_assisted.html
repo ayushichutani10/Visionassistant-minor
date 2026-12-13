@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assisted currency review</title>
+<style>
+  :root { color-scheme: light dark; font: 16px system-ui, sans-serif; }
+  body { max-width: 76rem; margin: auto; padding: 1rem; }
+  h1 { margin-bottom: .35rem; }
+  a, button, select, input, textarea { font: inherit; }
+  button, select, input { padding: .4rem; }
+  .controls { display: flex; flex-wrap: wrap; gap: .55rem; align-items: center; margin: .75rem 0; }
+  main { display: grid; grid-template-columns: minmax(0, 3fr) minmax(17rem, 2fr); gap: 1rem; }
+  #preview { display: block; width: 100%; max-height: 68vh; object-fit: contain; }
+  #form label { display: block; margin: .45rem 0; }
+  #form input, #form textarea { max-width: 95%; }
+  #grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(8rem,1fr)); gap: .5rem; }
+  #grid button { display: grid; justify-items: center; gap: .3rem; min-width: 0; }
+  #grid img { width: 100%; height: 6rem; object-fit: contain; }
+  #unresolved { border-inline-start: .25rem solid #a56b18; padding-inline-start: .6rem; }
+  [hidden] { display: none !important; }
+  :focus-visible { outline: 3px solid Highlight; outline-offset: 2px; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<a href="/">Standard reviewer</a>
+<h1>Assisted currency review</h1>
+<div class="controls">
+  <label>Preset <select id="preset">
+    <option value="priority">Nine priority audit cases</option>
+    <option value="accepted">Existing 215 accepted images</option>
+    <option value="modern-shortlist">Modern training priority shortlist</option>
+    <option value="modern">Roboflow modern candidates</option>
+    <option value="missing">Missing metadata</option>
+    <option value="duplicate">Duplicate review</option>
+    <option value="rights">Unresolved provenance</option>
+    <option value="training">Training-eligible images</option>
+  </select></label>
+  <label>Denomination <select id="label-filter"><option value="">All denominations</option></select></label>
+  <span id="position" aria-live="polite"></span>
+</div>
+<p id="notice" role="status"></p>
+<main id="detail" hidden>
+  <section aria-label="Image preview">
+    <img id="preview" alt="">
+    <p><a id="full-image" target="_blank" rel="noopener">Open full-size image</a></p>
+  </section>
+  <section>
+    <h2 id="expected"></h2>
+    <p id="file"></p>
+    <p><a id="source" target="_blank" rel="noopener"></a><span id="license"></span></p>
+    <p id="recommendation"></p>
+    <p id="modern-audit"></p>
+    <p id="unresolved"></p>
+    <p id="saved"></p>
+    <fieldset id="form">
+      <legend>Visual and grouping metadata</legend>
+      <label>Denomination <select id="denomination"></select></label>
+      <label>Design <select id="series"><option value="unknown">Unknown</option><option value="modern">Modern</option><option value="older">Legacy</option></select></label>
+      <label>Legal-tender design <select id="legal_tender"><option value="unknown">Unknown</option><option value="legal_tender">Legal-tender design</option><option value="demonetised">Demonetised design</option></select></label>
+      <label>Circulation <select id="circulation"><option value="unknown">Unrecorded</option><option value="withdrawn">Withdrawn</option></select></label>
+      <label>Side <select id="side"><option value="unknown">Unknown</option><option value="front">Front</option><option value="back">Reverse</option></select></label>
+      <label>Physical-note ID <input id="physical_id" maxlength="64" autocomplete="off"></label>
+      <label>Capture-session ID <input id="session_id" maxlength="64" autocomplete="off"></label>
+      <label>Image quality <select id="image_quality"><option value="unknown">Unclassified</option><option value="clear">Clear single note</option><option value="useful_variation">Readable lighting or angle variation</option><option value="excessive_blur">Excessive blur</option><option value="multiple_notes">Multiple notes</option><option value="heavy_occlusion">Heavy occlusion or fold</option></select></label>
+      <label>Reviewer notes <textarea id="notes" rows="3" maxlength="600"></textarea></label>
+      <a id="legal-reference" target="_blank" rel="noopener">RBI design status reference</a>
+    </fieldset>
+    <p>Confirming metadata records visual evidence only. Photo rights, authenticity and training eligibility require separate verification.</p>
+  </section>
+</main>
+<div class="controls">
+  <button id="previous">Previous (←)</button><button id="skip">Skip (S / →)</button>
+  <button data-action="confirm">Confirm visual metadata (C)</button>
+  <button data-action="reject">Reject (R)</button>
+  <button data-action="uncertain">Flag uncertain (U)</button>
+  <button data-action="possible_duplicate">Possible duplicate (D)</button>
+  <button id="undo">Undo (Z)</button>
+</div>
+<details id="contact">
+  <summary>Filtered contact sheet</summary>
+  <div class="controls"><button id="grid-prev">Previous grid page</button><button id="grid-next">Next grid page</button><span id="page"></span></div>
+  <div id="grid"></div>
+</details>
+<script>
+const byId = id => document.getElementById(id);
+const labels = ['10', '20', '50', '100', '200', '500', '2000'];
+const names = {confirm: 'Confirm visual metadata', reject: 'Reject', uncertain: 'Flag uncertain',
+  possible_duplicate: 'Possible duplicate'};
+const fields = ['denomination', 'series', 'legal_tender', 'circulation', 'side', 'physical_id', 'session_id', 'image_quality', 'notes'];
+const pageSize = 24;
+const buttons = [...document.querySelectorAll('[data-action]')];
+let model, visible = [], current = null, page = 0, busy = false;
+
+async function request(path, method = 'GET', data) {
+  const response = await fetch(`/assisted/${path}`, {
+    method, ...(data ? {headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)} : {}),
+  });
+  const content = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(typeof content.detail === 'string' ? content.detail :
+    (response.status === 422 ? 'Invalid metadata. Use letters, digits, hyphens or underscores in IDs.' : 'Review request failed. Try again.'));
+  return content;
+}
+async function act(work) {
+  if (busy) return;
+  busy = true;
+  byId('notice').textContent = '';
+  try { await work(); }
+  catch (error) { byId('notice').textContent = error.message; }
+  finally { busy = false; }
+}
+function missing(item) {
+  const data = item.review || item.fields;
+  const checks = {series: 'design', legal_tender: 'legal-tender design', side: 'side',
+    physical_id: 'note identity', session_id: 'capture session', image_quality: 'image quality'};
+  return Object.entries(checks).filter(([key]) => !data[key] || data[key] === 'unknown').map(([, name]) => name);
+}
+function list() {
+  const preset = byId('preset').value;
+  const label = byId('label-filter').value;
+  const matches = {
+    priority: item => item.priority !== null,
+    accepted: item => item.legacy_accepted,
+    modern: item => item.roboflow && (item.review || item.fields).series === 'modern',
+    'modern-shortlist': item => Boolean(item.modern_priority_rank) && !item.review,
+    missing: item => !item.training_eligible && missing(item).length > 0,
+    duplicate: item => item.duplicate || item.review?.action === 'possible_duplicate',
+    rights: item => item.rights === 'unresolved',
+    training: item => item.training_eligible,
+  }[preset];
+  visible = model.items.map((_, index) => index).filter(index => {
+    const item = model.items[index];
+    return matches(item) && (!label || (item.review || item.fields).denomination === label);
+  });
+  if (preset === 'modern-shortlist') {
+    visible.sort((a, b) => model.items[a].modern_priority_rank - model.items[b].modern_priority_rank);
+  }
+  if (preset === 'priority') visible.sort((a, b) => model.items[a].priority - model.items[b].priority);
+  if (preset === 'modern' && !label) {
+    const byLabel = Object.fromEntries(labels.map(value => [value, []]));
+    for (const id of visible) byLabel[(model.items[id].review || model.items[id].fields).denomination].push(id);
+    const order = ['20', '200', '500', '2000', '10', '50', '100'];
+    visible = Array.from({length: Math.max(...order.map(value => byLabel[value].length))},
+      (_, i) => order.flatMap(value => byLabel[value][i] ?? [])).flat();
+  }
+}
+function drawGrid() {
+  const grid = byId('grid');
+  grid.replaceChildren();
+  const pages = Math.ceil(visible.length / pageSize);
+  page = Math.max(0, Math.min(page, pages - 1));
+  byId('page').textContent = pages ? `Page ${page + 1} of ${pages}` : 'No matching images';
+  byId('grid-prev').disabled = page === 0;
+  byId('grid-next').disabled = page + 1 >= pages;
+  if (!byId('contact').open) return;
+  for (const index of visible.slice(page * pageSize, (page + 1) * pageSize)) {
+    const tile = document.createElement('button');
+    const image = document.createElement('img');
+    image.alt = '';
+    image.loading = 'lazy';
+    image.src = `/assisted/image/${index}?thumb=true`;
+    tile.append(image, document.createTextNode(`₹${(model.items[index].review || model.items[index].fields).denomination} · ${index + 1}`));
+    if (index === current) tile.setAttribute('aria-current', 'true');
+    tile.onclick = () => act(() => show(index));
+    grid.append(tile);
+  }
+}
+function show(index) {
+  current = index;
+  const item = model.items[current];
+  const position = visible.indexOf(current);
+  if (position >= 0) page = Math.floor(position / pageSize);
+  byId('position').textContent = item ? `${position + 1} of ${visible.length}` : 'No matching images';
+  byId('detail').hidden = !item;
+  byId('previous').disabled = position <= 0;
+  byId('skip').disabled = position < 0 || position >= visible.length - 1;
+  byId('undo').disabled = !model.can_undo;
+  for (const button of buttons) button.disabled = !item || item.training_eligible;
+  if (item) {
+    const data = item.review || item.fields;
+    byId('preview').src = `/assisted/image/${current}`;
+    byId('preview').alt = `Review image ${current + 1}, expected ${item.fields.denomination}`;
+    byId('full-image').href = byId('preview').src;
+    byId('expected').textContent = item.fields.denomination === 'background' ? 'Background' : `Expected ₹${item.fields.denomination}`;
+    byId('file').textContent = item.path.split('/').at(-1);
+    byId('source').textContent = item.source;
+    if (item.source_url) byId('source').href = item.source_url;
+    else byId('source').removeAttribute('href');
+    byId('license').textContent = item.license ? ` · ${item.license} · ${item.attribution}` : '';
+    byId('recommendation').textContent = item.recommendation ? `${names[item.recommendation]}. ${item.quality}.` : item.quality;
+    byId('modern-audit').textContent = item.modern_audit_reason || '';
+    const unresolved = [...missing(item), ...(item.rights === 'unresolved' ? ['photo rights'] : []),
+      ...(item.duplicate ? ['related views'] : [])];
+    byId('unresolved').textContent = item.training_eligible ? 'Existing manifest entry · read-only' :
+      (unresolved.length ? `Unresolved · ${unresolved.join(', ')}` : 'All displayed metadata recorded');
+    byId('saved').textContent = item.review ? `Saved · ${names[item.review.action]}` : 'Evidence proposal';
+    byId('form').disabled = item.training_eligible;
+    for (const key of fields) byId(key).value = data[key];
+    byId('legal-reference').hidden = !item.legal_reference;
+    if (item.legal_reference) byId('legal-reference').href = item.legal_reference;
+  }
+  drawGrid();
+}
+function move(offset) {
+  const index = visible[visible.indexOf(current) + offset];
+  if (index !== undefined) act(() => show(index));
+}
+function decide(action) {
+  if (current === null || model.items[current].training_eligible) return;
+  act(async () => {
+    const index = current;
+    const following = visible.slice(visible.indexOf(index) + 1);
+    const data = Object.fromEntries(fields.map(key => [key, byId(key).value]));
+    model = await request(`decision/${index}`, 'PUT', {action, ...data});
+    list();
+    show(following.find(id => visible.includes(id)) ?? (visible.includes(index) ? index : visible[0] ?? null));
+    byId('notice').textContent = `Saved ${names[action].toLowerCase()} for image ${index + 1}.`;
+  });
+}
+function undo() {
+  if (!model?.can_undo) return;
+  act(async () => {
+    model = await request('undo', 'POST');
+    list();
+    show(visible.includes(model.position) ? model.position : visible.includes(current) ? current : visible[0] ?? null);
+    byId('notice').textContent = 'Last assisted decision undone.';
+  });
+}
+for (const label of labels) {
+  byId('label-filter').add(new Option(`₹${label}`, label));
+  byId('denomination').add(new Option(`₹${label}`, label));
+}
+byId('denomination').add(new Option('Background', 'background'));
+for (const id of ['preset', 'label-filter']) byId(id).onchange = () => act(() => {
+  list();
+  show(visible[0] ?? null);
+});
+for (const button of buttons) button.onclick = () => decide(button.dataset.action);
+byId('previous').onclick = () => move(-1);
+byId('skip').onclick = () => move(1);
+byId('undo').onclick = undo;
+byId('grid-prev').onclick = () => { page--; drawGrid(); };
+byId('grid-next').onclick = () => { page++; drawGrid(); };
+byId('contact').ontoggle = drawGrid;
+byId('preview').onerror = () => { byId('notice').textContent = 'The review image could not be loaded.'; };
+document.addEventListener('keydown', event => {
+  if (!model || busy || event.repeat || event.altKey || event.ctrlKey || event.metaKey ||
+      event.target.closest('select, input, textarea, [contenteditable]')) return;
+  const key = event.key.toLowerCase();
+  const action = {c: 'confirm', r: 'reject', u: 'uncertain', d: 'possible_duplicate'}[key];
+  const handler = {s: () => move(1), arrowright: () => move(1), arrowleft: () => move(-1), z: undo}[key]
+    || (action && (() => decide(action)));
+  if (handler) { event.preventDefault(); handler(); }
+});
+act(async () => {
+  model = await request('queue');
+  if (!model.items.some(item => item.priority !== null && !item.review)
+      && model.items.some(item => item.modern_priority_rank && !item.review)) {
+    byId('preset').value = 'modern-shortlist';
+  }
+  list();
+  show(visible[0] ?? null);
+});
+</script>
+</body>
+</html>
