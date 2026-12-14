@@ -133,19 +133,20 @@ class ExecutionEngine:
                         "detect_objects": self.limits.detection_timeout,
                         "check_expiry": self.limits.expiry_timeout,
                     }[step.tool])
-                    remaining = max(0.0, end - monotonic())
-                    if remaining == 0:
-                        outcome = ToolOutcome(status="timeout", error_code="execution_timeout")
-                        completed[step.id] = self._step(step, outcome, step_started, dependencies)
-                        continue
-                    timeout_code = "execution_timeout" if remaining <= timeout else "tool_timeout"
+                    step_end = min(end, step_started + timeout)
+                    timeout_code = "execution_timeout" if step_end == end else "tool_timeout"
                     handle = None
                     try:
+                        if monotonic() >= step_end:
+                            raise TimeoutError
                         handle = self.workers.submit(worker_input, tool.handler, arguments, recognized)
                         if handle is None:
                             outcome = ToolOutcome(status="unavailable", error_code="execution_busy")
                         else:
-                            outcome = await handle.wait(min(timeout, remaining))
+                            outcome = await handle.wait(max(0.0, step_end - monotonic()))
+                            # A ready future may win the event loop timeout race.
+                            if monotonic() >= step_end:
+                                raise TimeoutError
                             outcome = ToolOutcome.model_validate(outcome.model_dump(warnings=False), strict=True,
                                                                  extra="forbid")
                             if outcome.observation is not None and not isinstance(outcome.observation, tool.result_schema):

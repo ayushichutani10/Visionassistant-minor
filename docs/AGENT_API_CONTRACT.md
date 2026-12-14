@@ -1,8 +1,8 @@
-# Agent interface and proposed HTTP contract
+# Agent interface and HTTP contract
 
-**Implemented through B5.** The B2 planner and B3 executor are internal interfaces. The existing `POST /api/v1/analyze` remains available. The [B5 session layer](AGENT_SESSION_CONTEXT.md) is process-local. There is no public agent route. Currency recognition remains disabled.
+**Implemented through B6.** The B2 planner and B3 executor are internal interfaces. The existing `POST /api/v1/analyze` remains available. The [B5 session layer](AGENT_SESSION_CONTEXT.md) is process-local. The optional HTTP interface defaults to disabled. Currency recognition remains disabled.
 
-**Planned integration.** Under the [approved roadmap](AGENT_DEVELOPMENT_ROADMAP.md#planned-phases-and-acceptance-criteria), B6 will integrate the public agent API, B7 will connect the frontend and B8 will verify release readiness.
+**Planned integration.** Under the [approved roadmap](AGENT_DEVELOPMENT_ROADMAP.md#planned-phases-and-acceptance-criteria), B7 will connect the frontend and B8 will verify release readiness.
 
 ## B2 implemented interface
 
@@ -31,69 +31,79 @@ A hypothetical reading-plus-expiry proposal has this shape. It is test data, not
 
 ## Existing HTTP compatibility
 
-`POST /api/v1/analyze` retains its existing contract. Explicit modes, response-language versus OCR-profile behavior, envelopes and HTTP codes are unchanged. No agent route is registered through B5. The existing frontend can continue using the Phase 3.8 handover. [Existing API](API_CONTRACT.md) · [Frontend handover](FRONTEND_INTEGRATION.md)
+`POST /api/v1/analyze` retains its existing contract. Explicit modes, response-language versus OCR-profile behavior, envelopes and HTTP codes are unchanged. B6 leaves the legacy route independent of session credentials. The existing frontend can continue using the Phase 3.8 handover. [Existing API](API_CONTRACT.md) · [Frontend handover](FRONTEND_INTEGRATION.md)
 
 ## Internal B4 output and B5 inputs to the API
 
 The [B4 entry point](AGENT_ORCHESTRATION.md) returns an internal typed response with text, speech segments, warnings, evidence and timing. Source segments preserve OCR with unknown language. It handles partial results, unsupported requests, clarification, recapture and cancellation within one turn deadline. Keep English, Hindi and Tamil response preferences separate from the OCR language profile. Preserve source scripts and uncertainty.
 
-B5 binds follow-ups, pending clarification, image versions, evidence and bounded retries to a server-held owner. The internal session identifier alone grants no access. A B6 image reference can identify retained evidence only. Fresh inference needs a new upload. Check revisions and expiry before reuse. Retakes invalidate earlier image references and stale work. The B6 handler must verify the caller's capability before accessing existing session data.
+B5 binds follow-ups, pending clarification, image versions, evidence and bounded retries to a server-held owner. The internal session identifier alone grants no access. The image revision identifies authorized retained evidence only. Fresh inference needs a new upload. Check revisions and expiry before reuse. Retakes invalidate earlier image references and stale work. The B6 handler verifies the caller's capability before accessing existing session data.
 
-## B6 proposed chat endpoint
+## B6 public agent endpoints
 
-The proposed `POST /api/v1/agent/chat` accepts multipart data with one optional image and at most eight text fields. B6 must register the route, test the new contract and pass existing `/api/v1/analyze` regression tests. Internet exposure depends on the B8 deployment checks.
+Use the six requested versioned operations under `/api/v1/agent`. Separate multipart analysis from JSON follow-ups so image admission, parsing and size limits apply only where needed. Explicit creation separates token issuance from results. B5 already binds one latest evidence revision to the owner. The previous combined chat proposal and client-selected image references are retired. A bearer header replaces the provisional custom token header.
 
-| Field | Proposed contract |
+| Method and relative path | Input | Successful result |
+| --- | --- | --- |
+| GET `/capabilities` | None | 200 availability snapshot, including when disabled |
+| POST `/sessions` | Empty body | 201 identifier, bearer token, revision 0, idle, lifetime, evidence and retry limits in seconds |
+| POST `/analyze` | Bearer and multipart turn with one image | 200 turn result |
+| POST `/followup` | Bearer and JSON turn without image | 200 turn result |
+| POST `/sessions/{session_id}/clear` | Bearer, X-Expected-Revision integer header, empty body | 200 cleared, session ID and incremented revision. Token remains valid |
+| DELETE `/sessions/{session_id}` | Same headers, empty body | 204 empty. Token revoked |
+
+Use `Authorization: Bearer <token>` for protected calls. Use a single unsigned decimal X-Expected-Revision header for clear and delete only. Send revisions in the body for turns. Use UTF-8 text fields and one unambiguous form-data disposition per part. No cookies, client owners, provider settings, tool proposals, stored observations, URL parameters or extra fields. Always check the HTTP status and body together. The server accepts explicit origins. Disabled execution returns 503 and hides the agent paths from default OpenAPI. Enable locally and restart for the full schema at `/openapi.json` and interactive documentation at `/docs`. See [mobile integration](AGENT_FRONTEND_INTEGRATION.md) and [HTTP examples](AGENT_API_EXAMPLES.md).
+
+### Turn schema
+
+| Field | Constraint |
 | --- | --- |
-| `query` | Required user request or clarification answer, 1–2,000 characters |
-| `image` | Optional JPEG, PNG or WEBP, existing size and dimension limits |
-| `image_ref` | Optional opaque reference to an unexpired image owned by the session |
-| `session_id` | Optional, omit for a new session |
-| `request_id` | Required UUID for deduplication |
-| `expected_revision` | Required integer for an existing session |
-| `language` | Optional en, hi, ta or supported -IN alias |
-| `ocr_languages` | Optional supported document-language list |
-| `clarification_id` | Optional reference to the pending question |
+| session_id | Required 43-character URL-safe session locator bound to this bearer |
+| request_id | Required lowercase canonical UUID. Generate with crypto.randomUUID() |
+| expected_revision | Required integer from 0 through 2⁵³−1. Use a decimal field in multipart |
+| query | Required nonblank text up to 2,000 characters |
+| language | Optional en, hi or ta. The normalizer also accepts -IN aliases. Omit to use session preference or infer |
+| ocr_languages | Optional comma-separated supported language codes, up to 17 characters. Preserve profile order |
+| mode | Optional auto, ocr, object, expiry or currency. Currency always yields unsupported |
+| image | Required only on analyze. JPEG, PNG or WebP by contents, up to 10 MiB and 4,096 pixels per side |
 
-Reject simultaneous image and image reference. Reuse recent context only when the target image is clear. Existing sessions require a server-issued capability in a header, provisionally `X-Agent-Session-Token`. A session ID alone grants no access. B6 must define secure capability issuance and CORS exposure. Enforce upload size, field, file and dimension limits before admitting work. Bound concurrent validation and preprocessing off the event loop. Internet deployment additionally requires authentication and rate limiting.
+Each admitted B5 turn returns the current revision, including recognized failure outcomes. An eligible identical retry uses the original ID, revision and inputs. Only the latest eligible result can replay for up to 30 seconds. Earlier attempts, conflicting inputs or stale revisions can return 409. Replacements invalidate previous evidence. A repeated upload still incurs validation and fingerprinting. See [lost-response recovery](AGENT_FRONTEND_INTEGRATION.md#recovering-a-lost-response) before retrying a turn or control. Session lifetime is at most one hour, idle timeout 15 minutes and evidence lifetime two minutes. Reuse does not extend the image lifetime. See [session limits](AGENT_SESSION_CONTEXT.md).
 
-The proposed response includes `schema_version`, `request_id`, `session_id`, `revision`, `status`, `language`, `response_text`, `spoken_response`, `speech_segments`, `image_ref`, `tool_results`, `confidence`, `uncertainty`, `clarification`, `recapture`, `error` and `processing_time_ms`.
+### Response schema
 
-| Response field | Meaning |
+`Result` has schema_version "1", request_id, session_id, revision, image_revision, status, language, response_text, speech_segments, observations, warnings, clarification, recapture, earlier_photo, replayed and processing_time_ms. Timing covers the B5 call, excluding HTTP parsing, preprocessing and network transit. A replay reports the time to retrieve the result. The earlier_photo flag describes evidence reuse and replayed describes retry handling.
+
+Speech segments carry kind, text and nullable language. Source text preserves the original OCR script. Render as inert text. Each observation has a tool name, assessment and nullable confidence. Optional evidence includes OCR text, objects with label, coarse position and confidence, or date, precision and date_status. Intermediate text is omitted for an expiry-only goal and when interruption leaves the final goal unknown. No internal planner, credentials, provider data, file paths, raw image, bounding boxes or arbitrary native errors are returned. A missing image has recapture code new_image. Other recapture codes include blurry, too_dark, too_bright, unreadable_text and date_label. Use the localized response_text for guidance.
+
+### Status and error handling
+
+| HTTP | Meaning |
 | --- | --- |
-| `status` | completed, partial, clarification_required, image_required, recapture_required, unavailable or error |
-| `language` | Requested, detected and resolved language |
-| `speech_segments` | Text with known language and segment type |
-| `tool_results` | Validated evidence tied to image version and call ID |
-| `confidence` | Overall null, with separate per-tool and per-observation scores |
-| `clarification` | ID, reason, localized question and optional choices |
-| `recapture` | Reasons, localized guidance and image to replace |
-| `error` | Stable code, localized message, retryability and action |
-| `processing_time_ms` | Total request processing, distinct from tool timing |
+| 200 | completed, partial, no_result, clarification_required, image_required, recapture_required, unsupported or cancelled. A disconnect can prevent delivery |
+| 201 / 204 | Session created / deleted |
+| 400 | Malformed input, duplicate fields or headers, forbidden query string, disconnected upload |
+| 401 | Missing, invalid, expired, deleted or mismatched capability. No existence distinction via 404 or 410 |
+| 403 | Disallowed browser origin |
+| 409 | Busy session, stale revision, request conflict or unavailable retry |
+| 413 / 415 / 422 | Exceeded byte limit / unsupported media / invalid metadata, image or revision header |
+| 429 | Bounded session, request or preparation admission exhausted |
+| 500 | Sanitized service failure or turn with status error |
+| 503 | Agent disabled, or turn with unavailable service or worker capacity |
+| 504 | Body or preparation timeout, expired turn budget or tool timeout without usable result |
 
-Do not combine detection and OCR scores into a fabricated overall probability. Expiry may have a successful calculation with an unknown or ambiguous domain status. Raw OCR retains its source script.
+Transport errors use `PublicError` with status error, stable code, localized message, language and nullable revision. Early errors use the first Accept-Language prefix when supported, otherwise English. A known 409 revision can help reconcile state. A 500, 503 or 504 may instead contain a complete turn result with request_id and revision. The exact alternatives are published in enabled OpenAPI. Clear and delete are revision-checked controls without turn replay. Unmatched routes and unsupported methods use framework 404 and 405 responses.
 
-| HTTP code | Proposed behavior |
-| --- | --- |
-| 200 | Result, partial result, clarification, image/recapture request or expected unavailable capability |
-| 400 | Malformed multipart |
-| 401 | Missing or invalid capability |
-| 404 | Unknown session or inaccessible image reference |
-| 409 | Stale revision, busy session or conflicting request ID reuse |
-| 410 | Known expired session |
-| 413 / 415 / 422 | Upload or schema validation |
-| 429 | Admission or rate limit |
-| 503 | No usable execution capacity |
-| 504 | Deadline exceeded without usable output |
-| 500 | Unexpected sanitized failure |
+### Readiness and budget
 
-Use no-store responses. Return useful partial results when possible. Identical retries within the bounded idempotency window reuse a completed response. Browser cancellation does not establish that native inference stopped. B6 must test cancellation, busy workers, stale references and responses with no usable evidence. Map the internal outcomes to the public status and error fields without exposing native exceptions or serializing the internal result wholesale.
+`/health` reports the running process. Capabilities reports enabled, languages, ocr_languages_available, detection_weights_available, ocr_reader_loaded, detector_loaded, expiry_configured, currency, cloud_planning and max_upload_bytes. File presence and cache occupancy are advisory. They do not demonstrate usable or fully warmed models. No implicit startup prediction runs.
+
+Allow up to 20 seconds for a turn body, five for empty control bodies and ten for preparation. The sequential budgets total up to 45 seconds for analysis, 35 seconds for a follow-up and five seconds for a control body. Scheduling, serialization, network transit and proxy buffering can add time. These are processing budgets. End-to-end latency can vary. The absolute 15-second turn budget starts at B5 entry following authorization and preparation. It includes retry resolution, graph work and session publication. It cannot extend the six-second OCR, five-second detection or one-second expiry cap. At most four tool operations, two inferences and two shared native slots remain available. The HTTP path always uses the deterministic planner. See [privacy, admission and lifecycle](AGENT_SAFETY_DESIGN.md#b6-http-security-and-lifecycle).
 
 ## Implemented B3 internal execution contract
 
 Construct `ExecutionEngine(AgentSettings(enabled=True))` only in a trusted internal caller. Ordinary application defaults remain disabled. Call `await engine.execute(validated_plan, trusted_image_context, deadline=absolute_monotonic_deadline)`. Pass `EXECUTABLE_TOOLS` to the planner to advertise the exact execution allowlist. The B2 vocabulary still contains future quality/currency identifiers, but the B3 registry cannot execute them.
 
-`TrustedImageContext(prepared)` transfers ownership of an existing validated `PreprocessedImage`. `from_upload(source, settings)` performs the existing validation and preprocessing once at trusted synchronous ingress. Future async routes must perform that preparation with bounded admission off the event loop. A context can be claimed once; reusing an active or consumed context fails without closing another call's buffers. There is no image lookup by path, URL, request ID or provider-supplied reference.
+`TrustedImageContext(prepared)` transfers ownership of an existing validated `PreprocessedImage`. `from_upload(source, settings)` performs the existing validation and preprocessing once at trusted synchronous ingress. B6 performs that preparation with bounded admission off the event loop. A context can be claimed once; reusing an active or consumed context fails without closing another call's buffers. There is no image lookup by path, URL, request ID or provider-supplied reference.
 
 | Tool | Input and result | Preconditions and errors | Initial deadline |
 | --- | --- | --- | --- |
@@ -113,7 +123,7 @@ Successful execution cannot establish that an expiry date is readable or a path 
 
 Cancellation while waiting returns a structured terminal result, preserving prior evidence when present; callers must inspect `cancelled`/`partial_success` and `error_code`. It intentionally does not propagate task cancellation after the executor has started handling a step. Unstarted tasks remain the caller's responsibility. B4 maps either cancellation outcome to a terminal cancelled response and retains prior evidence.
 
-The internal result may contain sensitive OCR text and must not be logged, persisted or sent to providers. B6 must select only the fields authorized for the requesting owner. [Execution ownership and evidence](AGENT_TOOL_EXECUTION.md)
+The internal result may contain sensitive OCR text and must not be logged, persisted or sent to providers. B6 selects only the fields authorized for the requesting owner. [Execution ownership and evidence](AGENT_TOOL_EXECUTION.md)
 
 ## B7 planned frontend integration
 

@@ -163,3 +163,7 @@ class PlanResult(StrictModel):
         elif self.fallback_error_code is not None:
             raise ValueError("Fallback error requires fallback status")
         return self
+
+
+class SessionError(Exception):
+    """Only a stable code, never identifiers or request data."""

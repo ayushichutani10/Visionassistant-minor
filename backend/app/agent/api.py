@@ -1,0 +1,272 @@
+"""Opt-in, local-only agent routes. Authorization precedes all upload processing."""
+
+import asyncio
+import re
+from typing import Annotated
+
+from fastapi import APIRouter, Header, Request, Response, Security
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
+from fastapi.security import HTTPBearer
+from starlette.requests import ClientDisconnect
+from starlette._utils import get_route_path
+
+from ..config import load_detection_settings, load_expiry_settings, load_ocr_settings
+from ..language import LANGUAGE_CODES, message, normalize_ocr_languages
+from ..services import detection, ocr
+from ..services.image_validation import ImageValidationError
+from .api_models import Capabilities, Cleared, Created, PublicError, Result, TurnRequest, public_result
+from .schemas import PlannerContext, SessionError
+from .uploads import MIB, Problem, limited, read_turn
+
+_AUTH = [Security(HTTPBearer(auto_error=False, scheme_name="AgentSession"))]
+_REVISION = Annotated[int, Header(alias="X-Expected-Revision", ge=0, le=2**53 - 1)]
+_ERRORS = {code: {"model": PublicError} for code in (400, 401, 403, 409, 413, 415, 422, 429, 500, 503, 504)}
+_MESSAGES = {
+    401: ("Start a new session.", "नया सत्र शुरू करें।", "புதிய அமர்வைத் தொடங்குங்கள்."),
+    409: ("Check the session revision and request ID, then try again.",
+          "सत्र का संस्करण और अनुरोध आईडी जाँचें।", "அமர்வு பதிப்பையும் கோரிக்கை எண்ணையும் சரிபார்க்கவும்."),
+    429: ("The service is busy. Try again later.", "सेवा व्यस्त है। बाद में प्रयास करें।",
+          "சேவை தற்போது பிஸியாக உள்ளது. பின்னர் முயலுங்கள்."),
+    503: ("The agent is unavailable.", "सहायक उपलब्ध नहीं है।", "உதவியாளர் கிடைக்கவில்லை."),
+    504: ("Time ran out. Please try again.", "समय समाप्त हो गया। फिर से कोशिश करें।",
+          "நேரம் முடிந்தது. மீண்டும் முயலுங்கள்."),
+}
+_SESSION_CODES = {"inaccessible": 401, "capacity": 429, "busy": 409, "request_conflict": 409,
+                  "stale_revision": 409, "retry_unavailable": 409, "turn_timeout": 504,
+                  "invalid_request": 422, "agent_disabled": 503}
+
+
+def error(request, status, code):
+    lang = request.headers.get("accept-language", "")[:2].lower()
+    lang = getattr(request.state, "language", None) or (lang if lang in ("hi", "ta") else "en")
+    if status in _MESSAGES:
+        detail = _MESSAGES[status][("en", "hi", "ta").index(lang)]
+    else:
+        key = code if code in {"too_large", "invalid_image", "unsupported_image", "image_dimensions"} else (
+            "service_error" if status >= 500 else "invalid_request")
+        detail = message(lang, key)
+    payload = PublicError(code=code, language=lang, message=detail,
+                          revision=getattr(request.state, "revision", None) if status == 409 else None)
+    return JSONResponse(payload.model_dump(), status,
+                        headers={"WWW-Authenticate": "Bearer"} if status == 401 else None)
+
+
+class AgentQueryGuard:
+    """Reject query strings before the router can reflect them in slash redirects."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if (scope["type"] == "http" and scope.get("query_string")
+                and get_route_path(scope).startswith("/api/v1/agent/")):
+            scope["query_string"] = b""
+            result = error(Request(scope), 400, "invalid_request")
+            result.headers["Cache-Control"] = "no-store"
+            return await result(scope, receive, send)
+        await self.app(scope, receive, send)
+
+
+class AgentRoute(APIRoute):
+    def get_route_handler(self):
+        endpoint = super().get_route_handler()
+
+        async def handle(request):
+            runtime = request.app.state.agent
+            admitted = False
+            try:
+                if any(len(request.headers.getlist(name)) > 1 for name in (
+                        "authorization", "content-type", "content-length", "transfer-encoding",
+                        "x-expected-revision", "origin", "host")):
+                    raise Problem(400, "invalid_request")
+                if "transfer-encoding" in request.headers and "content-length" in request.headers:
+                    raise Problem(400, "invalid_request")
+                revision = request.headers.get("x-expected-revision")
+                if revision is not None:
+                    if self.name not in {"clear_session", "delete_session"}:
+                        raise Problem(400, "invalid_request")
+                    if not re.fullmatch(r"[0-9]{1,16}", revision):
+                        raise Problem(422, "invalid_request")
+                origin = request.headers.get("origin")
+                same_origin = f"{request.url.scheme}://{request.url.netloc}"
+                if origin and origin != same_origin and origin not in request.app.state.settings.cors_origins:
+                    raise Problem(403, "origin_denied")
+                if self.name != "capabilities":
+                    if runtime is None:
+                        raise Problem(503, "agent_disabled")
+                    # Retain the original store across shutdown or a new lifespan.
+                    request.state.runtime = runtime
+                    if self.name != "create_session":
+                        match = re.fullmatch(r"Bearer ([A-Za-z0-9_-]{43})",
+                                             request.headers.get("authorization", ""), re.I | re.ASCII)
+                        if not match:
+                            raise Problem(401, "inaccessible")
+                        sid, owner = runtime.authenticate(match[1])
+                        if request.path_params.get("session_id", sid) != sid:
+                            raise Problem(401, "inaccessible")
+                        request.state.sid, request.state.owner = sid, owner
+                    if runtime.ingress >= 8:
+                        raise Problem(429, "capacity")
+                    runtime.ingress += 1
+                    admitted = True
+                    if self.name not in {"analyze_image", "followup"}:
+                        async with asyncio.timeout(5) as budget:
+                            async for chunk in limited(request, 1024):
+                                if chunk:
+                                    raise Problem(422, "invalid_request")
+                            if asyncio.get_running_loop().time() >= budget.when():
+                                raise TimeoutError
+                result = await endpoint(request)
+            except Problem as exc:
+                result = error(request, exc.status, exc.code)
+            except SessionError as exc:
+                code = str(exc)
+                if code == "stale_context":
+                    try:
+                        current(request)
+                        code = "stale_revision"
+                    except SessionError:
+                        code = "inaccessible"
+                result = error(request, _SESSION_CODES.get(code, 500),
+                               code if code in _SESSION_CODES else "service_error")
+            except RequestValidationError:
+                result = error(request, 422, "invalid_request")
+            except ImageValidationError as exc:
+                key = {413: "too_large", 415: "unsupported_image"}.get(exc.status_code, "invalid_image")
+                result = error(request, exc.status_code, "image_dimensions" if "dimension" in str(exc) else key)
+            except TimeoutError:
+                result = error(request, 504, "ingress_timeout")
+            except ClientDisconnect:
+                result = error(request, 400, "disconnected")
+            except Exception:
+                result = error(request, 500, "service_error")
+            finally:
+                if admitted:
+                    runtime.ingress -= 1
+            result.headers["Cache-Control"] = "no-store"
+            return result
+
+        return handle
+
+
+router = APIRouter(prefix="/api/v1/agent", tags=["Agent"], route_class=AgentRoute, responses=_ERRORS)
+
+
+@router.get("/capabilities")
+async def capabilities(request: Request) -> Capabilities:
+    available = []
+    weights = configured = False
+    try:
+        available = [lang for lang, code in LANGUAGE_CODES.items()
+                     if (load_ocr_settings().model_dir / f"{code}.traineddata").is_file()]
+    except (ValueError, OSError, KeyError):
+        pass
+    try:
+        path = load_detection_settings().model_path
+        weights = path.suffix.lower() == ".pt" and path.is_file()
+    except (ValueError, OSError, KeyError):
+        pass
+    try:
+        load_expiry_settings()
+        configured = True
+    except (ValueError, OSError, KeyError):
+        pass
+    return Capabilities(enabled=request.app.state.agent is not None, languages=["en", "hi", "ta"],
+                        ocr_languages_available=available, detection_weights_available=weights,
+                        ocr_reader_loaded=ocr._reader is not None, detector_loaded=detection._model is not None,
+                        expiry_configured=configured, max_upload_bytes=min(10*MIB, request.app.state.settings.max_upload_bytes))
+
+
+@router.post("/sessions", status_code=201)
+async def create_session(request: Request) -> Created:
+    return request.state.runtime.create()
+
+
+def current(request):
+    store = request.state.runtime.sessions
+    state = store.get(request.state.owner, request.state.sid)
+    request.state.revision = state.revision
+    return store
+
+
+@router.post("/sessions/{session_id}/clear", dependencies=_AUTH)
+async def clear_session(request: Request, session_id: str, revision: _REVISION) -> Cleared:
+    state = current(request).clear(request.state.owner, session_id, revision)
+    return Cleared(session_id=session_id, revision=state.revision)
+
+
+@router.delete("/sessions/{session_id}", dependencies=_AUTH, status_code=204)
+async def delete_session(request: Request, session_id: str, revision: _REVISION) -> Response:
+    current(request).delete(request.state.owner, session_id, revision)
+    return Response(status_code=204)
+
+
+def schema(upload):
+    body = TurnRequest.model_json_schema()
+    media = "application/json"
+    if upload:
+        media = "multipart/form-data"
+        body["properties"]["image"] = {"type": "string", "format": "binary"}
+        body["required"].append("image")
+    return {"requestBody": {"required": True, "content": {media: {"schema": body}}}}
+
+
+async def watch_disconnect(request, task):
+    # Start only after consuming the request. Never race the body parser.
+    while True:
+        if (await request.receive())["type"] == "http.disconnect":
+            task.cancel()
+            return
+
+
+async def turn(request, response, upload):
+    runtime = request.state.runtime
+    sid = request.state.sid
+    if sid in runtime.active:
+        raise Problem(409, "busy")
+    runtime.active.add(sid)
+    watcher = source = image = None
+    try:
+        async with asyncio.timeout(20) as budget:
+            data, source = await read_turn(request, upload)
+            if asyncio.get_running_loop().time() >= budget.when():
+                raise TimeoutError
+        request.state.language = data.language
+        store = current(request)
+        try:
+            profile = normalize_ocr_languages(data.ocr_languages) if data.ocr_languages is not None else None
+            context = PlannerContext(query=data.query, language=data.language, mode=data.mode, ocr_languages=profile)
+        except ValueError:
+            raise Problem(422, "invalid_request") from None
+        watcher = asyncio.create_task(watch_disconnect(request, asyncio.current_task()))
+        if source is not None:
+            owned, source = source, None
+            image = await runtime.prepare(owned, request.app.state.settings)
+            current(request)
+        reply = await store.turn(request.state.owner, sid, data.expected_revision,
+                                 data.request_id, context, image)
+        response.status_code = {"unavailable": 503, "error": 500, "timeout": 504}.get(reply.response.status, 200)
+        return public_result(reply, data.request_id)
+    finally:
+        runtime.active.discard(sid)
+        if watcher:
+            watcher.cancel()
+        if source:
+            source.close()
+        if image is not None and image.claim():
+            image.close()
+
+
+_TURN_ERRORS = {code: {"model": Result | PublicError} for code in (500, 503, 504)}
+
+
+@router.post("/analyze", dependencies=_AUTH, openapi_extra=schema(True), responses=_TURN_ERRORS)
+async def analyze_image(request: Request, response: Response) -> Result:
+    return await turn(request, response, True)
+
+
+@router.post("/followup", dependencies=_AUTH, openapi_extra=schema(False), responses=_TURN_ERRORS)
+async def followup(request: Request, response: Response) -> Result:
+    return await turn(request, response, False)

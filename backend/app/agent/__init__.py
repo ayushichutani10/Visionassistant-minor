@@ -1,1 +1,1 @@
-"""Internal planning and bounded ML execution. No public agent endpoint."""
+"""Internal agent and opt-in HTTP integration."""

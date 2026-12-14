@@ -88,6 +88,6 @@ Explicit YOLO warmup took **16,276.99 ms** and **15,177.30 ms** outside the turn
 Native speakers still need to review English, Hindi and Tamil wording and speech segments. Ayushi owns backend, ML integration, benchmarks and deployment. Vedant owns the accessible camera, voice and PWA client. Both review the contract and end-to-end behavior.
 
 - B5 implemented bounded conversational context, owner and revision checks, retake invalidation, session expiry and cleanup.
-- B6 requires agreement on the public contract, bounded upload preparation, admission, privacy, capability and readiness checks.
+- B6 provides the [B6 public API](AGENT_API_CONTRACT.md#b6-public-agent-endpoints), bounded preparation, admission and passive capability checks. Joint client agreement and production readiness remain open.
 - B7 covers client integration, speech playback, accessible alternatives, focus and device testing.
 - B8 must verify startup warmup, readiness under load, concurrency and memory limits, stuck-worker recovery, native shutdown, hard-cancellation options, privacy, accessibility, benchmark distributions and rollback. See the [full roadmap](AGENT_DEVELOPMENT_ROADMAP.md).

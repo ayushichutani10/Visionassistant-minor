@@ -21,7 +21,7 @@ from .followups import GOALS, resolve
 from .graph import TURN_SECONDS, _run_agent
 from .images import SessionImage
 from .responses import Response, Segment, compose
-from .schemas import ClarificationCode, Goal, PlannerContext, StrictModel
+from .schemas import ClarificationCode, Goal, PlannerContext, SessionError, StrictModel
 
 _STEPS = TypeAdapter(tuple[StepExecution, ...])
 _PREVIOUS = {"en": "From the earlier photo.", "hi": "पिछली तस्वीर से।", "ta": "முந்தைய படத்திலிருந்து."}
@@ -32,10 +32,6 @@ _CLEARED = {"en": "Previous context cleared.", "hi": "पिछला संद�
 class Owner:
     """Opaque server-held identity. Only the same instance authorizes access."""
     __slots__ = ()
-
-
-class SessionError(Exception):
-    """Only a stable code, never identifiers or request data."""
 
 
 class Limits(StrictModel):
@@ -118,7 +114,8 @@ class MemorySessions:
     """One instance per agent process, created on its serving event loop."""
 
     def __init__(self, settings: AgentSettings = AgentSettings(), limits: Limits = Limits(),
-                 *, clock: Callable[[], float] = monotonic):
+                 *, clock: Callable[[], float] = monotonic,
+                 on_remove: Callable[[str], None] | None = None):
         self._loop = asyncio.get_running_loop()
         self._clock = clock  # retention clock only, never replaces the real execution deadline
         self._limits = Limits.model_validate(limits.model_dump())
@@ -126,6 +123,22 @@ class MemorySessions:
         self._entries: dict[str, _Entry] = {}
         self._active = 0
         self._timer = None
+        self._on_remove = on_remove
+        self._closed = False
+
+    def _remove(self, sid):
+        self._entries.pop(sid).forget()
+        if self._on_remove:
+            self._on_remove(sid)
+
+    def close(self):
+        """Invalidate outstanding snapshots and stop the application-owned sweep."""
+        self._closed = True
+        if self._timer:
+            self._timer.cancel()
+            self._timer = None
+        for sid in list(self._entries):
+            self._remove(sid)
 
     def cleanup(self) -> int:
         if asyncio.get_running_loop() is not self._loop:
@@ -135,8 +148,7 @@ class MemorySessions:
         for sid, entry in list(self._entries.items()):
             state = entry.state
             if now >= min(state.activity + self._limits.idle, state.created + self._limits.lifetime):
-                entry.forget()
-                del self._entries[sid]
+                self._remove(sid)
             elif state.captured is not None and now >= state.captured + self._limits.image_ttl:
                 entry.forget()
             elif entry.recent:
@@ -153,6 +165,8 @@ class MemorySessions:
 
     def create(self, owner: Owner) -> Session:
         self.cleanup()
+        if self._closed:
+            raise SessionError("agent_disabled")
         if type(owner) is not Owner:
             raise SessionError("inaccessible")
         if len(self._entries) >= self._limits.sessions:
@@ -190,8 +204,7 @@ class MemorySessions:
     def delete(self, owner, sid, revision):
         entry = self._entry(owner, sid)
         self._check(entry, revision)
-        entry.forget()
-        del self._entries[sid]
+        self._remove(sid)
 
     async def turn(self, owner, sid, revision, request_id, request, image=None, *, deadline=None):
         start = monotonic()

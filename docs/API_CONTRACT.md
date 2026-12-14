@@ -488,7 +488,7 @@ For a handled service failure, the analysis response has the same fields as the 
 
 - The server validates the bytes with Pillow. The filename and declared MIME type can differ from the detected format. Unknown or corrupt bytes can produce HTTP 422, while a recognized unsupported format such as GIF produces HTTP 415.
 - The image file limit defaults to 10 MiB (10,485,760 bytes), configurable with `MAX_UPLOAD_BYTES`. The server checks the file size before decoding and stops reading the multipart request if its total size exceeds the file limit plus 2 MiB and 16 KiB for form fields and framing. The request may contain one file and up to four text fields. Source images must be 1–4,096 pixels per side. Uploads use temporary spooling and are discarded after the request.
-- CORS allows HTTP origins on `localhost` and `127.0.0.1` at ports 3000, 5173, and 5500. It allows GET and POST and accepts request headers. Credentialed CORS is disabled.
+- CORS allows HTTP origins on `localhost` and `127.0.0.1` at ports 3000, 5173, and 5500. B6 also allows DELETE. The shared CORS configuration allows GET, POST and DELETE with Content-Type, Authorization, X-Expected-Revision and browser-safelisted headers. Credentialed CORS is disabled.
 - To replace the defaults, set `CORS_ORIGINS` to a comma-separated list of exact origins in the environment or `.env`, such as `CORS_ORIGINS=http://localhost:8080,http://127.0.0.1:8080`, and restart the backend. Serve the frontend over an allowed local HTTP origin.
 
 ### Browser integration
@@ -497,4 +497,4 @@ See the [FormData and Fetch example](FRONTEND_INTEGRATION.md#browser-integration
 
 ## Implementation status
 
-Image upload, content validation, EXIF correction, RGB conversion, downscaling, quality feedback, deterministic routing, YOLO11n object detection, and English, Hindi, and Tamil OCR are implemented. Provisional currency recognition is available behind a default-off setting. Offline expiry date recognition is implemented. Independent currency camera evaluation and LLM agent integration are pending. The quality thresholds are initial heuristics awaiting calibration.
+Image upload, content validation, EXIF correction, RGB conversion, downscaling, quality feedback, deterministic routing, YOLO11n object detection, and English, Hindi, and Tamil OCR are implemented. Provisional currency recognition is available behind a default-off setting. Offline expiry date recognition is implemented. Independent currency camera evaluation remains pending. The separate [B6 public API](AGENT_API_CONTRACT.md#b6-public-agent-endpoints) uses local planning. The quality thresholds are initial heuristics awaiting calibration.

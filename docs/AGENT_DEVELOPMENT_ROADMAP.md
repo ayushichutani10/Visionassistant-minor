@@ -2,7 +2,7 @@
 
 ## Approved phases
 
-**B1–B4 are committed. B5 is implemented and awaiting review. B6–B8 are planned.** The B3 implementation checkpoint on `feat/ai-agent-development` is `5e4aa91`. The following commit, `a01bdb5`, added the original illustrations. Use the [corrected B3 architecture figures](AGENT_ARCHITECTURE.md#architecture-figures) for the current phase assignments. The diagram shows request flow. The tables below give development order.
+**B1–B5 are committed. B6 has passed local review and awaits commit approval. B7–B8 are planned.** The B3 implementation checkpoint on `feat/ai-agent-development` is `5e4aa91`. The following commit, `a01bdb5`, added the original illustrations. Use the [corrected B3 architecture figures](AGENT_ARCHITECTURE.md#architecture-figures) for the current phase assignments. The diagram shows request flow. The tables below give development order.
 
 Ayushi owns the backend, ML services, agent, benchmarks and deployment. Vedant owns camera capture, voice interaction, accessibility and PWA integration. Both review the API and end-to-end results. The agent and cloud planning default to disabled. Currency recognition remains disabled and has no registered agent tool. The other capabilities can proceed independently of A2.3 training.
 
@@ -26,11 +26,18 @@ Review B2–B3 and connect the planner and executor in `agent/graph.py`. Extend 
 
 The [B5 session layer](AGENT_SESSION_CONTEXT.md) uses `sessions.py`, `images.py` and `followups.py`. One active turn per session, owner identity, revisions, memory limits, expiration and a bounded retry window protect the current observation. The initial B5 suite passed 520 tests including 50 new cases covering follow-ups, clarification, ambiguous targets, replacement images, session isolation, fake-clock cleanup and rejection of stale writes. The focused final review added 46 cases, bringing the total to 566 passing tests. Five offline workflows verified reuse and invalidation before and after the corrections.
 
+### B6 — Public agent API integration
+
+Work started at B5 commit `f5aa4a2` on a clean branch verified against live origin. The [B6 public API](AGENT_API_CONTRACT.md#b6-public-agent-endpoints) connects the existing graph and store through six opt-in FastAPI routes. Tests cover anonymous authentication, bounded multipart uploads and preprocessing, partial responses, revisions, retry conflicts, capabilities, CORS, localized errors, privacy, cancellation and shutdown. The baseline passed 566 tests in 7.60 seconds. The initial implementation suite passed **617 tests in 8.45 seconds**, including 51 B6 cases. [Ten offline HTTP workflows](AGENT_API_EXAMPLES.md#offline-http-verification) verified local recognition, reuse and denial paths.
+
+The focused B6 review reproduced the 617-test baseline. New regression cases covered strict headers and multipart fields, interrupted upload cleanup, query rejection before redirects, independent capability checks, expiry text privacy, deadline races and shutdown. Additional tests exercised concurrent admission, cancellation, deletion and retry recovery. All **642 tests passed in 9.04 seconds**, including the original 617 and 25 new cases. The [review rerun](AGENT_API_EXAMPLES.md#b6-final-review-rerun) passed all ten offline workflows with no outbound attempts. Both environments passed dependency checks. The protected inventory of 14,534 files and six historical figures remained unchanged.
+
+The [handover](AGENT_FRONTEND_INTEGRATION.md) is ready for joint review. The local frontend tracking snapshot `977df8d` includes camera and voice modules and an unregistered service worker placeholder. Reconfirm the approved frontend tip and contract with Vedant before B7. No client changes or joint device results are claimed.
+
 ### Planned phases and acceptance criteria
 
 | Phase | Scope and dependencies | Evidence required for completion |
 | --- | --- | --- |
-| B6 — Public agent API integration | Connect B4 and B5 through `agent/api.py`, route registration and the [proposed HTTP contract](AGENT_API_CONTRACT.md#b6-proposed-chat-endpoint). Review the frontend tip and agree on the contract with Vedant. | Pass the new contract tests and existing `/api/v1/analyze` regression suite. Test multipart limits, bounded preprocessing, capabilities, revisions, retries, cancellation, partial responses, localized errors and privacy. Verify safety and admission checks before connecting a client. |
 | B7 — Frontend agent integration | Connect Vedant's client adapter to the tested B6 contract on a reviewed integration branch. Cover camera and image selection, voice and typed requests, speech, clarification, retakes and PWA behavior. | Run joint device tests for browser permissions, secure camera access, voice availability, keyboard navigation, screen readers, repeat/cancel controls, focus, caching and accessible error recovery. |
 | B8 — Final testing, reliability and deployment readiness | Consolidate safety policy, tests and documentation across B2–B7. Run the benchmark suite, verify deployment configuration and complete the academic record. | Require regression, privacy, accessibility, load and lifecycle evidence, reproducible measurements, documented limitations, a tested rollback and team approval before deployment. |
 
@@ -91,7 +98,7 @@ The first B2 run exposed a test-only assumption about FastAPI route-list entries
 
 Provider English/Hindi/Tamil quality, exact account quota, latency, paid access and configured retention remain unmeasured. The model identifier is configurable and defaults to unset. Official documentation supports the optional example model and structured REST interface, but no live endpoint was called.
 
-The B1 frontend snapshot needs review against Vedant's approved tip before B6 contract integration and B7 client work. B3 verified image ownership within one request. B5 verifies cross-turn ownership and evidence lifetime internally. API capabilities and device accessibility remain open.
+The B1 frontend snapshot is historical. B3 verified image ownership within one request. B5 verifies cross-turn ownership and evidence lifetime internally. B6 provides capability discovery. Device accessibility remains open.
 
 B2 was committed as `a15938001c6f913ebf7ed7cfcd367949dc4f325a`. B3 started from that clean checkpoint and was committed as `5e4aa91d609e7b1f842ad2746664cd31e65caada`. B3 involved no branch switch, merge, rebase, currency change or frontend change.
 
@@ -105,4 +112,4 @@ Before and after B3, all 14,531 protected ignored dataset/model files matched th
 
 Real verification initially passed 14 OCR/expiry runs, then returned a safe timeout on the first cold YOLO call. A separate run measured explicit standalone YOLO startup at 14,179.24 ms and passed all 20 bounded warm-service runs across ten cases. No network attempts occurred in that completed smoke run. These are local development measurements, not an independent accuracy or latency benchmark. [Reproduction, exact timings, architecture and limitations](AGENT_TOOL_EXECUTION.md)
 
-The B3 checkpoint provides the internal executor. B4 now runs single turns internally with cloud planning off by default. Startup readiness, native cancellation and worker health, public authentication, public upload limits and deployment evaluation remain open. Keep the executor internal until the corresponding safeguards are verified.
+The B3 checkpoint provides the internal executor. B4 now runs single turns internally with cloud planning off by default. Startup readiness, native cancellation and worker health, production authentication and deployment evaluation remain open. B6 bounds uploads and keeps the executor behind session checks.

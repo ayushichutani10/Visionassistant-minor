@@ -51,7 +51,7 @@ An expiry-only user request still requires two plan steps: reading and date reso
 
 The default pool has two workers across ordinary engine instances and no unbounded submission queue. A full pool immediately returns `execution_busy`; the engine does not retry. Trusted test/lifecycle injection can supply a pool, but application code must reuse one bounded pool rather than instantiate one for every request. The bound is per process, not a distributed deployment limit.
 
-The total execution limit is 15 seconds. Trusted `ExecutionLimits` can lower limits. An absolute monotonic deadline can only shorten the execution budget. B4 carries one turn deadline across planning, execution and deterministic multilingual response composition. Preprocessing happens before execution at trusted ingress and is excluded from the B3 execution timings. B6 must run the synchronous preparation factory off the event loop under bounded admission.
+The total execution limit is 15 seconds. Trusted `ExecutionLimits` can lower limits. An absolute monotonic deadline can only shorten the execution budget. B4 carries one turn deadline across planning, execution and deterministic multilingual response composition. Preprocessing happens before execution at trusted ingress and is excluded from the B3 execution timings. B6 runs the synchronous preparation factory off the event loop under bounded admission.
 
 Cancelling an await cannot terminate Tesseract, Torch or another synchronous call. The underlying future remains live, the image lease remains valid and the worker slot remains occupied. The returned observation is null for that cancelled/timed-out step, and late native results are discarded. B3 does not forcibly stop a hung worker or guarantee shutdown time. Cancelled execution returns a structured result rather than propagating `CancelledError` once handled; B4 respects that terminal outcome.
 
@@ -123,7 +123,7 @@ All 14,531 ignored dataset/model artifacts matched the prior B2 SHA-256/size/mti
 | --- | --- |
 | B4 | The [internal LangGraph root](AGENT_ORCHESTRATION.md) claims the image before planning and shares the executor’s existing allowlist, worker pool and deadlines. It stops on terminal cancellation even with partial results. It uses deterministic English, Hindi and Tamil templates to communicate validated observations, uncertainty, clarification and recapture guidance. |
 | B5 | The [B5 session layer](AGENT_SESSION_CONTEXT.md) binds evidence to an owner and image revision. The executor accepts validated OCR or detection evidence internally. Only expiry may run on retained OCR in a shared worker. Retakes invalidate stale results. No consumed image context is reused. |
-| B6 | Integrate the public agent API with bounded upload admission, capability checks, sanitized errors and tests for cancellation and partial responses. Preserve the existing analysis API. |
+| B6 | B6 integrates the public agent API with bounded upload admission, capability checks, sanitized errors and tests for cancellation and partial responses. The existing analysis API remains available. |
 | B7 | Connect the frontend to that contract, including retakes and accessible speech and text. A browser cancellation cannot free a native worker. |
 | B8 | Verify startup readiness and warmup policy, stuck-worker recovery, restart, shutdown and deployment limits. Independently evaluate latency, memory, concurrency, photographed inputs and accessibility. Retain the cold-start failure in the academic record. |
 

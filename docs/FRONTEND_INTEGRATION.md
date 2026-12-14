@@ -2,6 +2,8 @@
 
 This handover is for Vedant and anyone testing the browser against the Phase 3 backend. Use the [API contract](API_CONTRACT.md) for full schemas and the [captured API examples](FRONTEND_API_EXAMPLES.md) for verified requests and responses.
 
+For the separate B6 session API use the [agent handover](AGENT_FRONTEND_INTEGRATION.md). The credential-free examples below apply to the legacy single-image endpoint.
+
 ## Local setup on macOS
 
 From a new checkout or an existing clone, use the backend branch and Python 3.11. The verified environment uses Apple Silicon and Python 3.11.18. Skip cloning and environment creation if you already have them. Keep existing local settings when adopting the example.
