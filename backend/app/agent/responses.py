@@ -1,0 +1,180 @@
+"""Local evidence aggregation and deterministic speech. No planner or network calls."""
+
+from collections import Counter
+from typing import Literal
+
+from pydantic import Field
+
+from ..coco_labels import COCO_LABELS
+from ..language import COUNT_WORDS, ROUTER_GUIDANCE, Language, message
+from ..schemas import DetectionResult
+from ..services.detection import _describe
+from ..services.expiry import spoken_expiry
+from .execution_models import (
+    DetectionObservation, ExpiryObservation, OCRObservation, StepExecution,
+)
+from .schemas import ClarificationCode, Goal, StrictModel
+
+Status = Literal["completed", "partial", "no_result", "clarification_required", "image_required",
+                 "recapture_required", "unsupported", "unavailable", "timeout", "cancelled", "error"]
+Quality = Literal["blurry", "too_dark", "too_bright"]
+Recapture = Literal["blurry", "too_dark", "too_bright", "unreadable_text", "date_label"]
+
+
+class Segment(StrictModel):
+    kind: Literal["guidance", "observation", "source", "warning"]
+    language: Language | None
+    text: str = Field(repr=False)
+
+
+class Evidence(StrictModel):
+    step: StepExecution = Field(repr=False)
+    assessment: Literal["observed", "uncertain", "empty", "failed", "skipped"]
+
+
+class Response(StrictModel):
+    language: Language
+    status: Status
+    response_text: str = Field(repr=False)
+    speech_segments: tuple[Segment, ...] = Field(repr=False)
+    observations: tuple[Evidence, ...] = Field(default=(), repr=False)
+    warnings: tuple[str, ...] = ()
+    clarification: ClarificationCode | None = None
+    recapture: Recapture | None = None
+    error_code: str | None = None
+    planner: Literal["fake", "gemini", "deterministic"] | None = None
+    fallback_reason: str | None = None
+    processing_time_ms: float = Field(default=0, ge=0, allow_inf_nan=False)
+
+
+_COPY = {
+    "choose": ("Should I read text, identify objects or check an expiry date?",
+               "क्या मैं लिखावट पढ़ूँ, वस्तुएँ पहचानूँ या समाप्ति की तारीख देखूँ?",
+               "உரையைப் படிக்கவா, பொருட்களை அடையாளம் காணவா அல்லது காலாவதித் தேதியைப் பார்க்கவா?"),
+    "image": ("Please send a photo.", "कृपया एक तस्वीर भेजें।", "ஒரு படத்தை அனுப்புங்கள்."),
+    "timeout": ("Time ran out. Please try again.", "समय समाप्त हो गया। फिर से कोशिश करें।",
+                "நேரம் முடிந்தது. மீண்டும் முயலுங்கள்."),
+    "cancelled": ("Request cancelled.", "अनुरोध रद्द हुआ।", "கோரிக்கை ரத்து செய்யப்பட்டது."),
+    "partial": ("Only part of the request could be completed.", "अनुरोध का केवल एक हिस्सा पूरा हुआ।",
+                "கோரிக்கையின் ஒரு பகுதியை மட்டுமே முடிக்க முடிந்தது."),
+    "unavailable": ("This feature is unavailable.", "यह सुविधा उपलब्ध नहीं है।",
+                    "இந்த வசதி கிடைக்கவில்லை."),
+    "read": ("Text detected.", "यह लिखा है।", "படத்தில் உள்ள உரை."),
+    "unreadable_text": ("No readable text. Try a closer photo of the text.",
+                        "लिखावट पढ़ी नहीं जा सकी। पास से तस्वीर लें।",
+                        "உரையைப் படிக்க முடியவில்லை. அருகில் இருந்து படம் எடுங்கள்."),
+}
+
+
+def aggregate(steps: tuple[StepExecution, ...]) -> tuple[Evidence, ...]:
+    """Keep step IDs, dependency outcomes, raw measurements and empty evidence."""
+    items = []
+    for step in steps:
+        obs = step.observation
+        if step.status == "dependency_failed":
+            assessment = "skipped"
+        elif obs is None:
+            assessment = "failed"
+        elif step.status == "no_result":
+            assessment = "empty"
+        elif (step.status == "clarification_required" or obs.warnings or
+              isinstance(obs, DetectionObservation) and any(o.confidence < .5 for o in obs.data.objects)):
+            assessment = "uncertain"
+        else:
+            assessment = "observed"
+        items.append(Evidence(step=step, assessment=assessment))
+    return tuple(items)
+
+
+def _objects(data: DetectionResult, lang: Language) -> str:
+    if not data.objects:
+        return message(lang, "objects_empty")
+    if lang == "en":
+        return _describe(data.objects)
+    groups = Counter((obj.label, obj.position) for obj in data.objects)
+    words = COUNT_WORDS[lang]
+    phrases = [message(lang, "object_group", label=COCO_LABELS.get(label, {}).get(lang, label),
+                       count=words[n] if n < len(words) else str(n), position=message(lang, position))
+               for (label, position), n in groups.most_common(4)]
+    if len(groups) > 4:
+        phrases.append(message(lang, "objects_more"))
+    return " ".join(phrases)
+
+
+def compose(language: Language, status: Status, *, goal: Goal | None = None,
+            evidence: tuple[Evidence, ...] = (), quality: tuple[Quality, ...] = (),
+            clarification: ClarificationCode | None = None, error: str | None = None) -> Response:
+    """Select templates from domain outcomes. OCR is a separate verbatim segment."""
+    parts = []
+    warnings = list(quality)
+    for item in evidence:
+        obs = item.step.observation
+        if obs:
+            warnings.extend(w.code for w in obs.warnings)
+            if isinstance(obs, DetectionObservation) and any(o.confidence < .5 for o in obs.data.objects):
+                warnings.append("objects_uncertain")
+    recapture = None
+
+    def say(text, kind="guidance"):
+        parts.append(Segment(kind=kind, language=language, text=text))
+
+    def phrase(key):
+        return _COPY[key][("en", "hi", "ta").index(language)]
+
+    if status == "unsupported":
+        say(message(language, "currency_disabled") if goal == "recognize_currency"
+            else ROUTER_GUIDANCE[language]["unsupported_request"])
+    elif status == "image_required":
+        say(phrase("image"))
+    elif status == "clarification_required" and not evidence:
+        say(phrase("choose"))
+    elif status in {"timeout", "cancelled", "unavailable"}:
+        say(phrase(status))
+    elif status == "error":
+        say(message(language, "recognition_failed"))
+    elif status == "recapture_required":
+        recapture = quality[0]
+        say(message(language, recapture))
+    else:
+        if status == "partial":
+            say(phrase("partial"), "warning")
+        for item in evidence:
+            obs = item.step.observation
+            if obs is None:
+                continue
+            if isinstance(obs, OCRObservation):
+                if goal == "check_expiry":  # Intermediate evidence, not requested speech.
+                    continue
+                if not obs.data.text:
+                    if goal != "read_text_and_check_expiry" or status == "partial":
+                        recapture = quality[0] if quality else "unreadable_text"
+                        say(message(language, recapture) if quality else phrase(recapture))
+                    continue
+                if any(w.code == "low_text_confidence" for w in obs.warnings):
+                    say(message(language, "low_text_confidence"), "warning")
+                say(phrase("read"), "observation")
+                # The OCR profile alone does not establish the source language.
+                parts.append(Segment(kind="source", language=None, text=obs.data.text))
+            elif isinstance(obs, DetectionObservation):
+                if "objects_uncertain" in warnings:
+                    say(message(language, "objects_uncertain"), "warning")
+                say(_objects(obs.data, language), "observation")
+                if not obs.data.objects and quality and not recapture:
+                    recapture = quality[0]
+                    say(message(language, recapture))
+            elif isinstance(obs, ExpiryObservation):
+                say(spoken_expiry(obs.data, language), "observation")
+                if obs.data.normalized_date is None:
+                    recapture = "date_label"
+        if recapture and status in {"completed", "no_result"}:
+            status = "recapture_required"
+        if status == "partial":
+            if error == "cancelled":
+                say(phrase("cancelled"))
+            elif error in {"tool_timeout", "execution_timeout"}:
+                say(phrase("timeout"))
+            else:
+                say(message(language, "service_error"))
+    return Response(language=language, status=status, observations=evidence, error_code=error,
+                    clarification=clarification, recapture=recapture, warnings=tuple(dict.fromkeys(warnings)),
+                    speech_segments=tuple(parts), response_text="\n".join(p.text for p in parts))

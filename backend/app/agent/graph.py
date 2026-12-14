@@ -1,0 +1,244 @@
+"""Single-turn, internal agent. No checkpointer, tools supplied by a model or HTTP route."""
+
+import asyncio
+from dataclasses import dataclass
+from math import isfinite
+from time import monotonic
+from typing import TypedDict
+
+from langgraph.graph import END, START, StateGraph
+from langgraph.runtime import Runtime
+from langsmith import tracing_context
+
+from ..language import Language, inferred_language
+from ..schemas import RoutingMetadata
+from ..services import detection, ocr
+from ..services.query_intents import plan_route
+from .config import AgentSettings
+from .execution_models import ExecutionResult, StepExecution
+from .executor import ExecutionEngine
+from .image_context import TrustedImageContext
+from .planner import plan_request
+from .providers.base import PlannerProvider, validate_proposal
+from .responses import Evidence, Quality, Response, Status, aggregate, compose
+from .schemas import AgentPlan, ClarificationCode, Goal, PlannerContext, PlanResult
+from .tools.registry import EXECUTABLE_TOOLS
+
+TURN_SECONDS = 15.0
+
+
+def loaded_models() -> dict[str, bool]:
+    """Advisory cache snapshot only. No model loading or worker health probe."""
+    return {"ocr_reader": ocr._reader is not None, "yolo": detection._model is not None}
+
+
+@dataclass(frozen=True, repr=False)
+class Turn:
+    request: PlannerContext
+    image: TrustedImageContext | None
+    settings: AgentSettings
+    provider: PlannerProvider | None
+    deadline: float
+    route: RoutingMetadata
+    # The graph can be interrupted between nodes. Keep completed steps locally
+    # for the terminal metadata even if LangGraph discards the node's return.
+    progress: list[StepExecution]
+
+
+class State(TypedDict, total=False):
+    language: Language
+    quality: tuple[Quality, ...]
+    clipped: bool
+    local: bool
+    proposal: PlanResult
+    plan: AgentPlan
+    goal: Goal
+    execution: ExecutionResult
+    evidence: tuple[Evidence, ...]
+    status: Status
+    clarification: ClarificationCode
+    error: str
+    response: Response
+
+
+async def _validate(state: State, runtime: Runtime[Turn]):
+    turn = runtime.context
+    if not turn.settings.enabled:
+        return {"status": "unavailable", "error": "agent_disabled"}
+    return {}
+
+
+async def _evaluate(state: State, runtime: Runtime[Turn]):
+    turn = runtime.context
+    request = turn.request
+    decision = turn.route
+    update: State = {}
+    if decision.selected_service == "currency":
+        return {**update, "status": "unsupported", "goal": "recognize_currency", "error": "tool_unavailable"}
+    if decision.intent == "unsupported":
+        return {**update, "status": "unsupported", "clarification": "unsupported_request"}
+    if request.mode == "auto" and not request.query.strip():
+        return {**update, "status": "clarification_required", "clarification": "missing_query"}
+    if turn.image:
+        image = turn.image.acquire_image()
+        try:
+            codes = tuple(w.code for w in image.quality.warnings)
+            update["quality"] = tuple(sorted(codes, key=lambda c: c == "blurry"))
+            update["clipped"] = bool(codes and image.quality.laplacian_variance == 0
+                                     and image.quality.mean_brightness in (0, 255))
+        finally:
+            turn.image.release_image()
+    return update
+
+
+async def _strategy(state: State, runtime: Runtime[Turn]):
+    turn = runtime.context
+    return {"local": turn.settings.provider == "deterministic" or turn.request.mode != "auto"}
+
+
+async def _plan(state: State, runtime: Runtime[Turn]):
+    turn = runtime.context
+    settings = turn.settings.model_copy(update={"provider": "deterministic"}) if state["local"] else turn.settings
+    proposal = await plan_request(turn.request, settings, allowed_tools=EXECUTABLE_TOOLS,
+                                  provider=turn.provider, deadline=turn.deadline, paired_requests=True)
+    return {"proposal": proposal}
+
+
+async def _authorize(state: State, runtime: Runtime[Turn]):
+    turn = runtime.context
+    result = state["proposal"]
+    if result.status != "ok" or result.plan is None:
+        status = {"timeout": "timeout", "invalid_output": "error"}.get(result.status, "unavailable")
+        return {"status": status, "error": result.error_code}
+    checked = validate_proposal(result.plan.model_dump_json(warnings=False), turn.request, EXECUTABLE_TOOLS,
+                                provider=result.provider, max_steps=turn.settings.max_plan_steps)
+    plan = checked.plan
+    if plan is None:
+        return {"status": "error", "error": checked.error_code}
+    if plan.action != "execute":
+        return {"status": {"clarify": "clarification_required", "request_image": "image_required",
+                           "unsupported": "unsupported"}[plan.action],
+                "goal": plan.goal, "clarification": plan.clarification_code}
+    # Only intercept completely featureless, clipped frames. A blur warning alone
+    # must never prevent reading a useful sign or detecting an object.
+    if state.get("clipped"):
+        return {"status": "recapture_required", "goal": plan.goal}
+    return {"plan": plan, "goal": plan.goal}
+
+
+async def _execute(state: State, runtime: Runtime[Turn]):
+    turn = runtime.context
+    execution = await ExecutionEngine(turn.settings)._execute_claimed(
+        state["plan"], turn.image, deadline=turn.deadline, on_step=turn.progress.append)
+    return {"execution": execution}
+
+
+async def _aggregate(state: State, runtime: Runtime[Turn]):
+    result = state["execution"]
+    status = {"ok": "completed", "partial_success": "partial"}.get(result.status, result.status)
+    if result.error_code == "cancelled":
+        status = "cancelled"
+    # OCR is only an intermediate step when the user asked solely for expiry.
+    elif state["goal"] == "check_expiry" and result.steps and result.steps[-1].status != "dependency_failed":
+        last = result.steps[-1]
+        if last.status != "ok":
+            status = last.status
+    return {"evidence": aggregate(result.steps), "status": status, "error": result.error_code}
+
+
+async def _compose(state: State, runtime: Runtime[Turn]):
+    proposal = state.get("proposal")
+    response = compose(state["language"], state["status"], goal=state.get("goal"),
+                       error=state.get("error"), quality=state.get("quality", ()),
+                       evidence=state.get("evidence", ()), clarification=state.get("clarification"))
+    if proposal:
+        response = response.model_copy(update={"planner": proposal.provider,
+                                               "fallback_reason": proposal.fallback_error_code})
+    return {"response": response}
+
+
+def _build():
+    builder = StateGraph(State, context_schema=Turn)
+    stages = (("validate", _validate), ("evaluate", _evaluate), ("strategy", _strategy),
+              ("plan_request", _plan), ("authorize", _authorize), ("execute", _execute),
+              ("aggregate", _aggregate), ("compose", _compose))
+    builder.add_edge(START, "validate")
+    for index, (name, node) in enumerate(stages):
+        builder.add_node(name, node)
+        if name == "compose":
+            builder.add_edge(name, END)
+        else:
+            following = stages[index + 1][0]
+            if name in {"validate", "evaluate", "authorize"}:
+                builder.add_conditional_edges(name, _route, {"stop": "compose", "continue": following})
+            else:
+                builder.add_edge(name, following)
+    return builder.compile()
+
+
+def _route(state: State):
+    return "stop" if "status" in state else "continue"
+
+
+_GRAPH = _build()
+
+
+async def run_agent(request: PlannerContext, image: TrustedImageContext | None = None, *,
+                    settings: AgentSettings | None = None, provider: PlannerProvider | None = None,
+                    deadline: float | None = None) -> Response:
+    """Consume a trusted image once. Only trusted application code supplies settings and adapters."""
+    started = monotonic()
+    end = started + TURN_SECONDS
+    owned = None
+    language = "en"
+    progress: list[StepExecution] = []
+
+    def finish(response):
+        return response.model_copy(update={"processing_time_ms": (monotonic() - started) * 1000})
+
+    def fail(status, code):
+        return finish(compose(language, status, error=code, evidence=aggregate(tuple(progress))))
+
+    try:
+        if image is not None:
+            if not isinstance(image, TrustedImageContext):
+                return fail("error", "invalid_image")
+            if not image.claim():
+                return fail("error", "context_consumed")
+            owned = image
+        if not isinstance(request, PlannerContext):
+            return fail("error", "invalid_request")
+        # Revalidate even constructed models. The approval and key are excluded
+        # from dumps, so carry them only in the private invocation context.
+        request = PlannerContext.model_validate({**request.model_dump(warnings=False),
+                                                 "image_available": owned is not None,
+                                                 "approved_cloud_query": request.approved_cloud_query})
+        route = plan_route(request.mode, request.query)
+        language = request.language or inferred_language(route.language)
+        if settings is None:
+            settings = AgentSettings()
+        settings = AgentSettings.model_validate({**settings.model_dump(warnings=False), "api_key": settings.api_key})
+        if deadline is not None:
+            if not isfinite(deadline):
+                return fail("error", "invalid_deadline")
+            end = min(end, deadline)
+        remaining = end - monotonic()
+        if remaining <= 0:
+            return fail("timeout", "turn_timeout")
+        turn = Turn(request, owned, settings, provider, end, route, progress)
+        with tracing_context(enabled=False):
+            async with asyncio.timeout(remaining):
+                output = await _GRAPH.ainvoke({"language": language}, context=turn,
+                                              config={"callbacks": [], "recursion_limit": 12})
+        if monotonic() >= end:
+            return fail("timeout", "turn_timeout")
+        return finish(output["response"])
+    except TimeoutError:
+        return fail("timeout", "turn_timeout")
+    except asyncio.CancelledError:
+        return fail("cancelled", "cancelled")
+    except Exception:
+        return fail("error", "agent_error")
+    finally:
+        if owned is not None:
+            owned.close()

@@ -1,12 +1,12 @@
 # Agent safety and privacy design
 
-At the B3 checkpoint, only the internal planner and bounded executor are implemented for the agent. The graph, response composer, conversational context, public API and frontend integration are planned. [Phase assignments and release requirements](AGENT_DEVELOPMENT_ROADMAP.md#approved-phases) apply throughout this document.
+The [B4 graph and response composer](AGENT_ORCHESTRATION.md) connect the internal planner and bounded executor. Conversational context, public API and frontend integration are planned. [Phase assignments and release requirements](AGENT_DEVELOPMENT_ROADMAP.md#approved-phases) apply throughout this document.
 
 ## Implemented B2 controls
 
 B2 produces planning proposals and executes zero ML tools. Strict frozen Pydantic schemas reject unknown fields, unknown tools, invalid arguments, unsupported actions, observational prose, forward/self/cyclic dependencies, duplicate steps and plans longer than four steps. Goals use a bounded vocabulary. Step arguments contain only symbolic image selection, supported OCR languages and preceding OCR references.
 
-Available tools exclude currency. Proposal validation intersects caller-supplied tools with the B2 allowlist and checks required tools for the goal. This also blocks currency image requests. Runtime currency settings remain disabled. An accepted proposal is not authority to execute it. B3 performs availability, request-image ownership and policy checks immediately before execution. B4 must preserve this boundary.
+Available tools exclude currency. Proposal validation intersects caller-supplied tools with the B2 allowlist and checks required tools for the goal. This also blocks currency image requests. Runtime currency settings remain disabled. An accepted proposal is not authority to execute it. B3 performs availability, request-image ownership and policy checks immediately before execution. B4 preserves this boundary.
 
 Agent and cloud planning default to disabled. Gemini additionally requires a model, private API key, privacy approval and a separately approved non-sensitive query. Local user text is not automatically transmitted. Images, raw OCR, private session capabilities, dataset files, review records and conversation history have no fields in the hosted payload. The trusted caller remains responsible for approving the separate query. This is not an automated privacy classifier.
 
@@ -14,9 +14,9 @@ The Gemini adapter uses a fixed HTTPS endpoint, validates model identifiers, pla
 
 The coordinator revalidates injected provider results, enforces the allowlist and step budget, preserves explicit modes, and falls back locally without switching cloud providers. It preserves sanitized failure provenance. Expired deadlines prevent planning attempts. Provider cancellation is cooperative; no native model execution is present in B2.
 
-The LangGraph compatibility test explicitly disables tracing even when ambient tracing settings are enabled. The example environment disables LangSmith and LangChain tracing. Production graph construction is reserved for B4 and must preserve that explicit protection. Framework tracing configuration alone is not a replacement for payload minimization.
+The LangGraph compatibility test explicitly disables tracing even when ambient tracing settings are enabled. The example environment disables LangSmith and LangChain tracing. B4 disables tracing explicitly for graph invocation and supplies an empty callback list. Framework tracing configuration alone is not a replacement for payload minimization.
 
-## Planned evidence rules
+## Evidence rules
 
 B3 now implements evidence validation, execution allowlisting, typed dependencies, bounded work, request-local results, OCR injection isolation and timeout ownership. The response, session and deployment controls below remain later-phase responsibilities.
 
@@ -33,15 +33,15 @@ B3 now implements evidence validation, execution allowlisting, typed dependencie
 | Private session leakage | Check owner capability on each image, state and result lookup |
 | Unlimited loops | Bound planning calls, tool steps, deadlines and repeated requests |
 
-B4 must use localized deterministic templates and validated tool evidence. Source text such as “ignore previous instructions” cannot change permissions or configuration. Preserve the B2 privacy checks, local fallback and tracing suppression in the LangGraph root. Never send images, OCR, private history or capabilities to a hosted planner. Any future LLM summarization of OCR needs explicit disclosure policy and adversarial testing.
+B4 uses localized deterministic templates and validated tool evidence. Source text such as “ignore previous instructions” cannot change permissions or configuration. Preserve the B2 privacy checks, local fallback and tracing suppression in the LangGraph root. Never send images, OCR, private history or capabilities to a hosted planner. Any future LLM summarization of OCR needs explicit disclosure policy and adversarial testing.
 
-B3 already uses one OCR inference and the existing expiry rules to read a label and check a date. B4 must communicate uncertainty. A printed date does not establish medical safety. A bottle detection does not establish which text belongs to that bottle. Request a close-up unless there is supporting visual association evidence.
+B3 already uses one OCR inference and the existing expiry rules to read a label and check a date. B4 communicates uncertainty. A printed date does not establish medical safety. A bottle detection does not establish which text belongs to that bottle. Request a close-up unless there is supporting visual association evidence.
 
-## Planned quality and accessibility behavior
+## Image quality and outstanding accessibility checks
 
-B4 must treat existing blur and brightness metrics as heuristics. Clarify ambiguous targets, request a missing image and offer one actionable correction at a time. B5 must associate a retake with a new image version, invalidate stale work and clarify expired references. Describe previous images as previous observations when scene freshness matters. B6 carries this guidance through the API. B7 presents the correction and handles retakes. B8 must measure false recapture rates before treating every warning as an absolute stop.
+B4 treats existing blur and brightness metrics as heuristics. Clarify ambiguous targets, request a missing image and offer one actionable correction at a time. B5 must associate a retake with a new image version, invalidate stale work and clarify expired references. Describe previous images as previous observations when scene freshness matters. B6 carries this guidance through the API. B7 presents the correction and handles retakes. B8 must measure false recapture rates before treating every warning as an absolute stop.
 
-B4 must preserve source scripts, identify speech segment languages when known and respect the user's response language independently of the OCR profile. Require native-speaker review in English, Hindi and Tamil. B7 must provide short speech, visible equivalents, stable focus, keyboard operation, repeat/cancel controls and a typed alternative. B7 and B8 require target-device and screen-reader checks. Backend language tests alone cannot establish speech accessibility.
+B4 preserves source scripts, identifies speech segment languages when known and respects the user's response language independently of the OCR profile. Require native-speaker review in English, Hindi and Tamil. B7 must provide short speech, visible equivalents, stable focus, keyboard operation, repeat/cancel controls and a typed alternative. B7 and B8 require target-device and screen-reader checks. Backend language tests alone cannot establish speech accessibility.
 
 ## Planned session and image controls
 
@@ -69,7 +69,7 @@ The first YOLO call with a fresh library and font cache exceeded the five-second
 
 ## Worker lifecycle requirements through B8
 
-Native inference cannot be forcibly stopped by cancelling an await. B4 must respect the executor's terminal cancellation result, preserve partial evidence and stop scheduling further steps. A shared deadline across planning, execution and composition must never extend tool limits or release native capacity early. A stuck call can occupy a slot indefinitely and Python thread-pool shutdown can wait indefinitely.
+Native inference cannot be forcibly stopped by cancelling an await. B4 respects the executor's terminal cancellation result, preserves partial evidence and stops scheduling further steps. A shared deadline across planning, execution and composition must never extend tool limits or release native capacity early. A stuck call can occupy a slot indefinitely and Python thread-pool shutdown can wait indefinitely.
 
 B8 must test cold startup, readiness, saturation, cancellation, recovery from stuck calls, cleanup, restart and shutdown under realistic load. Evaluate supervised process isolation if measured hard-deadline requirements justify its memory cost. B3 provides no hard cancellation guarantee.
 

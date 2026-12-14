@@ -1,8 +1,8 @@
 # Agent interface and proposed HTTP contract
 
-**Implemented through B3.** The B2 planner and B3 executor are internal interfaces. The existing `POST /api/v1/analyze` remains available. There is no public agent route, production graph, agent response composer or session store. Currency recognition remains disabled.
+**Implemented through B4.** The B2 planner and B3 executor are internal interfaces. The existing `POST /api/v1/analyze` remains available. There is no public agent route or session store. Currency recognition remains disabled.
 
-**Planned integration.** Under the [approved roadmap](AGENT_DEVELOPMENT_ROADMAP.md#planned-phases-and-acceptance-criteria), B4 will orchestrate tools and compose responses, B5 will manage conversational context, B6 will integrate the public agent API, B7 will connect the frontend and B8 will verify release readiness.
+**Planned integration.** Under the [approved roadmap](AGENT_DEVELOPMENT_ROADMAP.md#planned-phases-and-acceptance-criteria), B5 will manage conversational context, B6 will integrate the public agent API, B7 will connect the frontend and B8 will verify release readiness.
 
 ## B2 implemented interface
 
@@ -31,11 +31,11 @@ A hypothetical reading-plus-expiry proposal has this shape. It is test data, not
 
 ## Existing HTTP compatibility
 
-`POST /api/v1/analyze` retains its existing contract. Explicit modes, response-language versus OCR-profile behavior, envelopes and HTTP codes are unchanged. No agent route is registered through B3. The existing frontend can continue using the Phase 3.8 handover. [Existing API](API_CONTRACT.md) · [Frontend handover](FRONTEND_INTEGRATION.md)
+`POST /api/v1/analyze` retains its existing contract. Explicit modes, response-language versus OCR-profile behavior, envelopes and HTTP codes are unchanged. No agent route is registered through B4. The existing frontend can continue using the Phase 3.8 handover. [Existing API](API_CONTRACT.md) · [Frontend handover](FRONTEND_INTEGRATION.md)
 
-## B4 and B5 planned inputs to the API
+## Internal B4 output and planned B5 inputs to the API
 
-B4 will use one LangGraph root and deterministic templates to turn validated observations or guidance into response text, spoken text and language-tagged speech segments. It must handle partial results, unsupported requests, clarification, recapture and cancellation within one turn deadline. Keep English, Hindi and Tamil response preferences separate from the OCR language profile. Preserve source scripts and uncertainty.
+The [B4 entry point](AGENT_ORCHESTRATION.md) returns an internal typed response with text, speech segments, warnings, evidence and timing. Source segments preserve OCR with unknown language. It handles partial results, unsupported requests, clarification, recapture and cancellation within one turn deadline. Keep English, Hindi and Tamil response preferences separate from the OCR language profile. Preserve source scripts and uncertainty.
 
 B5 will bind follow-up questions, pending clarification, image versions, results and bounded history to the session owner. Check revisions and expiry before reuse. Retakes invalidate earlier image references and stale work. The B6 handler must verify the caller's capability before accessing existing session data.
 
@@ -111,7 +111,7 @@ Steps and aggregate results share the statuses `ok`, `no_result`, `clarification
 
 Successful execution cannot establish that an expiry date is readable or a path is safe. Inspect domain results and warnings. Empty OCR is a completed dependency, allowing expiry to return `no_readable_text`. An OCR error or timeout blocks expiry. Successful independent steps survive another tool's failure.
 
-Cancellation while waiting returns a structured terminal result, preserving prior evidence when present; callers must inspect `cancelled`/`partial_success` and `error_code`. It intentionally does not propagate task cancellation after the executor has started handling a step. Unstarted tasks remain the caller's responsibility. B4 must accommodate this behavior when handling graph or request cancellation.
+Cancellation while waiting returns a structured terminal result, preserving prior evidence when present; callers must inspect `cancelled`/`partial_success` and `error_code`. It intentionally does not propagate task cancellation after the executor has started handling a step. Unstarted tasks remain the caller's responsibility. B4 maps either cancellation outcome to a terminal cancelled response and retains prior evidence.
 
 The internal result may contain sensitive OCR text and must not be logged, persisted or sent to providers. B6 must select only the fields authorized for the requesting owner. [Execution ownership and evidence](AGENT_TOOL_EXECUTION.md)
 
@@ -119,7 +119,7 @@ The internal result may contain sensitive OCR text and must not be logged, persi
 
 Send final transcripts once, bind image references to captured JPEG Blobs, preserve explicit `/analyze` modes, and handle clarification and recapture. Store capabilities in memory, update references after retakes and exclude API data from PWA caches. Speak the returned response once, keep visible results and raw OCR, support typed input and image picking, and provide controls for speech cancellation and repetition. Coordinate live regions with speech to avoid duplicate announcements.
 
-Review the approved frontend tip with Vedant before B6 contract agreement and B7 implementation. Browser permissions, voice availability, secure camera access, keyboard navigation, screen-reader behavior and PWA lifecycle require joint device testing. These checks remain open at B3.
+Review the approved frontend tip with Vedant before B6 contract agreement and B7 implementation. Browser permissions, voice availability, secure camera access, keyboard navigation, screen-reader behavior and PWA lifecycle require joint device testing. These checks remain open at B4.
 
 ## B8 planned release verification
 

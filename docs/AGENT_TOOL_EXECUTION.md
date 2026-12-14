@@ -51,9 +51,9 @@ An expiry-only user request still requires two plan steps: reading and date reso
 
 The default pool has two workers across ordinary engine instances and no unbounded submission queue. A full pool immediately returns `execution_busy`; the engine does not retry. Trusted test/lifecycle injection can supply a pool, but application code must reuse one bounded pool rather than instantiate one for every request. The bound is per process, not a distributed deployment limit.
 
-The total execution limit is 15 seconds. Trusted `ExecutionLimits` can lower limits. An absolute monotonic deadline can only shorten the execution budget. B4 must carry one turn deadline across planning, execution and deterministic multilingual response composition. Preprocessing happens before execution at trusted ingress and is excluded from the B3 execution timings. B6 must run the synchronous preparation factory off the event loop under bounded admission.
+The total execution limit is 15 seconds. Trusted `ExecutionLimits` can lower limits. An absolute monotonic deadline can only shorten the execution budget. B4 carries one turn deadline across planning, execution and deterministic multilingual response composition. Preprocessing happens before execution at trusted ingress and is excluded from the B3 execution timings. B6 must run the synchronous preparation factory off the event loop under bounded admission.
 
-Cancelling an await cannot terminate Tesseract, Torch or another synchronous call. The underlying future remains live, the image lease remains valid and the worker slot remains occupied. The returned observation is null for that cancelled/timed-out step, and late native results are discarded. B3 does not forcibly stop a hung worker or guarantee shutdown time. Cancelled execution returns a structured result rather than propagating `CancelledError` once handled; B4 must respect that terminal outcome.
+Cancelling an await cannot terminate Tesseract, Torch or another synchronous call. The underlying future remains live, the image lease remains valid and the worker slot remains occupied. The returned observation is null for that cancelled/timed-out step, and late native results are discarded. B3 does not forcibly stop a hung worker or guarantee shutdown time. Cancelled execution returns a structured result rather than propagating `CancelledError` once handled; B4 respects that terminal outcome.
 
 Image ownership transfers to `TrustedImageContext`; the trusted caller must not mutate, close or wrap the same buffers elsewhere after transfer. Contexts have no persistent storage, filesystem selector, URL or session lookup. The original upload stream remains caller-owned. Preparation reuses existing validation/EXIF/RGB/resize/quality logic once per request; it preserves the existing validation-plus-preprocessing decode pattern rather than multiplying it per tool.
 
@@ -117,11 +117,11 @@ Omit `--warmup-detection` to test a first-use native startup against unchanged t
 
 All 14,531 ignored dataset/model artifacts matched the prior B2 SHA-256/size/mtime inventory before B3. The B3 inventory also includes three tracked `.gitkeep` files. All 14,534 files, their filenames, hashes, sizes and modification times match the final snapshot. The original `.venv` package freeze is unchanged. The protected currency branch still points to `a05c6ce7a81bbb97e4315014381ae521bff43c6f`. No review decisions, manifest, dataset eligibility rule, model weight or training state was changed. This is B3 preservation evidence, not historical assisted-ledger verification.
 
-## Planned integration after B3
+## Integration after B3
 
 | Phase | Requirements at the executor boundary |
 | --- | --- |
-| B4 | The LangGraph root must use the existing allowlist, worker pool and deadlines. Stop on terminal cancellation even with partial results. Use deterministic English, Hindi and Tamil templates to communicate validated observations, uncertainty, clarification and recapture guidance. |
+| B4 | The [internal LangGraph root](AGENT_ORCHESTRATION.md) claims the image before planning and shares the executor’s existing allowlist, worker pool and deadlines. It stops on terminal cancellation even with partial results. It uses deterministic English, Hindi and Tamil templates to communicate validated observations, uncertainty, clarification and recapture guidance. |
 | B5 | Manage conversational context, session ownership, revisions and image lifetime separately. Bind any allowed follow-up to the correct image version. Retakes invalidate stale results. Never reuse a consumed image context. |
 | B6 | Integrate the public agent API with bounded upload admission, capability checks, sanitized errors and tests for cancellation and partial responses. Preserve the existing analysis API. |
 | B7 | Connect the frontend to that contract, including retakes and accessible speech and text. A browser cancellation cannot free a native worker. |

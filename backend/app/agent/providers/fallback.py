@@ -1,5 +1,7 @@
 """Reuse the existing offline router without loading or calling ML services."""
 
+import re
+
 from ...services.query_intents import plan_route
 from ..schemas import (
     AVAILABLE_TOOLS, AgentPlan, PlannerContext, PlanResult, PlanStep, ToolArguments, ToolIdentifier,
@@ -13,6 +15,9 @@ GOALS = {"detection": "describe_scene", "ocr": "read_text",
 
 
 class DeterministicPlanner:
+    def __init__(self, *, paired_requests: bool = False):
+        self.paired_requests = paired_requests
+
     async def plan(
         self, planner_context: PlannerContext, allowed_tools: tuple[ToolIdentifier, ...], deadline: float
     ) -> PlanResult:
@@ -20,6 +25,17 @@ class DeterministicPlanner:
             return PlanResult(status="timeout", provider="deterministic", error_code="provider_timeout")
         decision = plan_route(planner_context.mode, planner_context.query)
         service = decision.selected_service
+        paired = False
+        if self.paired_requests and decision.reason == "conflicting_intents":
+            # Only two explicit, additive clauses. Alternatives still need clarification.
+            clauses = re.split(r"\s+(?:and then|and|और|மற்றும்)\s+", planner_context.query, flags=re.I)
+            if len(clauses) == 2:
+                routes = [plan_route("auto", clause) for clause in clauses]
+                services = {route.selected_service for route in routes}
+                if services in ({"ocr", "expiry"}, {"ocr", "detection"}):
+                    paired = True
+                    service = "expiry" if "expiry" in services else "detection"
+                    decision = next(route for route in routes if route.selected_service == "ocr")
         if service is None:
             if decision.intent == "unsupported":
                 plan = AgentPlan(goal="unsupported_request", action="unsupported",
@@ -31,21 +47,24 @@ class DeterministicPlanner:
         else:
             tool = SERVICE_TO_TOOL[service]
             permitted = set(allowed_tools) & set(AVAILABLE_TOOLS)
-            required = {tool} | ({"read_text"} if service == "expiry" else set())
+            goal = "read_text_and_" + GOALS[service] if paired else GOALS[service]
+            required = {tool} | ({"read_text"} if service == "expiry" or paired else set())
             if not required <= permitted:
                 plan = AgentPlan(goal="unsupported_request", action="unsupported",
                                  clarification_code="tool_unavailable")
             elif not planner_context.image_available:
-                plan = AgentPlan(goal=GOALS[service], action="request_image", clarification_code="missing_image")
+                plan = AgentPlan(goal=goal, action="request_image", clarification_code="missing_image")
             else:
                 profile = planner_context.ocr_languages
                 if profile is None and decision.preferred_ocr_language:
                     profile = (decision.preferred_ocr_language,)
-                first_tool = "read_text" if service == "expiry" else tool
+                first_tool = "read_text" if service == "expiry" or paired else tool
                 args = ToolArguments(ocr_languages=profile) if first_tool == "read_text" else ToolArguments()
                 steps = (PlanStep(id="s1", tool=first_tool, arguments=args),)
                 if service == "expiry":
                     steps += (PlanStep(id="s2", tool="check_expiry", depends_on=("s1",),
                                        arguments=ToolArguments(ocr_step_id="s1")),)
-                plan = AgentPlan(goal=GOALS[service], action="execute", steps=steps)
+                elif paired:
+                    steps += (PlanStep(id="s2", tool="detect_objects"),)
+                plan = AgentPlan(goal=goal, action="execute", steps=steps)
         return PlanResult(status="ok", provider="deterministic", plan=plan)

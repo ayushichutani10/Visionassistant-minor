@@ -17,12 +17,13 @@ async def plan_request(
     context: PlannerContext, settings: AgentSettings, *,
     allowed_tools: tuple[ToolIdentifier, ...] = AVAILABLE_TOOLS,
     provider: PlannerProvider | None = None, deadline: float | None = None,
+    paired_requests: bool = False,
 ) -> PlanResult:
     if not settings.enabled:
         return PlanResult(status="unavailable", provider="deterministic", error_code="agent_disabled")
     # Reserve time for the local fallback after the provider's bounded attempt.
     deadline = monotonic() + settings.provider_timeout + 1 if deadline is None else deadline
-    fallback = DeterministicPlanner()
+    fallback = DeterministicPlanner(paired_requests=paired_requests)
     permitted = tuple(tool for tool in AVAILABLE_TOOLS if tool in allowed_tools)
     if settings.provider == "deterministic" or context.mode != "auto":
         result = await fallback.plan(context, permitted, deadline)
@@ -31,11 +32,13 @@ async def plan_request(
         if selected is None:
             selected = GeminiProvider(settings) if settings.provider == "gemini" else FakeProvider()
         timeout = min(settings.provider_timeout, remaining_time(deadline))
+        task = asyncio.current_task()
+        cancellations = task.cancelling()
         try:
             if timeout <= 0:
                 raise TimeoutError
             permission_error = None
-            if settings.provider == "gemini":
+            if settings.provider == "gemini" or isinstance(selected, GeminiProvider):
                 permission_error = GeminiProvider(settings).permission_error(context)
             if permission_error:
                 result = PlanResult(status="unavailable", provider="gemini", error_code=permission_error)
@@ -54,6 +57,9 @@ async def plan_request(
                                 error_code="invalid_provider_output")
         except Exception:
             result = PlanResult(status="unavailable", provider=settings.provider, error_code="provider_unavailable")
+        # Python 3.11 wait_for can return a ready result concurrently with cancellation.
+        if task.cancelling() > cancellations:
+            raise asyncio.CancelledError
         if result.status != "ok":
             failed = result
             result = await fallback.plan(context, permitted, deadline)

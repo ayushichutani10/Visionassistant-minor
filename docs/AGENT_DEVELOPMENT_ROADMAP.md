@@ -2,7 +2,7 @@
 
 ## Approved phases
 
-**B1–B3 are complete. B4–B8 are planned.** The implementation checkpoint on `feat/ai-agent-development` is `5e4aa91`. The following commit, `a01bdb5`, added the original illustrations. Use the [corrected B3 architecture figures](AGENT_ARCHITECTURE.md#architecture-figures) for the current phase assignments. The diagram shows request flow. The tables below give development order.
+**B1–B3 are complete. B4 is implemented and awaiting review. B5–B8 are planned.** The B3 implementation checkpoint on `feat/ai-agent-development` is `5e4aa91`. The following commit, `a01bdb5`, added the original illustrations. Use the [corrected B3 architecture figures](AGENT_ARCHITECTURE.md#architecture-figures) for the current phase assignments. The diagram shows request flow. The tables below give development order.
 
 Ayushi owns the backend, ML services, agent, benchmarks and deployment. Vedant owns camera capture, voice interaction, accessibility and PWA integration. Both review the API and end-to-end results. The agent and cloud planning default to disabled. Currency recognition remains disabled and has no registered agent tool. The other capabilities can proceed independently of A2.3 training.
 
@@ -14,11 +14,18 @@ Ayushi owns the backend, ML services, agent, benchmarks and deployment. Vedant o
 | B2 — Agent foundation and safe planning | Isolated dependency resolution, optional requirements, four documents, strict schemas, configuration, local and fake planners, optional Gemini and agent tests. [Implemented package](AGENT_ARCHITECTURE.md#implemented-package) | `a159380` passed 312 tests including the LangGraph compatibility check. Planning executed no ML tools and made no live LLM calls. |
 | B3 — ML tool adapters and bounded execution | Registry, typed evidence, image ownership, shared expiry helper, OCR and YOLO adapters, deadlines and bounded workers. No new dependencies. | `5e4aa91` passed 401 tests including 89 new cases. One prepared image per execution and one OCR inference for expiry. [Real-service checks and cold-start limitation](AGENT_TOOL_EXECUTION.md#real-service-verification-and-measurements) |
 
+### B4 — LangGraph orchestration and deterministic multilingual response composition
+
+The [internal graph and response composer](AGENT_ORCHESTRATION.md) connect B2 planning and B3 execution. The final review passed 470 tests including 69 B4 cases. Two offline runs passed nine cases each. Native-speaker review is still required for English, Hindi and Tamil templates and speech segments.
+
+**B4 acceptance criteria retained for review**
+
+Review B2–B3 and connect the planner and executor in `agent/graph.py`. Extend planning and policy checks. Reuse existing normalization and localization in `agent/responses.py` for deterministic templates, clarification and recapture guidance. Test one root, explicit nodes, disabled tracing, bounded termination, a shared turn deadline, cancellation, partial results and preserved worker leases. Use English, Hindi and Tamil fixtures and native-speaker review to verify evidence, explicit language preference, independent OCR profiles, source scripts and speech segments.
+
 ### Planned phases and acceptance criteria
 
 | Phase | Scope and dependencies | Evidence required for completion |
 | --- | --- | --- |
-| B4 — LangGraph orchestration and deterministic multilingual response composition | Review B2–B3 and connect the planner and executor in `agent/graph.py`. Extend planning and policy checks. Reuse existing normalization and localization in `agent/responses.py` for deterministic templates, clarification and recapture guidance. | Test one root, explicit nodes, disabled tracing, bounded termination, a shared turn deadline, cancellation, partial results and preserved worker leases. Use English, Hindi and Tamil fixtures and native-speaker review to verify evidence, explicit language preference, independent OCR profiles, source scripts and speech segments. |
 | B5 — Conversational context and session management | Extend B4 with `agent/sessions.py`, `agent/images.py` and state schemas. Bind image references and results to owners and revisions. Limit history, lifetime, active turns, memory and the retry window. | Test follow-ups, clarification replies, ambiguous targets, replacement images and session isolation. Verify expiry and cleanup with fake clocks. Reject concurrent stale writes and invalidate stale work after retakes. |
 | B6 — Public agent API integration | Connect B4 and B5 through `agent/api.py`, route registration and the [proposed HTTP contract](AGENT_API_CONTRACT.md#b6-proposed-chat-endpoint). Review the frontend tip and agree on the contract with Vedant. | Pass the new contract tests and existing `/api/v1/analyze` regression suite. Test multipart limits, bounded preprocessing, capabilities, revisions, retries, cancellation, partial responses, localized errors and privacy. Verify safety and admission checks before connecting a client. |
 | B7 — Frontend agent integration | Connect Vedant's client adapter to the tested B6 contract on a reviewed integration branch. Cover camera and image selection, voice and typed requests, speech, clarification, retakes and PWA behavior. | Run joint device tests for browser permissions, secure camera access, voice availability, keyboard navigation, screen readers, repeat/cancel controls, focus, caching and accessible error recovery. |
@@ -95,4 +102,4 @@ Before and after B3, all 14,531 protected ignored dataset/model files matched th
 
 Real verification initially passed 14 OCR/expiry runs, then returned a safe timeout on the first cold YOLO call. A separate run measured explicit standalone YOLO startup at 14,179.24 ms and passed all 20 bounded warm-service runs across ten cases. No network attempts occurred in that completed smoke run. These are local development measurements, not an independent accuracy or latency benchmark. [Reproduction, exact timings, architecture and limitations](AGENT_TOOL_EXECUTION.md)
 
-The B3 checkpoint provides the internal executor. Production LangGraph orchestration has not started. Startup readiness, native cancellation and worker health, session ownership, public upload limits and deployment evaluation remain open. Keep the executor internal until the corresponding safeguards are verified.
+The B3 checkpoint provides the internal executor. B4 now runs single turns internally with cloud planning off by default. Startup readiness, native cancellation and worker health, session ownership, public upload limits and deployment evaluation remain open. Keep the executor internal until the corresponding safeguards are verified.

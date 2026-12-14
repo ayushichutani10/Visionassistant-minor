@@ -1,6 +1,7 @@
 """Internal bounded executor for validated proposals; no graph or public route."""
 
 import asyncio
+from collections.abc import Callable
 from math import isfinite
 from time import monotonic
 
@@ -31,16 +32,23 @@ class ExecutionEngine:
     async def execute(
         self, plan: AgentPlan, context: TrustedImageContext | None, *, deadline: float | None = None,
     ) -> ExecutionResult:
+        if context is not None:
+            if not isinstance(context, TrustedImageContext):
+                return ExecutionResult(status="error", error_code="invalid_image", processing_time_ms=0)
+            if not context.claim():
+                return ExecutionResult(status="error", error_code="context_consumed", processing_time_ms=0)
+        return await self._execute_claimed(plan, context, deadline=deadline)
+
+    async def _execute_claimed(
+        self, plan: AgentPlan, context: TrustedImageContext | None, *, deadline: float | None,
+        on_step: Callable[[StepExecution], None] | None = None,
+    ) -> ExecutionResult:
+        """Internal handoff from execute or a turn that claimed the image before planning."""
         started = monotonic()
 
         def result(status, **kwargs):
             return ExecutionResult(status=status, processing_time_ms=(monotonic() - started) * 1000, **kwargs)
 
-        if context is not None and not isinstance(context, TrustedImageContext):
-            return result("error", error_code="invalid_image")
-        if context is not None and not context.claim():
-            # Another execution owns this context; never close its image here.
-            return result("error", error_code="context_consumed")
         try:
             if not self.settings.enabled:
                 return result("unavailable", error_code="agent_disabled")
@@ -82,6 +90,8 @@ class ExecutionEngine:
                 end = min(end, deadline)
             completed: dict[str, StepExecution] = {}
             cancelled = False
+            task = asyncio.current_task()
+            cancellations = task.cancelling()
             for step, tool, arguments in prepared:
                 step_started = monotonic()
                 dependencies = tuple(DependencyOutcome(
@@ -138,6 +148,12 @@ class ExecutionEngine:
                             # Also prevents a late result from being retained after response completion.
                             handle.abandoned.set()
                 completed[step.id] = self._step(step, outcome, step_started, dependencies)
+                if on_step is not None:
+                    on_step(completed[step.id])
+                # A ready worker result can win a wait_for cancellation race.
+                # Keep its evidence, but never submit another tool or report success.
+                if task.cancelling() > cancellations:
+                    cancelled = True
             steps = tuple(completed.values())
             successes = [step for step in steps if step.status in COMPLETED_STATUSES]
             failures = [step for step in steps if step.status not in COMPLETED_STATUSES]
@@ -149,6 +165,8 @@ class ExecutionEngine:
                 )
                 error = "cancelled" if cancelled else failures[0].error_code
                 return result(status, steps=steps, error_code=error)
+            if cancelled:
+                return result("cancelled", steps=steps, error_code="cancelled")
             status = ("clarification_required" if any(step.status == "clarification_required" for step in steps)
                       else "no_result" if all(step.status == "no_result" for step in steps) else "ok")
             return result(status, steps=steps)
