@@ -1,5 +1,5 @@
 const languages = {
-  "en-IN": "English (India)", "en-US": "English (US)", "hi-IN": "Hindi", hinglish: "Hinglish"
+  "en-IN": "English (India)", "en-US": "English (US)", "hi-IN": "Hindi", "ta-IN": "Tamil", hinglish: "Hinglish"
 };
 
 export function localizedLanguage(mode) {

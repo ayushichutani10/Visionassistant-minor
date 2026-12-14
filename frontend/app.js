@@ -1,7 +1,7 @@
 "use strict";
 
 const featureMessages = {
-  object: "No results. Object detection processing is unavailable.",
+  object: "Select Object Detection to analyze the current photo or the next capture.",
   ocr: "No results. OCR processing is unavailable.",
   currency: "No results. Currency recognition processing is unavailable.",
   expiry: "No results. Expiry date detection processing is unavailable.",
@@ -25,6 +25,9 @@ const resultMessage = document.querySelector("#result-message");
 const resultState = document.querySelector("#result-state");
 const resultPrevious = document.querySelector("#result-previous");
 const resultRetry = document.querySelector("#result-retry");
+const resultCancel = document.querySelector("#result-cancel");
+const resultAnnouncement = document.querySelector("#result-announcement");
+const confidenceFormat = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 1 });
 const statusMessage = document.querySelector("#status-message");
 const settingsDialog = document.querySelector("#settings-dialog");
 const settingsStatus = document.querySelector("#settings-status");
@@ -121,6 +124,7 @@ function closeSettings({ restoreFocus = true } = {}) {
 }
 
 function showHome() {
+  document.dispatchEvent(new CustomEvent("visionassistant:analysis-context-ended"));
   closeSettings({ restoreFocus: false });
   document.querySelector("#home-heading").focus();
 }
@@ -162,16 +166,60 @@ const analysisStates = {
   noImage: "No image captured", ready: "Image ready", processing: "Processing",
   success: "Result available", noResult: "No result", lowConfidence: "Low confidence",
   unavailable: "Service unavailable", networkError: "Network error",
-  invalidImage: "Invalid image", retry: "Retry available"
+  invalidImage: "Invalid image", retry: "Retry available",
+  cancelled: "Analysis cancelled", timeout: "Analysis timed out"
 };
 
+function renderList(selector, entries) {
+  document.querySelector(selector).replaceChildren(...entries.map(text => {
+    const item = document.createElement("li");
+    item.textContent = text;
+    return item;
+  }));
+}
+
+function getActiveAnalysisResult() {
+  return analysisResult?.feature === activeFeature ? analysisResult : null;
+}
+
+function announceAnalysisResult() {
+  const result = getActiveAnalysisResult();
+  if (!result) return;
+  resultAnnouncement.lang = result.speechLocale ?? "en";
+  resultAnnouncement.textContent = withImageWarnings(result.text, result.warnings);
+}
+
+function withImageWarnings(text, warnings = []) {
+  const extra = [...new Set(warnings.map(warning => warning.message))]
+    .filter(message => message && !text.includes(message));
+  return [text, ...extra].join(" ");
+}
+
 function renderAnalysis() {
-  const result = analysisResult;
-  const current = result?.feature === activeFeature ? result : null;
+  const current = getActiveAnalysisResult();
   const fallback = hasAnalysisImage ? "ready" : "noImage";
   resultState.textContent = analysisStates[current?.state ?? fallback];
   resultMessage.textContent = current?.text ?? featureMessages[activeFeature];
+  resultMessage.lang = current?.speechLocale ?? "en";
+  const busy = current?.state === "processing";
+  document.querySelector("#result-content").setAttribute("aria-busy", String(busy));
+  resultCancel.hidden = activeFeature !== "object";
+  resultCancel.setAttribute("aria-disabled", String(!busy || !current?.managed));
+  if (resultRetry === document.activeElement && !current?.retry) {
+    (current?.managed ? resultCancel : document.querySelector("#results-title")).focus();
+  }
   resultRetry.hidden = !current?.retry;
+  const detections = current?.detections;
+  document.querySelector("#result-objects").hidden = !detections;
+  document.querySelector("#object-count").textContent = detections
+    ? `${detections.count} ${detections.count === 1 ? "object" : "objects"} detected` : "";
+  renderList("#object-list", detections?.objects.map(({ label, position, confidence }) =>
+    `${label}, ${position} of image, ${confidenceFormat.format(confidence)} confidence`
+  ) ?? []);
+  const warnings = current?.warnings ?? [];
+  document.querySelector("#result-quality").hidden = !warnings.length;
+  document.querySelector("#result-warning-list").lang = current?.speechLocale ?? "en";
+  renderList("#result-warning-list", warnings.map(warning => warning.message));
   const previous = lastValidResult?.feature === activeFeature && lastValidResult !== current
     ? lastValidResult.text : "";
   resultPrevious.hidden = !previous;
@@ -179,19 +227,23 @@ function renderAnalysis() {
 }
 
 // A future analysis provider can publish a real result and an optional retry callback.
-function setAnalysisResult({ feature = activeFeature, state, text = "", retry } = {}) {
+function setAnalysisResult({ feature = activeFeature, state, text = "", retry, announce = true,
+  managed = false, speechLocale = null, spokenText = "", detections = null, warnings = [] } = {}) {
   if (!Object.hasOwn(featureMessages, feature) || !Object.hasOwn(analysisStates, state) ||
       typeof text !== "string") return false;
-  analysisResult = { feature, state, text: text.trim() || analysisStates[state], retry: typeof retry === "function" ? retry : null };
-  if (state === "success" && text.trim()) lastValidResult = analysisResult;
+  analysisResult = { feature, state, text: text.trim() || analysisStates[state], retry: typeof retry === "function" ? retry : null,
+    managed, speechLocale, spokenText, detections, warnings };
+  if (!managed && state === "success" && text.trim()) lastValidResult = analysisResult;
   renderAnalysis();
   if (feature === activeFeature) {
+    if (announce) announceAnalysisResult();
+    else resultAnnouncement.textContent = "";
     document.dispatchEvent(new CustomEvent("visionassistant:result", { detail: analysisResult }));
   }
   return true;
 }
 
-function selectFeature(selectedButton) {
+function selectFeature(selectedButton, { source = "manual" } = {}) {
   featureButtons.forEach(button => button.setAttribute("aria-pressed", String(button === selectedButton)));
   activeFeature = selectedButton.dataset.feature;
   const label = selectedButton.children[1].textContent;
@@ -199,7 +251,7 @@ function selectFeature(selectedButton) {
   renderAnalysis();
   statusMessage.textContent = `${label} selected.`;
   document.dispatchEvent(new CustomEvent("visionassistant:feature", {
-    detail: { label, message: resultMessage.textContent, feature: activeFeature }
+    detail: { label, message: resultMessage.textContent, feature: activeFeature, source }
   }));
 }
 
@@ -218,6 +270,10 @@ for (const [key, control] of Object.entries(interfaceToggles)) {
   control.addEventListener("change", () => saveInterfacePreferences({ [key]: control.checked }));
 }
 document.querySelector("#settings-open").addEventListener("click", event => showSettings(event.currentTarget));
+document.querySelector("#home-link").addEventListener("click", event => {
+  event.preventDefault();
+  showHome();
+});
 document.querySelector("#settings-close").addEventListener("click", () => closeSettings());
 settingsDialog.addEventListener("close", () => {
   const opener = settingsOpener;
@@ -238,6 +294,10 @@ document.querySelector("#result-retake").addEventListener("click", () => runCame
 resultRetry.addEventListener("click", async () => {
   const current = analysisResult;
   if (current?.feature !== activeFeature || !current.retry) return;
+  if (current.managed) {
+    await current.retry();
+    return;
+  }
   setAnalysisResult({ feature: current.feature, state: "processing" });
   try {
     await current.retry();
@@ -248,8 +308,17 @@ resultRetry.addEventListener("click", async () => {
 document.addEventListener("visionassistant:image", event => {
   hasAnalysisImage = Boolean(event.detail);
   analysisResult = null;
+  resultAnnouncement.textContent = "";
   renderAnalysis();
 });
+
+function clearObjectAnalysisResult() {
+  if (analysisResult?.managed) {
+    analysisResult = null;
+    resultAnnouncement.textContent = "";
+    renderAnalysis();
+  }
+}
 
 applyPreferences();
 renderAnalysis();

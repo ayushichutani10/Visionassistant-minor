@@ -50,7 +50,7 @@ function mediaStream(facingMode = "environment", deviceId = "rear") {
 }
 
 async function dashboard({ recognition = true, secure = true, synthesis = true, storage = new Map(),
-  audio = false, haptics = false, sample = false } = {}) {
+  audio = false, haptics = false, sample = false, fetchImpl } = {}) {
   const nodes = new Map();
   for (const [, id] of html.matchAll(/\bid="([^"]+)"/g)) {
     nodes.set(`#${id}`, new Element());
@@ -161,7 +161,7 @@ async function dashboard({ recognition = true, secure = true, synthesis = true, 
   };
   const context = vm.createContext({
     window, document, navigator, location: new URL("http://localhost/"), URL: URLMock,
-    URLSearchParams, AbortController, DOMException, CustomEvent, console,
+    URLSearchParams, AbortController, DOMException, CustomEvent, Blob, FormData, fetch: fetchImpl, console,
     localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value),
       removeItem: key => storage.delete(key) },
     setTimeout: (callback, delay) => { const id = Symbol(); timers.set(id, { callback, delay }); return id; },
@@ -399,7 +399,7 @@ test("unavailable recognition and service errors leave manual controls and playb
   assert.equal(unavailable.recognizers.length, 0);
   assert.match(unavailable.status(), /does not support/);
   unavailable.node("#speech-repeat").click();
-  assert.match(unavailable.spoken[0].text, /Processing is unavailable/);
+  assert.match(unavailable.spoken[0].text, /Select Object Detection to analyze/);
   for (const [code, expected] of [
     ["not-allowed", /permission was denied/], ["network", /could not connect/],
     ["language-not-supported", /does not support the selected locale/]
@@ -779,4 +779,230 @@ test("quality sampling during capture leaves the original encoding dimensions in
   await taking;
   assert.match(h.node("#camera-guidance").textContent, /Approximate quality estimate.*too dark/);
   assert.match(h.spoken.at(-1).text, /captured successfully.*too dark/);
+});
+
+function detectionReply({ objects = [
+  { label: "person", position: "left", confidence: .91 },
+  { label: "person", position: "right", confidence: .63 },
+  { label: "bus", position: "center", confidence: .88 }
+], language = "en", status = "ok", warnings = [], spoken = "Backend object response." } = {}) {
+  const dimensions = { width: 640, height: 480 };
+  return Response.json({
+    mode: "object", status, image: { ...dimensions, format: "JPEG" }, processed_size: dimensions,
+    quality: { laplacian_variance: 90, mean_brightness: 32, warnings },
+    spoken_response: spoken, message: spoken,
+    language: { response: language },
+    service_result: {
+      service_name: "detection", status, spoken_response: spoken, warnings, processing_time_ms: 42,
+      result: status === "ok" ? { image_size: dimensions, count: objects.length, objects } : null,
+      confidence: status === "ok" && objects.length ? Math.max(...objects.map(object => object.confidence)) : null
+    }
+  }, { status: status === "ok" ? 200 : 500 });
+}
+
+async function startDashboardCamera(h) {
+  h.node("#camera-start").click();
+  await settle();
+  h.frame();
+  await settle();
+}
+
+async function captureDashboardPhoto(h, text = "captured JPEG") {
+  h.node("#camera-capture").click();
+  h.encodes.at(-1).callback(new Blob([text], { type: "image/jpeg" }));
+  await settle();
+}
+
+test("manual object selection arms capture, posts one actual JPEG, and exposes accessible loading and results", async () => {
+  let finish;
+  const calls = [];
+  const h = await dashboard({ fetchImpl(url, options) {
+    calls.push({ url, options });
+    return new Promise(resolve => { finish = resolve; });
+  } });
+  h.node('[data-feature="object"]').click();
+  assert.match(h.node("#result-announcement").textContent, /Take a photo/);
+  assert.equal(calls.length, 0);
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /\/api\/v1\/analyze$/);
+  assert.equal(calls[0].options.body.get("mode"), "object");
+  assert.equal(calls[0].options.body.get("language"), "en");
+  assert.equal(await calls[0].options.body.get("image").text(), "captured JPEG");
+  assert.equal(h.node("#result-content").getAttribute("aria-busy"), "true");
+  assert.match(h.node("#result-announcement").textContent, /Analyzing/);
+  h.node('[data-feature="object"]').click();
+  assert.equal(calls.length, 1);
+  finish(detectionReply());
+  await settle();
+  assert.equal(h.node("#result-content").getAttribute("aria-busy"), "false");
+  assert.equal(h.node("#result-cancel").getAttribute("aria-disabled"), "true");
+  assert.equal(h.node("#object-count").textContent, "3 objects detected");
+  assert.deepEqual(h.node("#object-list").children.map(item => item.textContent), [
+    "person, left of image, 91% confidence", "person, right of image, 63% confidence", "bus, center of image, 88% confidence"
+  ]);
+  assert.equal(h.node("#result-announcement").textContent, "Backend object response.");
+  assert.equal(h.spoken.length, 0);
+});
+
+test("voice object command uses the existing JPEG and returned Tamil speech exactly once", async () => {
+  const calls = [];
+  const h = await dashboard({ fetchImpl(_, options) {
+    calls.push(options);
+    return detectionReply({ language: "ta", spoken: "பேருந்து படத்தின் நடுவில் உள்ளது." });
+  } });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  assert.equal(calls.length, 0);
+  h.change("#speech-output", "ta-IN");
+  h.node("#speech-automatic").click();
+  h.finishSpeech();
+  const session = h.listen();
+  session.onresult(finalResult("Identify objects"));
+  assert.equal(calls.length, 0);
+  session.onend();
+  await settle();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.get("language"), "ta");
+  assert.equal(session.startedLocale, "en-IN");
+  assert.equal(h.spoken.filter(utterance => utterance.text === "பேருந்து படத்தின் நடுவில் உள்ளது.").length, 1);
+  assert.equal(h.spoken.at(-1).lang, "ta-IN");
+  assert.equal(h.node("#result-announcement").textContent, "");
+  assert.equal(h.node("#result-message").lang, "ta-IN");
+  h.finishSpeech();
+  h.node("#result-repeat").click();
+  assert.equal(h.spoken.at(-1).lang, "ta-IN");
+});
+
+test("armed voice capture detects objects, but a compound OCR capture stays outside object detection", async () => {
+  let calls = 0;
+  const h = await dashboard({ fetchImpl() { calls++; return detectionReply(); } });
+  await h.run("object");
+  assert.equal(calls, 0);
+  const command = h.run("capture");
+  await settle();
+  h.frame();
+  await settle();
+  h.encodes[0].callback(new Blob(["voice image"], { type: "image/jpeg" }));
+  await command;
+  assert.equal(calls, 1);
+  assert.equal(h.spoken.at(-1).text, "Backend object response.");
+  const other = h.run(["retake", "ocr"]);
+  await settle();
+  h.frame();
+  await settle();
+  h.encodes[1].callback(new Blob(["OCR image"], { type: "image/jpeg" }));
+  await other;
+  assert.equal(calls, 1);
+  assert.equal(h.node("#result-feature strong").textContent, "Read Text (OCR)");
+});
+
+test("empty results, low scores and backend quality messages render without made-up objects", async () => {
+  const warnings = [{ code: "blurry", message: "The photo is blurry." }, { code: "too_dark", message: "Move toward light." }];
+  const replies = [detectionReply({ objects: [], warnings, spoken: "No recognizable objects were detected." }),
+    detectionReply({ objects: [{ label: "chair", position: "center", confidence: .43 }], warnings })];
+  const h = await dashboard({ fetchImpl: () => replies.shift() });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  h.node('[data-feature="object"]').click();
+  await settle();
+  assert.equal(h.node("#result-state").textContent, "No result");
+  assert.equal(h.node("#object-count").textContent, "0 objects detected");
+  assert.equal(h.node("#object-list").children.length, 0);
+  assert.deepEqual(h.node("#result-warning-list").children.map(item => item.textContent), warnings.map(item => item.message));
+  assert.equal(h.node("#result-announcement").textContent,
+    "No recognizable objects were detected. The photo is blurry. Move toward light.");
+  h.node('[data-feature="object"]').click();
+  await settle();
+  assert.equal(h.node("#result-state").textContent, "Low confidence");
+  assert.match(h.node("#object-list").children[0].textContent, /43% confidence/);
+});
+
+test("backend failures restore controls and retry makes one new request only when activated", async () => {
+  let calls = 0;
+  const h = await dashboard({ fetchImpl: () => ++calls === 1
+    ? detectionReply({ status: "error", spoken: "The model is unavailable." })
+    : detectionReply() });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  h.node('[data-feature="object"]').click();
+  await settle();
+  assert.equal(calls, 1);
+  assert.equal(h.node("#result-content").getAttribute("aria-busy"), "false");
+  assert.match(h.node("#result-message").textContent, /model is unavailable.*Retry Analysis/);
+  assert.equal(h.node("#result-retry").hidden, false);
+  h.node("#result-retry").click();
+  await settle();
+  assert.equal(calls, 2);
+  assert.equal(h.node("#object-count").textContent, "3 objects detected");
+});
+
+test("explicit cancellation ignores stale results and holds the slot for the replacement", async () => {
+  const pending = [];
+  const h = await dashboard({ fetchImpl(_, { signal }) {
+    return new Promise(resolve => pending.push({ resolve, signal }));
+  } });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  h.node('[data-feature="object"]').click();
+  await settle();
+  h.node("#result-cancel").click();
+  assert.equal(pending[0].signal.aborted, true);
+  assert.equal(h.node("#result-state").textContent, "Analysis cancelled");
+  h.node("#result-retry").click();
+  await settle();
+  assert.equal(pending.length, 2);
+  pending[0].resolve(detectionReply({ spoken: "Obsolete response" }));
+  await settle();
+  assert.equal(h.node("#result-state").textContent, "Processing");
+  pending[1].resolve(detectionReply({ spoken: "Current response" }));
+  await settle();
+  assert.equal(h.node("#result-message").textContent, "Current response");
+});
+
+test("retake and feature navigation discard in-flight analysis before rendering stale results", async () => {
+  const pending = [];
+  const h = await dashboard({ fetchImpl(_, { signal }) {
+    return new Promise(resolve => pending.push({ resolve, signal }));
+  } });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h, "old image");
+  h.node('[data-feature="object"]').click();
+  await settle();
+  h.node("#camera-retake").click();
+  assert.equal(pending[0].signal.aborted, true);
+  await settle();
+  await captureDashboardPhoto(h, "new image");
+  assert.equal(pending.length, 2);
+  h.node('[data-feature="expiry"]').click();
+  assert.equal(pending[1].signal.aborted, true);
+  for (const old of pending) old.resolve(detectionReply({ spoken: "Stale response" }));
+  await settle();
+  assert.equal(h.node("#result-feature strong").textContent, "Expiry Date Detection");
+  assert.doesNotMatch(h.node("#result-message").textContent, /Stale response/);
+  assert.equal(h.node("#result-content").getAttribute("aria-busy"), "false");
+});
+
+test("hands-free object detection waits for both the server and narration before listening again", async () => {
+  let finish;
+  const h = await dashboard({ fetchImpl: () => new Promise(resolve => { finish = resolve; }) });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  h.node("#hands-free").checked = true;
+  h.node("#hands-free").dispatchEvent(new Event("change"));
+  const session = h.listen();
+  session.onresult(finalResult("Identify objects"));
+  session.onend();
+  await settle();
+  assert.equal(h.hasTimer(140), false);
+  assert.equal(h.spoken.length, 0);
+  finish(detectionReply());
+  await settle();
+  assert.equal(h.spoken.length, 1);
+  assert.equal(h.hasTimer(140), false);
+  h.finishSpeech();
+  assert.equal(h.hasTimer(140), true);
+  h.timeout(140);
+  assert.equal(h.recognizers.length, 2);
 });

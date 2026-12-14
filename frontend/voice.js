@@ -6,6 +6,7 @@ import { setupOnboarding } from "./onboarding.mjs";
 import { createFeedback, estimateImageQuality, imageQualityMessage } from "./feedback.mjs";
 import { createHandsFreeSession } from "./hands-free.mjs";
 import { navigationConfirmation, localizedLanguage } from "./navigation-responses.mjs";
+import { setupObjectDetection } from "./object-detection.mjs";
 
 export function parseVoiceCommand(transcript) {
   const { intents } = interpretCommand(transcript);
@@ -52,6 +53,7 @@ let session = null;
 let utterance = null;
 let leaving = false;
 let cameraCommand = null;
+let narratingDetectionCapture = false;
 let speechTimer;
 let speechDeadline;
 let pendingStart;
@@ -78,7 +80,7 @@ function setOperation(message = "") {
 }
 
 function scheduleRestart() {
-  if (hands.active && !session && !pendingStart && !cameraCommand && !utterance &&
+  if (hands.active && !session && !pendingStart && !cameraCommand && !objectDetection.busy && !utterance &&
       !leaving && !document.hidden) hands.schedule();
 }
 
@@ -97,7 +99,7 @@ function setMicrophoneState(message, error = false) {
 }
 
 function updateVoiceControls() {
-  const busy = Boolean(session || pendingStart || hands.active || cameraCommand);
+  const busy = Boolean(session || pendingStart || hands.active || cameraCommand || objectDetection.busy);
   const disabled = String(leaving || !Recognition || !window.isSecureContext || busy);
   const stopDisabled = String((!session || session.stopping) && !hands.active && !pendingStart);
   startButton.setAttribute("aria-disabled", disabled);
@@ -280,7 +282,13 @@ function repeatResult(mode = outputMode()) {
   const label = document.querySelector("#result-feature").textContent;
   const message = document.querySelector("#result-message").textContent;
   const feature = document.querySelector('[data-feature][aria-pressed="true"]')?.dataset.feature;
-  if (!narrateResult(resultSpeech(label, message, feature, mode), { lang: playbackLocale(mode) })) {
+  const result = getActiveAnalysisResult();
+  const text = result?.managed ? withImageWarnings(result.spokenText || result.text, result.warnings)
+    : resultSpeech(label, message, feature, mode);
+  if (!narrateResult(text, {
+    lang: result?.speechLocale ?? playbackLocale(mode),
+    kind: result?.managed ? "object-result" : "response"
+  })) {
     setVoiceStatus(session
       ? "Microphone active. Stop listening before playing the result."
       : "Microphone off. Speech playback is unavailable. The current result is in the Results panel.");
@@ -385,6 +393,9 @@ export async function runVoiceCommand(command, mode = outputMode()) {
   cameraCommand = workflow;
   updateVoiceControls();
   const spoken = [];
+  let detect = false;
+  const hasFeatureIntent = intents.some(intent => features.has(intent));
+  narratingDetectionCapture = intents.includes("object") || (!hasFeatureIntent && objectDetection.armed);
   setOperation("Carrying out command.");
   try {
     for (const intent of intents) {
@@ -398,10 +409,13 @@ export async function runVoiceCommand(command, mode = outputMode()) {
           return false;
         }
         voiceDiagnostic("camera command completed", { intent, status: outcome.code });
-        if (outcome.code !== "ready" || !intents.some(action => action === "capture" || action === "retake")) {
+        if (outcome.code === "captured" && !hasFeatureIntent && objectDetection.armed) detect = true;
+        const analyzingCapture = outcome.code === "captured" && (detect || intents.includes("object"));
+        if (!analyzingCapture &&
+            (outcome.code !== "ready" || !intents.some(action => action === "capture" || action === "retake"))) {
           spoken.push(cameraResponse(outcome, mode));
         }
-        if (outcome.code === "captured") {
+        if (outcome.code === "captured" && !analyzingCapture) {
           const guidance = takeQualityNarration(mode);
           if (guidance) spoken.push(guidance);
         }
@@ -411,13 +425,17 @@ export async function runVoiceCommand(command, mode = outputMode()) {
           }
           break;
         }
+      } else if (intent === "object") {
+        selectFeature(document.querySelector('[data-feature="object"]'), { source: "voice" });
+        detect = true;
       } else {
         document.querySelector(`[data-feature="${intent}"]`).click();
         spoken.push(resultSpeech(document.querySelector("#result-feature").textContent,
           document.querySelector("#result-message").textContent, intent, mode));
       }
     }
-    speakText(spoken.join(" "), { lang: playbackLocale(mode) });
+    if (detect) await objectDetection.start({ forceSpeech: true, locale: mode });
+    else speakText(spoken.join(" "), { lang: playbackLocale(mode) });
     return true;
   } catch {
     if (!workflow.signal.aborted) {
@@ -428,6 +446,7 @@ export async function runVoiceCommand(command, mode = outputMode()) {
   } finally {
     if (cameraCommand === workflow) {
       cameraCommand = null;
+      narratingDetectionCapture = false;
       setOperation();
       updateVoiceControls();
       scheduleRestart();
@@ -498,7 +517,7 @@ function endListening(message = "Listening stopped.", { immediate = false } = {}
 }
 
 function beginListening(automatic = false) {
-  if (session || cameraCommand || pendingStart || !Recognition || !window.isSecureContext ||
+  if (session || cameraCommand || objectDetection.busy || pendingStart || !Recognition || !window.isSecureContext ||
       leaving || document.hidden || (automatic && !hands.active)) return;
   if (automatic && (utterance || synthesis?.speaking || synthesis?.pending)) {
     if (!utterance) endListening("Speech playback is still active. Start Hands-Free Session manually to continue.");
@@ -604,7 +623,7 @@ function startRecognition(automatic) {
 }
 
 function startListening() {
-  if (session || cameraCommand || pendingStart || hands.active || !Recognition ||
+  if (session || cameraCommand || objectDetection.busy || pendingStart || hands.active || !Recognition ||
       !window.isSecureContext || leaving || document.hidden) return;
   stopSpeaking();
   feedback.unlock();
@@ -700,7 +719,7 @@ document.addEventListener("visionassistant:image", () => {
   guidanceStatus.hidden = true;
 });
 document.addEventListener("visionassistant:quality", event => {
-  if (!getInterfacePreferences().guidance) return;
+  if (!getInterfacePreferences().guidance || objectDetection.busy || narratingDetectionCapture) return;
   lastQuality = estimateImageQuality(event.detail);
   const message = imageQualityMessage(lastQuality, outputMode());
   guidanceStatus.textContent = message ? `Approximate quality estimate. ${message}` : "";
@@ -709,7 +728,7 @@ document.addEventListener("visionassistant:quality", event => {
 document.addEventListener("visionassistant:feature", event => {
   const { label, message, feature } = event.detail;
   cue("success");
-  if (!cameraCommand) automaticSpeech(resultSpeech(label, message, feature, outputMode()));
+  if (!cameraCommand && feature !== "object") automaticSpeech(resultSpeech(label, message, feature, outputMode()));
 });
 document.addEventListener("visionassistant:camera-progress", event => {
   if (event.detail === "capturing") cue("processing");
@@ -719,7 +738,7 @@ document.addEventListener("visionassistant:camera", event => {
   voiceDiagnostic("camera state", { status: code });
   if (code === "ready" || code === "captured" || code === "stopped") cue(code);
   else if (!["off", "noAlternative"].includes(code)) cue("error");
-  if (!cameraCommand) {
+  if (!cameraCommand && !(code === "captured" && objectDetection.busy)) {
     const mode = outputMode();
     const guidance = code === "captured" && automatic.getAttribute("aria-pressed") === "true"
       ? takeQualityNarration(mode) : "";
@@ -727,9 +746,14 @@ document.addEventListener("visionassistant:camera", event => {
   }
 });
 document.addEventListener("visionassistant:result", event => {
-  const { state, text } = event.detail;
-  cue(state === "processing" ? "processing" : state === "success" ? "success" : "error");
-  automaticSpeech(text);
+  const { state, text, managed } = event.detail;
+  if (state === "processing") {
+    cue("processing");
+    if (managed) updateVoiceControls();
+  }
+  else if (["success", "noResult", "lowConfidence"].includes(state)) cue("success");
+  else if (!["noImage", "cancelled"].includes(state)) cue("error");
+  if (!managed) automaticSpeech(text);
 });
 document.addEventListener("visionassistant:tutorial", () => {
   if (hands.active || session || pendingStart) endListening();
@@ -739,6 +763,7 @@ function cleanUpSpeech(message) {
   endListening(message, { immediate: true });
   cameraCommand?.abort();
   cameraCommand = null;
+  narratingDetectionCapture = false;
   setOperation();
   stopSpeaking();
   feedback.suspend();
@@ -755,6 +780,26 @@ window.addEventListener("pageshow", event => {
   if (event.persisted) {
     leaving = false;
     resetMicrophoneStatus();
+  }
+});
+const objectDetection = setupObjectDetection({
+  selectedLanguage: outputMode,
+  deferCapture: () => Boolean(cameraCommand),
+  stopNarration: () => stopSpeaking("object-result"),
+  onIdle() {
+    updateVoiceControls();
+    scheduleRestart();
+  },
+  narrate(text, locale, force) {
+    if (!force && automatic.getAttribute("aria-pressed") !== "true") return false;
+    return narrateResult(text, {
+      lang: locale ?? playbackLocale(outputMode()), kind: "object-result",
+      onFinished: reason => {
+        if (reason === "error" && getActiveAnalysisResult()?.managed) {
+          announceAnalysisResult();
+        }
+      }
+    });
   }
 });
 resetMicrophoneStatus();

@@ -316,6 +316,16 @@ main { padding-block: clamp(1.25rem, 4vw, 2.65rem) max(2rem, env(safe-area-inset
 #camera-message:not(:empty), #camera-guidance:not(:empty), #result-previous { margin-block-start: .6rem; }
 #result-state { margin-block: .65rem .25rem; }
 #result-message { margin-block-start: .2rem; }
+#result-objects, #result-quality { margin-block-start: .75rem; }
+#result-objects ul, #result-quality ul { margin-block: .3rem 0; padding-inline-start: 1.3em; }
+.visually-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 
 .first-run, .command-help, .status-bar { margin-block-start: var(--space); }
 .first-run p, .command-help > p { margin-block-start: .35rem; }
