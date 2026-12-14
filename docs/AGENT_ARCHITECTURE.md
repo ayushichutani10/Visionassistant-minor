@@ -1,10 +1,10 @@
-# Agent architecture through Phase B4
+# Agent architecture through Phase B5
 
 ## Scope and ownership
 
 B1 completed architecture planning and the repository audit. B2 delivered safe planning at `a159380` with strict schemas, a provider protocol, deterministic and fake planners, an optional Gemini REST adapter and a LangGraph compatibility test. B3 delivered typed ML tool adapters and bounded execution at `5e4aa91`. These components are internal. The agent and cloud planning default to off. Currency recognition is disabled.
 
-The [approved roadmap](AGENT_DEVELOPMENT_ROADMAP.md#approved-phases) places LangGraph orchestration and deterministic multilingual response composition in B4, conversational context and session management in B5, the public agent API in B6, frontend integration in B7 and final testing, reliability and deployment readiness in B8. The [B4 root graph](AGENT_ORCHESTRATION.md) is implemented internally. B5–B8 remain planned.
+The [approved roadmap](AGENT_DEVELOPMENT_ROADMAP.md#approved-phases) places LangGraph orchestration and deterministic multilingual response composition in B4, conversational context and session management in B5, the public agent API in B6, frontend integration in B7 and final testing, reliability and deployment readiness in B8. The [B4 root graph](AGENT_ORCHESTRATION.md) is implemented internally. The [B5 session layer](AGENT_SESSION_CONTEXT.md) adds optional internal context. B6–B8 remain planned.
 
 Ayushi owns backend architecture, ML adapters, providers, tests, benchmarking and deployment. Vedant owns camera capture, voice interaction, accessible presentation, PWA behavior and frontend integration. Both owners review the API and end-to-end accessibility results.
 
@@ -64,6 +64,9 @@ backend/app/agent/
     execution_models.py
     executor.py
     graph.py
+    sessions.py
+    images.py
+    followups.py
     responses.py
     image_context.py
     workers.py
@@ -85,6 +88,7 @@ backend/tests/agent/
     test_langgraph.py
     test_execution.py
     test_graph.py
+    test_sessions.py
 ```
 
 `PlannerContext` accepts a bounded local query, existing explicit mode, response-language preference, image-availability flag, optional OCR profile and a separate approved cloud query. It cannot carry images, OCR output, capabilities, datasets or conversation history. Language aliases use the existing normalizer. Document languages remain separate from response language.
@@ -151,7 +155,7 @@ After approval, an isolated environment can be reproduced using Python 3.11 and 
 
 ## Internal orchestration and planned integration
 
-B4 connects the existing planner and executor through one compiled LangGraph root. It passes the executable allowlist to planning, validates the proposal again at execution, suppresses tracing explicitly and enforces a shared turn deadline. A request for clarification or a new image skips inference. The diagram includes the later B5 and B6 boundaries to show how a complete turn will work.
+B4 connects the existing planner and executor through one compiled LangGraph root. It passes the executable allowlist to planning, validates the proposal again at execution, suppresses tracing explicitly and enforces a shared turn deadline. A request for clarification or a new image skips inference. The diagram includes the internal B5 and proposed B6 boundaries to show how a complete turn will work.
 
 ```mermaid
 flowchart TD
@@ -173,9 +177,9 @@ flowchart TD
 
 B4 uses deterministic templates and existing language normalization to compose text and speech segments from validated evidence. Respect explicit response-language preferences independently of OCR profiles. Preserve source scripts, confidence limits, date ambiguity and image warnings. Handle missing or poor images with a specific correction. An executor cancellation ends the turn even when earlier results are available. Do not schedule more tools after cancellation.
 
-B5 will add isolated session IDs, owner capabilities, revisions, language, bounded history, current goal, pending clarification, image references, tool evidence, uncertainty and execution status. Approved starting targets are six recent exchanges, a 64 KiB state cap, 15-minute idle expiration, 60-minute absolute expiration and a two-minute latest-image lifetime. Use one active turn and one latest image per session, plus global memory and worker limits. Optional persistence requires an explicit retention design.
+B5 tracks a private owner capability, session and image revisions, response language, supported goal, pending clarification, bounded retry records and validated observations. Pixels are never retained between turns. Approved starting targets are six recent exchanges, a 64 KiB state cap, 15-minute idle expiration, 60-minute absolute expiration and a two-minute latest-image lifetime. Use one active turn and one latest image per session, plus global memory and worker limits. Optional persistence requires an explicit retention design.
 
-A follow-up about a bottle must not attach arbitrary OCR text to a detected bottle. Request a close-up unless visual association evidence exists. New images invalidate previous image-specific work. Future expiry caches must account for the evaluation date. Session isolation, image lifecycle and cleanup are B5 work.
+A follow-up about a bottle must not attach arbitrary OCR text to a detected bottle. Request a close-up unless visual association evidence exists. New images invalidate previous image-specific work. B5 recalculates expiry from OCR and refuses dated retries across midnight. B6 must bind requests to authenticated owners.
 
 B3 enforces up to four tool operations, two ML inferences and 15 seconds of execution. B4 shares one absolute deadline across planning, execution and response composition. The execution limit alone does not bound upload processing or native worker lifetime. B3 tests cover native ownership, discarding late results and admission.
 

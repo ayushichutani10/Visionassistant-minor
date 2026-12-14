@@ -43,6 +43,7 @@ class Turn:
     # The graph can be interrupted between nodes. Keep completed steps locally
     # for the terminal metadata even if LangGraph discards the node's return.
     progress: list[StepExecution]
+    saved: tuple[StepExecution, ...]
 
 
 class State(TypedDict, total=False):
@@ -88,6 +89,8 @@ async def _evaluate(state: State, runtime: Runtime[Turn]):
                                      and image.quality.mean_brightness in (0, 255))
         finally:
             turn.image.release_image()
+    elif turn.saved:
+        update["quality"] = tuple(w.code for w in turn.saved[0].observation.quality.warnings)
     return update
 
 
@@ -129,7 +132,7 @@ async def _authorize(state: State, runtime: Runtime[Turn]):
 async def _execute(state: State, runtime: Runtime[Turn]):
     turn = runtime.context
     execution = await ExecutionEngine(turn.settings)._execute_claimed(
-        state["plan"], turn.image, deadline=turn.deadline, on_step=turn.progress.append)
+        state["plan"], turn.image, deadline=turn.deadline, on_step=turn.progress.append, saved=turn.saved)
     return {"execution": execution}
 
 
@@ -187,6 +190,13 @@ async def run_agent(request: PlannerContext, image: TrustedImageContext | None =
                     settings: AgentSettings | None = None, provider: PlannerProvider | None = None,
                     deadline: float | None = None) -> Response:
     """Consume a trusted image once. Only trusted application code supplies settings and adapters."""
+    return await _run_agent(request, image, settings=settings, provider=provider, deadline=deadline)
+
+
+async def _run_agent(request: PlannerContext, image: TrustedImageContext | None, *,
+                     settings: AgentSettings | None, deadline: float | None,
+                     provider: PlannerProvider | None = None, saved: tuple[StepExecution, ...] = ()) -> Response:
+    """Only the authorized session boundary supplies previously validated evidence."""
     started = monotonic()
     end = started + TURN_SECONDS
     owned = None
@@ -211,7 +221,7 @@ async def run_agent(request: PlannerContext, image: TrustedImageContext | None =
         # Revalidate even constructed models. The approval and key are excluded
         # from dumps, so carry them only in the private invocation context.
         request = PlannerContext.model_validate({**request.model_dump(warnings=False),
-                                                 "image_available": owned is not None,
+                                                 "image_available": owned is not None or bool(saved),
                                                  "approved_cloud_query": request.approved_cloud_query})
         route = plan_route(request.mode, request.query)
         language = request.language or inferred_language(route.language)
@@ -225,7 +235,7 @@ async def run_agent(request: PlannerContext, image: TrustedImageContext | None =
         remaining = end - monotonic()
         if remaining <= 0:
             return fail("timeout", "turn_timeout")
-        turn = Turn(request, owned, settings, provider, end, route, progress)
+        turn = Turn(request, owned, settings, provider, end, route, progress, saved)
         with tracing_context(enabled=False):
             async with asyncio.timeout(remaining):
                 output = await _GRAPH.ainvoke({"language": language}, context=turn,

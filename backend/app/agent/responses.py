@@ -35,6 +35,7 @@ class Evidence(StrictModel):
 class Response(StrictModel):
     language: Language
     status: Status
+    goal: Goal | None = None
     response_text: str = Field(repr=False)
     speech_segments: tuple[Segment, ...] = Field(repr=False)
     observations: tuple[Evidence, ...] = Field(default=(), repr=False)
@@ -175,6 +176,6 @@ def compose(language: Language, status: Status, *, goal: Goal | None = None,
                 say(phrase("timeout"))
             else:
                 say(message(language, "service_error"))
-    return Response(language=language, status=status, observations=evidence, error_code=error,
+    return Response(language=language, status=status, goal=goal, observations=evidence, error_code=error,
                     clarification=clarification, recapture=recapture, warnings=tuple(dict.fromkeys(warnings)),
                     speech_segments=tuple(parts), response_text="\n".join(p.text for p in parts))

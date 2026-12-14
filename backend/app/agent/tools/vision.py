@@ -78,7 +78,10 @@ def detect_objects(image: PreprocessedImage, arguments: ToolArguments, recognize
     return _evidence(detection.analyze(image), image, "detection", DetectionResult, DetectionObservation)
 
 
-def check_expiry(image: PreprocessedImage, arguments: ToolArguments, recognized: OCRResult | None) -> ToolOutcome:
+def check_expiry(image: PreprocessedImage | OCRObservation, arguments: ToolArguments, recognized: OCRResult | None) -> ToolOutcome:
+    if isinstance(image, OCRObservation):
+        return _evidence(expiry.analyze_retained(image.quality, image.data), image,
+                         "expiry", ExpiryResult, ExpiryObservation)
     if recognized is None:
         return ToolOutcome(status="dependency_failed", error_code="dependency_failed")
     return _evidence(expiry.analyze_recognized(image, recognized), image, "expiry", ExpiryResult, ExpiryObservation)

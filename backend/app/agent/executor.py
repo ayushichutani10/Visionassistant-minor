@@ -42,6 +42,7 @@ class ExecutionEngine:
     async def _execute_claimed(
         self, plan: AgentPlan, context: TrustedImageContext | None, *, deadline: float | None,
         on_step: Callable[[StepExecution], None] | None = None,
+        saved: tuple[StepExecution, ...] = (),
     ) -> ExecutionResult:
         """Internal handoff from execute or a turn that claimed the image before planning."""
         started = monotonic()
@@ -81,8 +82,17 @@ class ExecutionEngine:
                 prepared.append((step, tool, arguments))
             if sum(tool.inference_cost for _, tool, _ in prepared) > self.limits.max_inferences:
                 return result("error", error_code="budget_exceeded")
-            if context is None:
+            cached = {s.tool: s for s in saved if s.status == "ok" and s.tool in {"read_text", "detect_objects"}}
+            if context is None and not cached:
                 return result("image_required", error_code="image_required")
+            if context is None:
+                for step, tool, args in prepared:
+                    if step.tool == "check_expiry":
+                        continue  # Always recalculate against today's date.
+                    source = cached.get(step.tool)
+                    if (not source or not isinstance(source.observation, tool.result_schema)
+                            or (args.ocr_languages and args.ocr_languages != source.observation.data.languages)):
+                        return result("image_required", error_code="image_required")
             end = started + self.limits.overall_timeout
             if deadline is not None:
                 if not isinstance(deadline, (int, float)) or not isfinite(deadline):
@@ -104,15 +114,19 @@ class ExecutionEngine:
                     outcome = ToolOutcome(status="cancelled", error_code="cancelled")
                 elif monotonic() >= end:
                     outcome = ToolOutcome(status="timeout", error_code="execution_timeout")
+                elif context is None and step.tool in cached:
+                    outcome = ToolOutcome(status="ok", observation=cached[step.tool].observation)
                 else:
                     recognized = None
+                    worker_input = context
                     if arguments.ocr_step_id is not None:
                         evidence = completed[arguments.ocr_step_id].observation
                         if not isinstance(evidence, OCRObservation):
                             outcome = ToolOutcome(status="dependency_failed", error_code="dependency_failed")
                             completed[step.id] = self._step(step, outcome, step_started, dependencies)
                             continue
-                        # Evidence is from this invocation only, never caller-supplied.
+                        if context is None:
+                            worker_input = evidence
                         recognized = evidence.data.model_copy(deep=True)
                     timeout = min(tool.timeout_seconds, {
                         "read_text": self.limits.ocr_timeout,
@@ -127,7 +141,7 @@ class ExecutionEngine:
                     timeout_code = "execution_timeout" if remaining <= timeout else "tool_timeout"
                     handle = None
                     try:
-                        handle = self.workers.submit(context, tool.handler, arguments, recognized)
+                        handle = self.workers.submit(worker_input, tool.handler, arguments, recognized)
                         if handle is None:
                             outcome = ToolOutcome(status="unavailable", error_code="execution_busy")
                         else:

@@ -18,7 +18,7 @@ The LangGraph compatibility test explicitly disables tracing even when ambient t
 
 ## Evidence rules
 
-B3 now implements evidence validation, execution allowlisting, typed dependencies, bounded work, request-local results, OCR injection isolation and timeout ownership. The response, session and deployment controls below remain later-phase responsibilities.
+B3 now implements evidence validation, execution allowlisting, typed dependencies, bounded work, request-local results, OCR injection isolation and timeout ownership. B4 adds response controls and B5 adds internal session controls. Deployment verification remains open.
 
 | Hazard | Required later-phase behavior |
 | --- | --- |
@@ -39,13 +39,13 @@ B3 already uses one OCR inference and the existing expiry rules to read a label 
 
 ## Image quality and outstanding accessibility checks
 
-B4 treats existing blur and brightness metrics as heuristics. Clarify ambiguous targets, request a missing image and offer one actionable correction at a time. B5 must associate a retake with a new image version, invalidate stale work and clarify expired references. Describe previous images as previous observations when scene freshness matters. B6 carries this guidance through the API. B7 presents the correction and handles retakes. B8 must measure false recapture rates before treating every warning as an absolute stop.
+B4 treats existing blur and brightness metrics as heuristics. Clarify ambiguous targets, request a missing image and offer one actionable correction at a time. B5 versions retakes, invalidates stale work and requests fresh evidence after expiry. Describe previous images as previous observations when scene freshness matters. B6 carries this guidance through the API. B7 presents the correction and handles retakes. B8 must measure false recapture rates before treating every warning as an absolute stop.
 
 B4 preserves source scripts, identifies speech segment languages when known and respects the user's response language independently of the OCR profile. Require native-speaker review in English, Hindi and Tamil. B7 must provide short speech, visible equivalents, stable focus, keyboard operation, repeat/cancel controls and a typed alternative. B7 and B8 require target-device and screen-reader checks. Backend language tests alone cannot establish speech accessibility.
 
-## Planned session and image controls
+## Internal session and image controls
 
-B5 will enforce owner-bound opaque sessions, capabilities outside URLs/logs/prompts, revision checks, one active turn, bounded idempotency, TTL and global resource limits. Initial approved targets are six recent exchanges, 64 KiB state, 15-minute idle and 60-minute absolute session expiry, and a two-minute latest-image lifetime. Decoded image buffers exist only for active inference. A replacement image invalidates stale work.
+The [B5 session layer](AGENT_SESSION_CONTEXT.md) enforces owner-bound opaque sessions, capabilities outside URLs/logs/prompts, revision checks, one active turn, bounded idempotency, TTL and global resource limits. Initial approved targets are six recent exchanges, 64 KiB state, 15-minute idle and 60-minute absolute session expiry, and a two-minute latest-image lifetime. Decoded image buffers exist only for active inference. A replacement image invalidates stale work.
 
 B5 must remove application references and cached sensitive evidence on expiration, deletion and failure. A session may retain only bounded, authorized context. Do not persist raw execution results or reuse a consumed B3 image context. A native call can retain a lease beyond a response or session deadline. Python cleanup cannot guarantee forensic erasure from RAM or swap. Optional persistence needs an explicit retention design. B3 has no session store or image store.
 
@@ -63,7 +63,7 @@ Evidence is validated from local service outputs. Service errors, bad result typ
 
 Only same-invocation OCR can be supplied to expiry by the executor. Caller-supplied previous results, provider strings and arbitrary interpolation have no execution input fields. Empty OCR can produce an honest missing-date result; failed OCR stops dependent expiry. Injection text remains source text and never causes replanning or tool execution. Existing quality warnings and date ambiguity remain intact. Adapters omit existing service speech from the new execution contract and make no new safety claims.
 
-Default engines share two native worker slots per process. Admission precedes submission and returns `execution_busy` immediately when full. No automatic retry occurs. Timeout and cancellation do not cancel the underlying future; its lease retains image buffers and capacity until synchronous completion. Context ownership is single-use. Trusted callers must transfer buffers, stop using them after transfer, reuse the shared pool and avoid constructing per-request pools. Public upload admission, cross-process limits, sessions and owner capabilities remain unimplemented.
+Default engines share two native worker slots per process. Admission precedes submission and returns `execution_busy` immediately when full. No automatic retry occurs. Timeout and cancellation do not cancel the underlying future; its lease retains image buffers and capacity until synchronous completion. Context ownership is single-use. Trusted callers must transfer buffers, stop using them after transfer, reuse the shared pool and avoid constructing per-request pools. B5 checks internal owner capabilities. Public upload admission, authentication and cross-process limits remain open.
 
 The first YOLO call with a fresh library and font cache exceeded the five-second deadline. A separate controlled startup took 14.179 seconds. Warm executions passed unchanged limits. No production warmup or deadline relaxation was added. Startup readiness and worker health policy are required before exposure to users.
 

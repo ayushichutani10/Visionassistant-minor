@@ -1,8 +1,8 @@
 # Agent interface and proposed HTTP contract
 
-**Implemented through B4.** The B2 planner and B3 executor are internal interfaces. The existing `POST /api/v1/analyze` remains available. There is no public agent route or session store. Currency recognition remains disabled.
+**Implemented through B5.** The B2 planner and B3 executor are internal interfaces. The existing `POST /api/v1/analyze` remains available. The [B5 session layer](AGENT_SESSION_CONTEXT.md) is process-local. There is no public agent route. Currency recognition remains disabled.
 
-**Planned integration.** Under the [approved roadmap](AGENT_DEVELOPMENT_ROADMAP.md#planned-phases-and-acceptance-criteria), B5 will manage conversational context, B6 will integrate the public agent API, B7 will connect the frontend and B8 will verify release readiness.
+**Planned integration.** Under the [approved roadmap](AGENT_DEVELOPMENT_ROADMAP.md#planned-phases-and-acceptance-criteria), B6 will integrate the public agent API, B7 will connect the frontend and B8 will verify release readiness.
 
 ## B2 implemented interface
 
@@ -31,13 +31,13 @@ A hypothetical reading-plus-expiry proposal has this shape. It is test data, not
 
 ## Existing HTTP compatibility
 
-`POST /api/v1/analyze` retains its existing contract. Explicit modes, response-language versus OCR-profile behavior, envelopes and HTTP codes are unchanged. No agent route is registered through B4. The existing frontend can continue using the Phase 3.8 handover. [Existing API](API_CONTRACT.md) · [Frontend handover](FRONTEND_INTEGRATION.md)
+`POST /api/v1/analyze` retains its existing contract. Explicit modes, response-language versus OCR-profile behavior, envelopes and HTTP codes are unchanged. No agent route is registered through B5. The existing frontend can continue using the Phase 3.8 handover. [Existing API](API_CONTRACT.md) · [Frontend handover](FRONTEND_INTEGRATION.md)
 
-## Internal B4 output and planned B5 inputs to the API
+## Internal B4 output and B5 inputs to the API
 
 The [B4 entry point](AGENT_ORCHESTRATION.md) returns an internal typed response with text, speech segments, warnings, evidence and timing. Source segments preserve OCR with unknown language. It handles partial results, unsupported requests, clarification, recapture and cancellation within one turn deadline. Keep English, Hindi and Tamil response preferences separate from the OCR language profile. Preserve source scripts and uncertainty.
 
-B5 will bind follow-up questions, pending clarification, image versions, results and bounded history to the session owner. Check revisions and expiry before reuse. Retakes invalidate earlier image references and stale work. The B6 handler must verify the caller's capability before accessing existing session data.
+B5 binds follow-ups, pending clarification, image versions, evidence and bounded retries to a server-held owner. The internal session identifier alone grants no access. A B6 image reference can identify retained evidence only. Fresh inference needs a new upload. Check revisions and expiry before reuse. Retakes invalidate earlier image references and stale work. The B6 handler must verify the caller's capability before accessing existing session data.
 
 ## B6 proposed chat endpoint
 

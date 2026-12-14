@@ -9,9 +9,9 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from threading import BoundedSemaphore, Event
 
-from .execution_models import ToolOutcome
+from .execution_models import OCRObservation, ToolOutcome
 from .image_context import TrustedImageContext
-from .tools.vision import invoke
+from .tools.vision import check_expiry, invoke
 
 
 @dataclass(repr=False)
@@ -31,11 +31,14 @@ class WorkerPool:
         self._slots = BoundedSemaphore(max_workers)
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="agent-ml")
 
-    def submit(self, context: TrustedImageContext, handler, arguments, recognized) -> WorkHandle | None:
+    def submit(self, context: TrustedImageContext | OCRObservation, handler, arguments, recognized) -> WorkHandle | None:
+        retained = isinstance(context, OCRObservation)
+        if retained and handler is not check_expiry:
+            raise ValueError("Only expiry can consume retained OCR")
         if not self._slots.acquire(blocking=False):
             return None
         try:
-            image = context.acquire_image()
+            image = context if retained else context.acquire_image()
         except Exception:
             self._slots.release()
             raise
@@ -46,13 +49,15 @@ class WorkerPool:
                 result = invoke(handler, image, arguments, recognized)
                 return None if abandoned.is_set() else result
             finally:
-                context.release_image()
+                if not retained:
+                    context.release_image()
                 self._slots.release()
 
         try:
             return WorkHandle(self._executor.submit(run), abandoned)
         except Exception:
-            context.release_image()
+            if not retained:
+                context.release_image()
             self._slots.release()
             raise
 

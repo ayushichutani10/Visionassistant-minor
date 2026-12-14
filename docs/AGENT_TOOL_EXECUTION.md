@@ -122,7 +122,7 @@ All 14,531 ignored dataset/model artifacts matched the prior B2 SHA-256/size/mti
 | Phase | Requirements at the executor boundary |
 | --- | --- |
 | B4 | The [internal LangGraph root](AGENT_ORCHESTRATION.md) claims the image before planning and shares the executor’s existing allowlist, worker pool and deadlines. It stops on terminal cancellation even with partial results. It uses deterministic English, Hindi and Tamil templates to communicate validated observations, uncertainty, clarification and recapture guidance. |
-| B5 | Manage conversational context, session ownership, revisions and image lifetime separately. Bind any allowed follow-up to the correct image version. Retakes invalidate stale results. Never reuse a consumed image context. |
+| B5 | The [B5 session layer](AGENT_SESSION_CONTEXT.md) binds evidence to an owner and image revision. The executor accepts validated OCR or detection evidence internally. Only expiry may run on retained OCR in a shared worker. Retakes invalidate stale results. No consumed image context is reused. |
 | B6 | Integrate the public agent API with bounded upload admission, capability checks, sanitized errors and tests for cancellation and partial responses. Preserve the existing analysis API. |
 | B7 | Connect the frontend to that contract, including retakes and accessible speech and text. A browser cancellation cannot free a native worker. |
 | B8 | Verify startup readiness and warmup policy, stuck-worker recovery, restart, shutdown and deployment limits. Independently evaluate latency, memory, concurrency, photographed inputs and accessibility. Retain the cold-start failure in the academic record. |
