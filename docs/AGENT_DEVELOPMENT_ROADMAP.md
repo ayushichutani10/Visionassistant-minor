@@ -36,7 +36,7 @@ The [handover](AGENT_FRONTEND_INTEGRATION.md) is ready for joint review. The loc
 
 ### G1 — Optional provider evaluation
 
-The controlled Gemini request returned HTTP 403. The project owner reported a suspended Google project. The Gemini implementation remains intact. [G1.2 and G1.3](AGENT_GROQ.md) add the optional internal Groq planner and 62 offline tests. The first 704-test run preserved the 642-test baseline and 21 Gemini cases. The pre-commit review added 19 regression cases. All 723 tests passed with zero outbound attempts. G1.4 requires separate approval and a confirmed free-tier project. Sessions and public analysis remain local. The B7 and B8 phase assignments are unchanged.
+The controlled Gemini request returned HTTP 403. The project owner reported a suspended Google project. The Gemini implementation remains intact. [G1.2 and G1.3](AGENT_GROQ.md) add the optional internal Groq planner and 62 offline tests. The first 704-test run preserved the 642-test baseline and 21 Gemini cases. The pre-commit review added 19 regression cases. All 723 tests passed with zero outbound attempts. G1.4 reached Groq but returned HTTP 400 without a plan. G1.4.1 added opt-in offline diagnostics. G1.4.2 requires separate approval and renewed confirmation of free-tier access and privacy controls. Sessions and public analysis remain local. The B7 and B8 phase assignments are unchanged.
 
 ### Planned phases and acceptance criteria
 

@@ -3,6 +3,7 @@
 import asyncio
 import json
 from time import monotonic
+from typing import NamedTuple
 
 import httpx
 
@@ -68,6 +69,96 @@ def _reject_constant(value):
     raise ValueError("Non-JSON numeric constant")
 
 
+class GroqDiagnostic(NamedTuple):
+    """Internal per-call evidence. Never attached to the planner result."""
+    http_status: int
+    category: str
+    parameter: str | None = None
+
+
+_PARAMETERS = frozenset({
+    "model", "messages", "temperature", "max_completion_tokens", "stream",
+    "reasoning_effort", "include_reasoning", "reasoning_format", "response_format",
+    "json_schema", "strict", "response_format.json_schema",
+    "response_format.json_schema.schema", "response_format.json_schema.strict",
+})
+_ERROR_CODES = {
+    "unsupported_parameter": "unsupported_parameter", "unknown_parameter": "unsupported_parameter",
+    "invalid_parameter": "invalid_parameter", "unsupported_value": "unsupported_value",
+    "invalid_json_schema": "invalid_schema", "invalid_schema": "invalid_schema",
+    "invalid_response_format_schema": "invalid_schema", "json_validate_failed": "json_validate_failed",
+}
+
+
+async def _bounded_body(response, end):
+    if response.headers.get("content-encoding", "identity").lower() != "identity":
+        return None
+    raw = bytearray()
+    async for chunk in response.aiter_bytes():
+        if monotonic() >= end:
+            raise TimeoutError
+        if len(raw) + len(chunk) > MAX_RESPONSE_BYTES:
+            return None
+        raw.extend(chunk)
+    return raw
+
+
+async def _diagnose(response, end):
+    status = response.status_code
+    if status not in (400, 422):
+        category = {200: "http_ok", 401: "authentication", 403: "permission", 429: "rate_limit"}
+        return GroqDiagnostic(status, category.get(status, "http_error"))
+    generic = GroqDiagnostic(status, "invalid_request")
+    raw = await _bounded_body(response, end)
+    if not raw:
+        return generic
+    try:
+        error = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique,
+                           parse_constant=_reject_constant)["error"]
+    except (ValueError, TypeError, KeyError, RecursionError):
+        return generic
+    if not isinstance(error, dict):
+        return generic
+    param = error.get("param")
+    if not isinstance(param, str) or param not in _PARAMETERS:
+        param = None
+    for field in ("code", "type"):
+        value = error.get(field)
+        if isinstance(value, str) and value in _ERROR_CODES:
+            return GroqDiagnostic(status, _ERROR_CODES[value], param)
+    # Some responses provide only a message. Match fixed templates, never copy text.
+    message = error.get("message")
+    if isinstance(message, str):
+        if message.startswith("Invalid schema for response_format "):
+            return GroqDiagnostic(status, "invalid_schema", "response_format")
+        for name in _PARAMETERS:
+            if message in (f"property '{name}' is unsupported", f"Unsupported parameter: '{name}'"):
+                return GroqDiagnostic(status, "unsupported_parameter", name)
+    return GroqDiagnostic(status, generic.category, param)
+
+
+class _GroqTransport(httpx.AsyncBaseTransport):
+    """Discard untrusted metadata before HTTPX logs its response summary."""
+
+    def __init__(self, transport):
+        self._inner = transport if transport is not None else httpx.AsyncHTTPTransport(
+            trust_env=False, retries=0)
+
+    async def __aenter__(self):
+        await self._inner.__aenter__()
+        return self
+
+    async def __aexit__(self, *exc):
+        await self._inner.__aexit__(*exc)
+
+    async def handle_async_request(self, request):
+        response = await self._inner.handle_async_request(request)
+        # HTTPX logs these fields before response hooks or provider checks run.
+        response.extensions.pop("reason_phrase", None)
+        response.extensions.pop("http_version", None)
+        return response
+
+
 class GroqProvider:
     def __init__(self, settings: AgentSettings, *, transport: httpx.AsyncBaseTransport | None = None):
         self.settings = settings
@@ -94,7 +185,8 @@ class GroqProvider:
         return None
 
     async def plan(
-        self, planner_context: PlannerContext, allowed_tools: tuple[ToolIdentifier, ...], deadline: float
+        self, planner_context: PlannerContext, allowed_tools: tuple[ToolIdentifier, ...], deadline: float,
+        *, diagnostics: list[GroqDiagnostic] | None = None,
     ) -> PlanResult:
         if error := self.permission_error(planner_context):
             return PlanResult(status="unavailable", provider="groq", error_code=error)
@@ -107,16 +199,19 @@ class GroqProvider:
 
         task = asyncio.current_task()
         cancellations = task.cancelling()
-        result = await self._request(planner_context, permitted, end)
+        pending = [] if diagnostics is not None else None
+        result = await self._request(planner_context, permitted, end, pending)
         # A transport can return a response even while cancellation or timeout is pending.
         if task.cancelling() > cancellations:
             raise asyncio.CancelledError
         if monotonic() >= end:
             return PlanResult(status="timeout", provider="groq", error_code="provider_timeout")
+        if diagnostics is not None and pending and result.status != "timeout":
+            diagnostics.extend(pending)
         return result
 
     async def _request(self, planner_context: PlannerContext, permitted: tuple[ToolIdentifier, ...],
-                       end: float) -> PlanResult:
+                       end: float, diagnostics: list[GroqDiagnostic] | None) -> PlanResult:
         def failure(status, code):
             return PlanResult(status=status, provider="groq", error_code=code)
 
@@ -146,20 +241,18 @@ class GroqProvider:
                        "Accept-Encoding": "identity"}
             timeout = remaining_time(end)
             async with asyncio.timeout(timeout):
-                async with httpx.AsyncClient(transport=self.transport, timeout=timeout,
+                async with httpx.AsyncClient(transport=_GroqTransport(self.transport), timeout=timeout,
                                              trust_env=False, follow_redirects=False) as client:
                     if monotonic() >= end:
                         raise TimeoutError
                     async with client.stream("POST", ENDPOINT, json=payload, headers=headers) as response:
+                        if diagnostics is not None:
+                            diagnostics.append(await _diagnose(response, end))
                         if response.status_code != 200:
                             return failure("unavailable", "provider_unavailable")
-                        if response.headers.get("content-encoding", "identity").lower() != "identity":
+                        raw = await _bounded_body(response, end)
+                        if raw is None:
                             return failure("invalid_output", "invalid_provider_output")
-                        raw = bytearray()
-                        async for chunk in response.aiter_bytes():
-                            if len(raw) + len(chunk) > MAX_RESPONSE_BYTES:
-                                return failure("invalid_output", "invalid_provider_output")
-                            raw.extend(chunk)
             body = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique, parse_constant=_reject_constant)
             choices = body["choices"]
             if not isinstance(choices, list) or len(choices) != 1:

@@ -1,6 +1,7 @@
 """Only synthetic keys and HTTPX mock transports. Agent tests also deny sockets."""
 
 import asyncio
+import hashlib
 import json
 from time import monotonic
 from unittest.mock import AsyncMock
@@ -485,3 +486,196 @@ async def test_review_local_fallback_respects_deadline(monkeypatch):
     result = await planner.plan_request(context(query="Read this sign"), settings(), deadline=end,
                                         provider=provider(lambda _: httpx.Response(429)))
     assert result.status == "timeout" and result.plan is None
+
+
+async def diagnose(response):
+    records = []
+    result = await provider(lambda _: response).plan(
+        context(), READ, monotonic() + 5, diagnostics=records)
+    assert result.status == "unavailable" and result.error_code == "provider_unavailable"
+    assert result.plan is None and len(records) == 1
+    return records[0], result
+
+
+@pytest.mark.parametrize("error,category,param", [
+    ({"type": "invalid_request_error"}, "invalid_request", None),
+    ({"code": "unsupported_parameter", "param": "include_reasoning"}, "unsupported_parameter", "include_reasoning"),
+    ({"message": "property 'temperature' is unsupported"}, "unsupported_parameter", "temperature"),
+    ({"type": "invalid_json_schema", "param": "response_format.json_schema.schema"},
+     "invalid_schema", "response_format.json_schema.schema"),
+    ({"message": "Invalid schema for response_format 'agent_plan': " + PRIVATE}, "invalid_schema", "response_format"),
+    ({"code": "json_validate_failed"}, "json_validate_failed", None),
+    ({"param": "messages", "code": KEY, "type": [PRIVATE]}, "invalid_request", "messages"),
+    ({"param": "messages." + KEY, "message": "Read this sign", "extra": REASON}, "invalid_request", None),
+    ({"param": {"model": KEY}, "message": "property 'model' is unsupported " + KEY}, "invalid_request", None),
+])
+async def test_internal_diagnostic_allowlist(error, category, param, caplog, capsys):
+    markers = [KEY, PRIVATE, REASON, "Read this sign", "gsk_" + "x"*48]
+    data = {"error": {"failed_generation": markers, "unknown": markers} | error, "debug": markers}
+    record, result = await diagnose(httpx.Response(400, json=data))
+    assert record == (400, category, param)
+    public = result.model_dump_json()
+    assert category not in public and "diagnostic" not in public
+    captured = capsys.readouterr()
+    for marker in markers:
+        assert marker not in repr(record) + public + caplog.text + captured.out + captured.err
+
+
+@pytest.mark.parametrize("raw", [
+    b"", b"not JSON", b"\xff", b"[]", b'{"error":null}', b'{"error":{"param":NaN}}',
+    b'{"error":{"param":"model","param":"stream"}}', b"["*2000 + b"]"*2000,
+])
+async def test_malformed_diagnostic_is_generic(raw):
+    record, _ = await diagnose(httpx.Response(400, content=raw))
+    assert record == (400, "invalid_request", None)
+
+
+async def test_diagnostic_cap_and_encoding():
+    class Oversized(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b'{"error":{"param":"model"}}'.ljust(32768)
+            yield b' '
+            pytest.fail("Read beyond limit")
+
+    record, _ = await diagnose(httpx.Response(400, stream=Oversized()))
+    assert record == (400, "invalid_request", None)
+    record, _ = await diagnose(httpx.Response(400, stream=Oversized(), headers={"Content-Encoding": "gzip"}))
+    assert record == (400, "invalid_request", None)
+
+
+@pytest.mark.parametrize("cancel", [True, False])
+async def test_diagnostic_budget_and_cancellation(cancel):
+    started, closed = asyncio.Event(), asyncio.Event()
+
+    class Slow(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            started.set()
+            yield b'{'
+            await asyncio.Event().wait()
+
+        async def aclose(self):
+            closed.set()
+
+    records = []
+    adapter = provider(lambda _: httpx.Response(400, stream=Slow()))
+    task = asyncio.create_task(adapter.plan(context(), READ, monotonic() + (5 if cancel else .05),
+                                            diagnostics=records))
+    await asyncio.wait_for(started.wait(), 1)
+    if cancel:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    else:
+        assert (await asyncio.wait_for(task, 1)).error_code == "provider_timeout"
+    assert closed.is_set() and records == []
+
+
+async def test_normal_coordinator_skips_diagnostic_body_and_falls_back_once():
+    class Unread(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            pytest.fail("Normal planning must not consume error bodies")
+            yield b""
+
+    calls = []
+
+    def reject(request):
+        calls.append(1)
+        return httpx.Response(400, stream=Unread())
+
+    result = await planner.plan_request(context(query="Read this sign"), settings(), provider=provider(reject))
+    assert calls == [1] and result.provider == "deterministic" and result.status == "ok"
+    assert result.fallback_error_code == "provider_unavailable"
+    assert result.plan.steps[0].tool == "read_text"
+
+
+async def test_g142_diagnostics_do_not_consume_success_or_change_request():
+    requests, records = [], []
+
+    def respond(request):
+        requests.append(request.content)
+        return reply()
+
+    adapter = provider(respond, settings(max_plan_steps=1))
+    for sink in (None, records):
+        result = await adapter.plan(context(query="Read this sign"), READ, monotonic()+5, diagnostics=sink)
+        assert result.status == "ok" and result.plan.model_dump(mode="json") == PLAN
+    assert records == [(200, "http_ok", None)]
+    assert len(requests) == 2 and requests[0] == requests[1]
+    # Offline reconstruction at 823d160. Headers are deliberately excluded.
+    assert hashlib.sha256(requests[0]).hexdigest() == (
+        "b4f9988fbe5a228d04a27abfc3df92a13002ae37986d4fa06a8e8664f0453368")
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_response_metadata_cannot_reflect_secrets_in_httpx_logs(enabled, caplog):
+    caplog.set_level("INFO", logger="httpx")
+    records = [] if enabled else None
+    markers = [KEY, PRIVATE, REASON, "Read this sign", "person@example.invalid"]
+    reflected = " ".join(markers).encode()
+    adapter = provider(lambda _: httpx.Response(
+        400, extensions={"reason_phrase": reflected, "http_version": reflected},
+        json={"error": {"message": reflected.decode()}}))
+    result = await adapter.plan(context(), READ, monotonic()+5, diagnostics=records)
+    assert result.error_code == "provider_unavailable"
+    for marker in markers:
+        assert marker not in caplog.text + repr(records) + result.model_dump_json()
+
+
+async def test_diagnostic_deadline_during_parsing(monkeypatch):
+    end = monotonic()+5
+    original = groq._unique
+
+    def late(pairs):
+        monkeypatch.setattr(groq, "monotonic", lambda: end)
+        return original(pairs)
+
+    monkeypatch.setattr(groq, "_unique", late)
+    records = []
+    adapter = provider(lambda _: httpx.Response(400, json={"error": {"param": "model"}}))
+    result = await adapter.plan(context(), READ, end, diagnostics=records)
+    assert result.error_code == "provider_timeout" and records == []
+
+
+async def test_cancel_during_response_close_discards_pending_diagnostic():
+    closing = asyncio.Event()
+
+    class BlockClose(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            pytest.fail("Authentication errors require no body")
+            yield b""
+
+        async def aclose(self):
+            closing.set()
+            await asyncio.Event().wait()
+
+    records = []
+    adapter = provider(lambda _: httpx.Response(401, stream=BlockClose()))
+    task = asyncio.create_task(adapter.plan(context(), READ, monotonic()+5, diagnostics=records))
+    await asyncio.wait_for(closing.wait(), 1)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert records == []
+
+
+async def test_concurrent_diagnostics_are_isolated_on_shared_provider():
+    barrier = asyncio.Barrier(2)
+
+    async def respond(request):
+        await barrier.wait()
+        query = json.loads(json.loads(request.content)["messages"][1]["content"])["query"]
+        if query == "first":
+            return httpx.Response(400, json={"error": {"param": "model"}})
+        return httpx.Response(422, json={"error": {"code": "invalid_schema"}})
+
+    adapter = provider(respond)
+
+    async def collect(query):
+        records = []
+        result = await adapter.plan(context(approved_cloud_query=query), READ, monotonic()+5, diagnostics=records)
+        assert result.error_code == "provider_unavailable"
+        return records
+
+    first, second = await asyncio.gather(collect("first"), collect("second"))
+    assert first == [(400, "invalid_request", "model")]
+    assert second == [(422, "invalid_schema", None)]
