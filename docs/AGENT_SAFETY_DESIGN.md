@@ -8,9 +8,11 @@ B2 produces planning proposals and executes zero ML tools. Strict frozen Pydanti
 
 Available tools exclude currency. Proposal validation intersects caller-supplied tools with the B2 allowlist and checks required tools for the goal. This also blocks currency image requests. Runtime currency settings remain disabled. An accepted proposal is not authority to execute it. B3 performs availability, request-image ownership and policy checks immediately before execution. B4 preserves this boundary.
 
-Agent and cloud planning default to disabled. Gemini additionally requires a model, private API key, privacy approval and a separately approved non-sensitive query. Local user text is not automatically transmitted. Images, raw OCR, private session capabilities, dataset files, review records and conversation history have no fields in the hosted payload. The trusted caller remains responsible for approving the separate query. This is not an automated privacy classifier.
+Agent and cloud planning default to disabled. Each hosted planner additionally requires a model, private API key, privacy approval and a separately approved non-sensitive query. Local user text is not automatically transmitted. Images, raw OCR, private session capabilities, dataset files, review records and conversation history have no fields in the hosted payload. The trusted caller remains responsible for approving the separate query. This is not an automated privacy classifier.
 
 The Gemini adapter uses a fixed HTTPS endpoint, validates model identifiers, places the key in a header, rejects redirects and caps response bytes. It makes one attempt within the configured deadline. HTTP errors, refusals, incomplete output, schema failures and transport failures map to bounded codes. Exceptions and raw provider bodies are not logged or returned. Secret configuration is excluded from representations and serialization.
+
+The [G1.2 Groq adapter](AGENT_GROQ.md) restricts planning to automatic mode and the closed executable registry. It sends only the separately approved projection to a fixed HTTPS endpoint. Strict JSON output, a 32 KiB response limit, local validation and exclusion of provider reasoning apply before a plan can reach the graph. Provider-specific credentials cannot substitute for one another. Groq remains live-unverified.
 
 The coordinator revalidates injected provider results, enforces the allowlist and step budget, preserves explicit modes, and falls back locally without switching cloud providers. It preserves sanitized failure provenance. Expired deadlines prevent planning attempts. Provider cancellation is cooperative; no native model execution is present in B2.
 
@@ -83,7 +85,7 @@ B8 must test cold startup, readiness, saturation, cancellation, recovery from st
 
 ## Verification methodology
 
-Agent tests block socket connection and DNS operations. Gemini behavior is exercised through HTTPX MockTransport. Fake providers, mocked services and deterministic inputs keep automated tests free of LLM API calls and model downloads.
+Agent tests block socket connection and DNS operations. Gemini and Groq behavior is exercised through HTTPX MockTransport with synthetic credentials. Fake providers, mocked services and deterministic inputs keep automated tests free of LLM API calls and model downloads.
 
 | Test area | B2 evidence |
 | --- | --- |

@@ -84,11 +84,13 @@ backend/app/agent/
         fallback.py
         fake.py
         gemini.py
+        groq.py
 backend/tests/agent/
     conftest.py
     test_schemas.py
     test_planners.py
     test_gemini.py
+    test_groq.py
     test_langgraph.py
     test_execution.py
     test_graph.py
@@ -110,24 +112,32 @@ The fake provider supports single and multi-step proposals, clarification, image
 
 ## Optional Gemini adapter
 
-Official documentation checked on 13 December 2026 lists `gemini-3.5-flash-lite` as a stable model supporting structured output and function calling. The example configuration names it only in a comment. The configured model defaults to unset. Account-specific availability and quota have not been tested. [Model documentation](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite)
+Official documentation checked on 13 December 2026 lists `gemini-3.5-flash-lite` as a stable model supporting structured output and function calling. The example configuration names it only in a comment. The configured model defaults to unset. The B2 check covered documentation only. See the later G1 outcome below. [Model documentation](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite)
 
 The adapter uses the existing HTTPX package with the documented `v1beta/models/{model}:generateContent` REST endpoint, JSON response MIME type and `responseJsonSchema`. It sends no native tools. It validates returned JSON locally and rejects blocked, incomplete, malformed or oversized responses. Response content is capped at 32 KiB. Redirects, automatic retries and environment proxy inheritance are disabled. The API key is sent in a header and excluded from model representations and dumps. [REST reference](https://ai.google.dev/api/generate-content), [Structured output](https://ai.google.dev/gemini-api/docs/structured-output)
 
 Hosted planning requires all of agent enabled, Gemini selected, model and key configured, cloud permission, privacy approval and an explicitly reviewed `approved_cloud_query`. The local query is never copied into that field automatically. Only that approved query, language, explicit mode, image-presence flag, document profile and available tool identifiers are serialized. This boundary depends on a trusted caller providing non-sensitive text. Automated PII removal and a user consent interface are not implemented in B2.
 
-The documented free tier is limited and uses submitted content for product improvement. Unpaid-service terms prohibit submitting sensitive, confidential or personal information and describe possible human review. Paid-service terms describe different data use and limited retention. Account access requires a valid project-associated API key and compliance with applicable eligibility and regional terms. No account, key, funding, quota or retention configuration was verified through a live call. No live LLM call was made. [Pricing](https://ai.google.dev/gemini-api/docs/pricing), [Terms](https://ai.google.dev/gemini-api/terms), [API keys](https://ai.google.dev/gemini-api/docs/api-key)
+The documented free tier is limited and uses submitted content for product improvement. Unpaid-service terms prohibit submitting sensitive, confidential or personal information and describe possible human review. Paid-service terms describe different data use and limited retention. Account access requires a valid project-associated API key and compliance with applicable eligibility and regional terms. B2 performed no live provider calls or account verification. [Pricing](https://ai.google.dev/gemini-api/docs/pricing), [Terms](https://ai.google.dev/gemini-api/terms), [API keys](https://ai.google.dev/gemini-api/docs/api-key)
 
 B1 also considered OpenAI-compatible APIs, Groq and Ollama. Hosted providers require independent account, privacy and model verification. Ollama requires local memory and multilingual latency measurements. The automatic fallback is deterministic local routing. No automatic cloud-provider switch exists. English, Hindi and Tamil provider quality remains unmeasured. ChatGPT or Codex access establishes no application API budget.
+
+## G1 hosted planning evaluation
+
+The later controlled Gemini attempt returned HTTP 403. The project owner subsequently reported that the Google project was suspended. The sanitized provider response alone did not identify the cause. The Gemini adapter remains available for separately authorized evaluation.
+
+G1.2 adds [Groq planning](AGENT_GROQ.md) to the same coordinator and stateless graph. G1.3 verifies it with mocked HTTP only. The adapter uses Groq Chat Completions with a strict plan schema and the existing local validator. Neither provider is available through B5 sessions or the B6 HTTP contract. G1.4 live evaluation remains pending.
 
 ## Configuration
 
 | Setting | Default and bound |
 | --- | --- |
 | `AGENT_ENABLED` | false |
-| `AGENT_PLANNER_PROVIDER` | deterministic, with fake and gemini alternatives |
+| `AGENT_PLANNER_PROVIDER` | deterministic, with fake, gemini and groq alternatives |
 | `AGENT_MODEL` | unset, restricted Gemini identifier |
-| `GEMINI_API_KEY` | unset, optional secret |
+| `GEMINI_API_KEY` | unset, optional Gemini secret |
+| `GROQ_MODEL` | unset, only `openai/gpt-oss-120b` is approved for this adapter |
+| `GROQ_API_KEY` | unset, optional Groq secret |
 | `AGENT_PROVIDER_TIMEOUT` | 5 seconds, positive and at most 5 |
 | `AGENT_MAX_PLAN_STEPS` | 4, from 1 to 4 |
 | `AGENT_MAX_PLANNING_CALLS` | exactly 1 |
@@ -136,7 +146,7 @@ B1 also considered OpenAI-compatible APIs, Groq and Ollama. Hosted providers req
 | `AGENT_TRACING_DISABLED` | true, enabling tracing is rejected |
 | `LANGSMITH_TRACING`, `LANGCHAIN_TRACING_V2` | false in the example environment |
 
-B6 reads opt-in settings at application creation and loads the session runtime only during enabled lifespan. Direct Gemini use checks permission as well as the coordinator. Provider exceptions become bounded codes without raw exception details. The default planning deadline reserves one second after the provider budget for local fallback. Callers can supply an earlier absolute deadline. B3 separately enforces tool and execution limits. B4 shares one absolute deadline across planning and execution.
+B6 reads opt-in settings at application creation and loads the session runtime only during enabled lifespan. Both hosted adapters check permission independently of the coordinator. Provider exceptions become bounded codes without raw exception details. The default planning deadline reserves one second after the provider budget for local fallback. Callers can supply an earlier absolute deadline. B3 separately enforces tool and execution limits. B4 shares one absolute deadline across planning and execution.
 
 ## Implemented B3 execution
 

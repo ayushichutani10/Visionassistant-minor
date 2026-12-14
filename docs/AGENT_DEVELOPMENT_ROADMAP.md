@@ -2,7 +2,7 @@
 
 ## Approved phases
 
-**B1–B5 are committed. B6 has passed local review and awaits commit approval. B7–B8 are planned.** The B3 implementation checkpoint on `feat/ai-agent-development` is `5e4aa91`. The following commit, `a01bdb5`, added the original illustrations. Use the [corrected B3 architecture figures](AGENT_ARCHITECTURE.md#architecture-figures) for the current phase assignments. The diagram shows request flow. The tables below give development order.
+**B1–B6 are committed through `2f64d67`. B7–B8 are planned.** The B3 implementation checkpoint on `feat/ai-agent-development` is `5e4aa91`. The following commit, `a01bdb5`, added the original illustrations. Use the [corrected B3 architecture figures](AGENT_ARCHITECTURE.md#architecture-figures) for the current phase assignments. The diagram shows request flow. The tables below give development order.
 
 Ayushi owns the backend, ML services, agent, benchmarks and deployment. Vedant owns camera capture, voice interaction, accessibility and PWA integration. Both review the API and end-to-end results. The agent and cloud planning default to disabled. Currency recognition remains disabled and has no registered agent tool. The other capabilities can proceed independently of A2.3 training.
 
@@ -33,6 +33,10 @@ Work started at B5 commit `f5aa4a2` on a clean branch verified against live orig
 The focused B6 review reproduced the 617-test baseline. New regression cases covered strict headers and multipart fields, interrupted upload cleanup, query rejection before redirects, independent capability checks, expiry text privacy, deadline races and shutdown. Additional tests exercised concurrent admission, cancellation, deletion and retry recovery. All **642 tests passed in 9.04 seconds**, including the original 617 and 25 new cases. The [review rerun](AGENT_API_EXAMPLES.md#b6-final-review-rerun) passed all ten offline workflows with no outbound attempts. Both environments passed dependency checks. The protected inventory of 14,534 files and six historical figures remained unchanged.
 
 The [handover](AGENT_FRONTEND_INTEGRATION.md) is ready for joint review. The local frontend tracking snapshot `977df8d` includes camera and voice modules and an unregistered service worker placeholder. Reconfirm the approved frontend tip and contract with Vedant before B7. No client changes or joint device results are claimed.
+
+### G1 — Optional provider evaluation
+
+The controlled Gemini request returned HTTP 403. The project owner reported a suspended Google project. The Gemini implementation remains intact. [G1.2 and G1.3](AGENT_GROQ.md) add the optional internal Groq planner and 62 offline tests. The first 704-test run preserved the 642-test baseline and 21 Gemini cases. The pre-commit review added 19 regression cases. All 723 tests passed with zero outbound attempts. G1.4 requires separate approval and a confirmed free-tier project. Sessions and public analysis remain local. The B7 and B8 phase assignments are unchanged.
 
 ### Planned phases and acceptance criteria
 
@@ -96,7 +100,7 @@ The first B2 run exposed a test-only assumption about FastAPI route-list entries
 
 ## Outstanding validation
 
-Provider English/Hindi/Tamil quality, exact account quota, latency, paid access and configured retention remain unmeasured. The model identifier is configurable and defaults to unset. Official documentation supports the optional example model and structured REST interface, but no live endpoint was called.
+Provider English/Hindi/Tamil quality, exact account quota, latency, paid access and configured retention remain unmeasured. Hosted model identifiers default to unset. Groq generation and a successful Gemini response remain unverified.
 
 The B1 frontend snapshot is historical. B3 verified image ownership within one request. B5 verifies cross-turn ownership and evidence lifetime internally. B6 provides capability discovery. Device accessibility remains open.
 

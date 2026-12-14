@@ -13,7 +13,7 @@ from ..services.expiry import spoken_expiry
 from .execution_models import (
     DetectionObservation, ExpiryObservation, OCRObservation, StepExecution,
 )
-from .schemas import ClarificationCode, Goal, StrictModel
+from .schemas import ClarificationCode, Goal, ProviderName, StrictModel
 
 Status = Literal["completed", "partial", "no_result", "clarification_required", "image_required",
                  "recapture_required", "unsupported", "unavailable", "timeout", "cancelled", "error"]
@@ -43,7 +43,7 @@ class Response(StrictModel):
     clarification: ClarificationCode | None = None
     recapture: Recapture | None = None
     error_code: str | None = None
-    planner: Literal["fake", "gemini", "deterministic"] | None = None
+    planner: ProviderName | None = None
     fallback_reason: str | None = None
     processing_time_ms: float = Field(default=0, ge=0, allow_inf_nan=False)
 

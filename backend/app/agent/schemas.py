@@ -14,6 +14,7 @@ AVAILABLE_TOOLS: tuple[ToolIdentifier, ...] = (
     "detect_objects", "read_text", "check_expiry", "assess_image_quality"
 )
 PlannerAction = Literal["execute", "clarify", "request_image", "unsupported"]
+ProviderName = Literal["deterministic", "fake", "gemini", "groq"]
 ProviderStatus = Literal["ok", "unavailable", "timeout", "invalid_output", "refused"]
 ClarificationCode = Literal[
     "missing_query", "ambiguous_query", "conflicting_intents", "missing_image",
@@ -143,8 +144,8 @@ class AgentPlan(StrictModel):
 
 class PlanResult(StrictModel):
     status: ProviderStatus
-    provider: Literal["deterministic", "fake", "gemini"]
-    model: str | None = Field(default=None, max_length=128, pattern=r"^[A-Za-z0-9._-]+$")
+    provider: ProviderName
+    model: str | None = Field(default=None, max_length=128, pattern=r"^([A-Za-z0-9._-]+|openai/gpt-oss-120b)$")
     plan: AgentPlan | None = None
     error_code: ErrorCode | None = None
     fallback_from: ProviderStatus | None = None
