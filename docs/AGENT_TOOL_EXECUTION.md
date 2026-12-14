@@ -1,6 +1,8 @@
-# Phase B3 — local ML tool execution
+# Phase B3 — ML tool adapters and bounded execution
 
-Development record: 14 December 2026, macOS arm64, Python 3.11.18. B3 starts from clean `feat/ai-agent-development` at `a15938001c6f913ebf7ed7cfcd367949dc4f325a`. Changes are intentionally uncommitted for manual review. Ayushi owns the backend, ML service integration, agent execution design and verification; Vedant's frontend implementation is unchanged.
+This record covers the 14 December 2026 B3 verification on macOS arm64 with Python 3.11.18. Work started from the clean B2 checkpoint `a15938001c6f913ebf7ed7cfcd367949dc4f325a` on `feat/ai-agent-development`. The B3 implementation was committed as `5e4aa91d609e7b1f842ad2746664cd31e65caada`. Ayushi owns the backend, ML service integration, agent execution design and verification. Vedant's frontend implementation was unchanged.
+
+Use the [corrected B3 checkpoint figures](AGENT_ARCHITECTURE.md#architecture-figures) for the report. The original figures preserved at `a01bdb5` show the earlier phase assignments. The results below are the B3 development record.
 
 ## Implementation and scope
 
@@ -49,7 +51,7 @@ An expiry-only user request still requires two plan steps: reading and date reso
 
 The default pool has two workers across ordinary engine instances and no unbounded submission queue. A full pool immediately returns `execution_busy`; the engine does not retry. Trusted test/lifecycle injection can supply a pool, but application code must reuse one bounded pool rather than instantiate one for every request. The bound is per process, not a distributed deployment limit.
 
-The total execution limit is 15 seconds. Trusted `ExecutionLimits` can lower limits; an absolute monotonic deadline can only shorten the execution budget. B4 must carry one turn deadline across planning, execution and response handling. Preprocessing is performed before execution at trusted ingress and is not included in these execution timings. Its factory is synchronous and must run off the event loop under bounded admission in a future async endpoint.
+The total execution limit is 15 seconds. Trusted `ExecutionLimits` can lower limits. An absolute monotonic deadline can only shorten the execution budget. B4 must carry one turn deadline across planning, execution and deterministic multilingual response composition. Preprocessing happens before execution at trusted ingress and is excluded from the B3 execution timings. B6 must run the synchronous preparation factory off the event loop under bounded admission.
 
 Cancelling an await cannot terminate Tesseract, Torch or another synchronous call. The underlying future remains live, the image lease remains valid and the worker slot remains occupied. The returned observation is null for that cancelled/timed-out step, and late native results are discarded. B3 does not forcibly stop a hung worker or guarantee shutdown time. Cancelled execution returns a structured result rather than propagating `CancelledError` once handled; B4 must respect that terminal outcome.
 
@@ -115,4 +117,14 @@ Omit `--warmup-detection` to test a first-use native startup against unchanged t
 
 All 14,531 ignored dataset/model artifacts matched the prior B2 SHA-256/size/mtime inventory before B3. The B3 inventory also includes three tracked `.gitkeep` files. All 14,534 files, their filenames, hashes, sizes and modification times match the final snapshot. The original `.venv` package freeze is unchanged. The protected currency branch still points to `a05c6ce7a81bbb97e4315014381ae521bff43c6f`. No review decisions, manifest, dataset eligibility rule, model weight or training state was changed. This is B3 preservation evidence, not historical assisted-ledger verification.
 
-B3 is ready for manual review and B4 integration design. Before user-facing operation, define startup readiness/warmup and stuck-worker health policy, compose one overall turn deadline, implement later session/owner controls and bounded upload admission, and independently evaluate performance, photographed inputs and accessibility. Currency remains separately blocked on dataset rights/coverage, independent validation and an approved model release; B3 adds no currency execution path. Production graph orchestration, public endpoints, session memory and frontend integration are not implemented here.
+## Planned integration after B3
+
+| Phase | Requirements at the executor boundary |
+| --- | --- |
+| B4 | The LangGraph root must use the existing allowlist, worker pool and deadlines. Stop on terminal cancellation even with partial results. Use deterministic English, Hindi and Tamil templates to communicate validated observations, uncertainty, clarification and recapture guidance. |
+| B5 | Manage conversational context, session ownership, revisions and image lifetime separately. Bind any allowed follow-up to the correct image version. Retakes invalidate stale results. Never reuse a consumed image context. |
+| B6 | Integrate the public agent API with bounded upload admission, capability checks, sanitized errors and tests for cancellation and partial responses. Preserve the existing analysis API. |
+| B7 | Connect the frontend to that contract, including retakes and accessible speech and text. A browser cancellation cannot free a native worker. |
+| B8 | Verify startup readiness and warmup policy, stuck-worker recovery, restart, shutdown and deployment limits. Independently evaluate latency, memory, concurrency, photographed inputs and accessibility. Retain the cold-start failure in the academic record. |
+
+Currency recognition remains disabled. B3 provides no currency execution path. The [roadmap](AGENT_DEVELOPMENT_ROADMAP.md#b8-verification-and-release-requirements) retains independent dataset, model release, rejection and runtime authorization requirements.

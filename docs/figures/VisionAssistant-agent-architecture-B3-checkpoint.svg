@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1528" viewBox="0 0 1080 1528"
+     role="img" aria-labelledby="title description" lang="en">
+  <title id="title">VisionAssistant agent architecture at the B3 checkpoint</title>
+  <desc id="description">B2 implements the agent foundation and planning. B3 implements tool adapters and bounded execution. Currency recognition is disabled. The remaining stages are planned. B6 will integrate the public agent API. The B4 LangGraph root agent will validate requests and use B5 conversational context for follow-up questions. Planning defaults to the local planner. If optional Gemini planning fails, the local planner takes over. Gemini can receive an approved query and limited metadata. Images and extracted text stay local. Both paths lead to plan validation. The executor runs selected tools within four steps, two model inferences and 15 seconds. Expiry checks reuse OCR text from the same request. YOLO detects objects independently. B4 will use deterministic multilingual response composition to report validated observations and uncertainty in English, Hindi or Tamil.</desc>
+  <defs>
+    <style>
+      text { font-family: Arial, Helvetica, sans-serif; fill: #142d45; }
+      .brand { font-size: 23px; font-weight: 700; letter-spacing: .1px; }
+      .meta { font-size: 18px; font-weight: 700; letter-spacing: 2.1px; fill: #465c70; }
+      .heading { font-size: 50px; font-weight: 700; letter-spacing: -1.6px; }
+      .label { font-size: 28px; font-weight: 700; letter-spacing: -.4px; }
+      .small { font-size: 22px; fill: #354f64; }
+      .key { font-size: 20px; font-weight: 600; }
+      .tool { font-size: 26px; font-weight: 700; }
+      .built { fill: #eff9f7; stroke: #08766f; stroke-width: 2.5; }
+      .planned { fill: #f6f4fe; stroke: #6653a5; stroke-width: 2.5; stroke-dasharray: 10 6; }
+      .purpose { fill: #56458f; }
+      .phase { font-size: 21px; font-weight: 700; letter-spacing: 1.4px; fill: #56458f; }
+      .stage { font-size: 25px; font-weight: 700; fill: #45317f; }
+      .route { fill: none; stroke: #466175; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+      .forward { marker-end: url(#arrow); }
+      .symbol { fill: none; stroke: #086e68; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+      .onDark { fill: #fff; }
+    </style>
+    <marker id="arrow" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0 0 12 6 0 12 3.2 6Z" fill="#466175"/>
+    </marker>
+    <marker id="fallback" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0 0 12 6 0 12 3.2 6Z" fill="#964511"/>
+    </marker>
+  </defs>
+  <rect width="1080" height="1528" fill="white"/>
+  <g aria-hidden="true">
+    <g class="symbol" transform="translate(52 30)">
+      <path d="M0 16Q18 -5 36 16Q18 37 0 16Z"/>
+      <circle cx="18" cy="16" r="6" fill="#086e68"/>
+    </g>
+    <text x="101" y="54" class="brand">VisionAssistant</text>
+    <text x="1028" y="53" class="meta" text-anchor="end">TARGET DESIGN  /  PHASE B3 CHECKPOINT</text>
+    <text x="50" y="116" class="heading">Agent architecture</text>
+    <rect x="634" y="92" width="34" height="22" rx="5" class="built"/>
+    <text x="680" y="110" class="key">Implemented</text>
+    <rect x="856" y="92" width="34" height="22" rx="5" class="planned" style="stroke-dasharray:6 3"/>
+    <text x="903" y="110" class="key">Planned</text>
+    <path d="M52 144H1028" stroke="#d4dfe5" stroke-width="2"/>
+  </g>
+  <!-- The image remains local. Arrows indicate control flow. -->
+  <g class="route">
+    <path class="forward" d="M540 229V252H192V272"/>
+    <path class="forward" d="M333 333H389"/>
+    <path class="forward" d="M687 333H743"/>
+    <path class="forward" d="M747 351H691"/>
+    <path d="M540 392V420"/>
+    <path class="forward" d="M540 420H246V446"/>
+    <path class="forward" d="M540 420H834V446"/>
+    <path d="M246 558V584H834V558"/>
+    <path class="forward" d="M540 584V609"/>
+    <path class="forward" d="M540 711V749"/>
+    <path d="M540 849V876"/>
+    <path class="forward" d="M540 876H186V904"/>
+    <path class="forward" d="M540 876H894V904"/>
+    <path class="forward" d="M320 971H402"/>
+    <path d="M186 1036V1063H894V1036"/>
+    <path class="forward" d="M540 1036V1089"/>
+    <path class="forward" d="M540 1189V1230"/>
+    <path class="forward" d="M540 1331V1360"/>
+  </g>
+  <g text-anchor="middle">
+    <rect x="266" y="163" width="548" height="66" rx="33" fill="#142d45"/>
+    <g transform="translate(322 178)" stroke="#fff" stroke-width="2.8" fill="none" stroke-linejoin="round">
+      <path d="M4 10H11L15 4H27L31 10H38Q41 10 41 14V30Q41 34 37 34H4Q1 34 1 31V13Q1 10 4 10Z"/>
+      <circle cx="21" cy="21" r="7"/>
+    </g>
+    <text x="568" y="205" class="label onDark">User query + camera image</text>
+    <g id="public-agent-api">
+      <rect x="52" y="277" width="280" height="115" rx="16" class="planned"/>
+      <text x="192" y="307" class="phase">B6</text>
+      <text x="192" y="341" class="stage">Public agent API</text>
+      <text x="192" y="370" class="stage">integration</text>
+    </g>
+    <g id="root-agent">
+      <rect x="394" y="277" width="292" height="115" rx="16" class="planned"/>
+      <text x="540" y="307" class="phase">B4</text>
+      <text x="540" y="341" class="stage">LangGraph</text>
+      <text x="540" y="370" class="stage">orchestration</text>
+    </g>
+    <g id="conversational-context">
+      <rect x="748" y="277" width="280" height="115" rx="16" class="planned"/>
+      <text x="888" y="307" class="phase">B5</text>
+      <text x="888" y="341" class="stage">Conversational</text>
+      <text x="888" y="370" class="stage">context</text>
+    </g>
+    <rect x="52" y="451" width="388" height="107" rx="16" class="built"/>
+    <text x="246" y="495" class="label">Local planner</text>
+    <text x="246" y="531" class="small">Default and explicit modes</text>
+    <rect x="640" y="451" width="388" height="107" rx="16" class="built"/>
+    <text x="834" y="495" class="label">Optional Gemini</text>
+    <text x="834" y="531" class="small">Approved query + metadata</text>
+    <text x="540" y="485" class="key" style="fill:#89400f">Fallback</text>
+    <path d="M628 504H452" stroke="#964511" stroke-width="3" fill="none" marker-end="url(#fallback)"/>
+    <text x="540" y="536" class="small" style="fill:#89400f">on failure</text>
+    <rect x="178" y="614" width="724" height="97" rx="16" class="built"/>
+    <text x="540" y="654" class="label">B2 · Agent foundation and planning</text>
+    <text x="540" y="688" class="small">Validate the plan, allowed tools, arguments and dependencies.</text>
+    <rect x="178" y="754" width="724" height="95" rx="16" class="built"/>
+    <text x="540" y="794" class="label">B3 · Tool adapters and bounded execution</text>
+    <text x="540" y="828" class="small">Up to 4 steps · 2 model inferences · 15 seconds</text>
+    <rect x="52" y="909" width="268" height="127" rx="16" class="built"/>
+    <g class="symbol" transform="translate(168 926)">
+      <path d="M0 9V0H9M27 0H36V9M0 19V28H9M27 28H36V19M8 9H28M8 15H28M8 21H21"/>
+    </g>
+    <text x="186" y="988" class="tool">OCR</text>
+    <text x="186" y="1018" class="small">Extract text</text>
+    <rect x="406" y="909" width="268" height="127" rx="16" class="built"/>
+    <g class="symbol" transform="translate(524 925)">
+      <rect x="0" y="4" width="32" height="28" rx="4"/>
+      <path d="M8 0V9M24 0V9M0 13H32M8 20H11M16 20H19M8 26H11"/>
+    </g>
+    <text x="540" y="988" class="tool">Expiry check</text>
+    <text x="540" y="1018" class="small">Reuse OCR text</text>
+    <rect x="760" y="909" width="268" height="127" rx="16" class="built"/>
+    <g class="symbol" transform="translate(876 925)">
+      <path d="M0 9V0H9M27 0H36V9M0 21V30H9M27 30H36V21"/>
+      <rect x="9" y="7" width="18" height="16" rx="2"/>
+    </g>
+    <text x="894" y="988" class="tool">YOLO11n</text>
+    <text x="894" y="1018" class="small">Detect objects</text>
+    <rect x="178" y="1094" width="724" height="95" rx="16" class="built"/>
+    <text x="540" y="1134" class="label">Observation aggregation</text>
+    <text x="540" y="1168" class="small">Keep valid results, warnings and uncertainty.</text>
+    <rect x="130" y="1235" width="820" height="96" rx="16" class="planned"/>
+    <text x="540" y="1275" class="label purpose">B4 · Deterministic multilingual response composition</text>
+    <text x="540" y="1309" class="small">Use templates to report what the tools found and what remains unclear.</text>
+    <rect x="213" y="1365" width="654" height="62" rx="31" fill="#142d45"/>
+    <text x="540" y="1405" class="label onDark" style="word-spacing:15px">English / Hindi / Tamil</text>
+    <g id="currency-disabled">
+      <rect x="335" y="1443" width="410" height="42" rx="21" fill="#fff3e6" stroke="#ab571a" stroke-width="1.5"/>
+      <g stroke="#874012" stroke-width="2.5" fill="none">
+        <circle cx="375" cy="1464" r="11"/>
+        <path d="M367.5 1456.5L382.5 1471.5"/>
+      </g>
+      <text x="557" y="1472" class="small" style="font-weight:700;fill:#793609">Currency recognition disabled</text>
+    </g>
+    <text x="540" y="1514" class="small" style="font-size:20px">Images and extracted text stay local. Gemini is off by default.</text>
+  </g>
+</svg>

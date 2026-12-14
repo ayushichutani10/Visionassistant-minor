@@ -1,5 +1,9 @@
 # Agent interface and proposed HTTP contract
 
+**Implemented through B3.** The B2 planner and B3 executor are internal interfaces. The existing `POST /api/v1/analyze` remains available. There is no public agent route, production graph, agent response composer or session store. Currency recognition remains disabled.
+
+**Planned integration.** Under the [approved roadmap](AGENT_DEVELOPMENT_ROADMAP.md#planned-phases-and-acceptance-criteria), B4 will orchestrate tools and compose responses, B5 will manage conversational context, B6 will integrate the public agent API, B7 will connect the frontend and B8 will verify release readiness.
+
 ## B2 implemented interface
 
 B2 exposes an internal asynchronous planning interface. `plan_request(context, settings, allowed_tools=..., provider=..., deadline=...)` returns a strict `PlanResult`. Provider adapters implement `plan(planner_context, allowed_tools, deadline)`. B3 adds the separate internal execution interface described below.
@@ -29,9 +33,15 @@ A hypothetical reading-plus-expiry proposal has this shape. It is test data, not
 
 `POST /api/v1/analyze` retains its existing contract. Explicit modes, response-language versus OCR-profile behavior, envelopes and HTTP codes are unchanged. No agent route is registered through B3. The existing frontend can continue using the Phase 3.8 handover. [Existing API](API_CONTRACT.md) · [Frontend handover](FRONTEND_INTEGRATION.md)
 
-## B9 proposed chat endpoint
+## B4 and B5 planned inputs to the API
 
-`POST /api/v1/agent/chat` will accept multipart data with one optional image and at most eight text fields. This is a design awaiting implementation and contract tests.
+B4 will use one LangGraph root and deterministic templates to turn validated observations or guidance into response text, spoken text and language-tagged speech segments. It must handle partial results, unsupported requests, clarification, recapture and cancellation within one turn deadline. Keep English, Hindi and Tamil response preferences separate from the OCR language profile. Preserve source scripts and uncertainty.
+
+B5 will bind follow-up questions, pending clarification, image versions, results and bounded history to the session owner. Check revisions and expiry before reuse. Retakes invalidate earlier image references and stale work. The B6 handler must verify the caller's capability before accessing existing session data.
+
+## B6 proposed chat endpoint
+
+The proposed `POST /api/v1/agent/chat` accepts multipart data with one optional image and at most eight text fields. B6 must register the route, test the new contract and pass existing `/api/v1/analyze` regression tests. Internet exposure depends on the B8 deployment checks.
 
 | Field | Proposed contract |
 | --- | --- |
@@ -45,7 +55,7 @@ A hypothetical reading-plus-expiry proposal has this shape. It is test data, not
 | `ocr_languages` | Optional supported document-language list |
 | `clarification_id` | Optional reference to the pending question |
 
-Reject simultaneous image and image reference. Reuse recent context only when the target image is clear. Existing sessions require a server-issued capability in a header, provisionally `X-Agent-Session-Token`. A session ID alone grants no access. B9 must define secure capability issuance and CORS exposure. Internet deployment additionally requires authentication and rate limiting.
+Reject simultaneous image and image reference. Reuse recent context only when the target image is clear. Existing sessions require a server-issued capability in a header, provisionally `X-Agent-Session-Token`. A session ID alone grants no access. B6 must define secure capability issuance and CORS exposure. Enforce upload size, field, file and dimension limits before admitting work. Bound concurrent validation and preprocessing off the event loop. Internet deployment additionally requires authentication and rate limiting.
 
 The proposed response includes `schema_version`, `request_id`, `session_id`, `revision`, `status`, `language`, `response_text`, `spoken_response`, `speech_segments`, `image_ref`, `tool_results`, `confidence`, `uncertainty`, `clarification`, `recapture`, `error` and `processing_time_ms`.
 
@@ -77,7 +87,7 @@ Do not combine detection and OCR scores into a fabricated overall probability. E
 | 504 | Deadline exceeded without usable output |
 | 500 | Unexpected sanitized failure |
 
-Use no-store responses. Return useful partial results when possible. Identical retries within the bounded idempotency window reuse a completed response. Browser cancellation does not establish that native inference stopped.
+Use no-store responses. Return useful partial results when possible. Identical retries within the bounded idempotency window reuse a completed response. Browser cancellation does not establish that native inference stopped. B6 must test cancellation, busy workers, stale references and responses with no usable evidence. Map the internal outcomes to the public status and error fields without exposing native exceptions or serializing the internal result wholesale.
 
 ## Implemented B3 internal execution contract
 
@@ -97,14 +107,20 @@ These deadlines are enforced in B3. `ExecutionLimits` can lower them, with a max
 
 `ExecutionResult` contains `status`, ordered `steps`, sanitized `error_code`, optional planning `clarification_code` and total `processing_time_ms`. Each `StepExecution` contains `step_id`, `tool`, `status`, typed `observation` or null, duration, error code and preceding dependency outcomes (`satisfied`/`failed`). Observations contain the original typed service data, available confidence, warnings and image quality. No `spoken_response` or generated assistant prose is exposed. Expiry confidence remains null.
 
-Step statuses are `ok`, `no_result`, `clarification_required`, `unavailable`, `timeout`, `cancelled`, `dependency_failed` and `error`. Aggregate statuses additionally include `partial_success` and `image_required`. Successful computation does not imply a usable expiry date or safe navigation: inspect domain results and warnings. Empty OCR is a completed dependency, allowing expiry to return `no_readable_text`. An OCR error/timeout blocks expiry. Successful independent steps survive another tool's failure.
+Steps and aggregate results share the statuses `ok`, `no_result`, `clarification_required`, `unavailable`, `timeout`, `cancelled` and `error`. Only a step can report `dependency_failed`. Only an aggregate result can report `partial_success` or `image_required`.
+
+Successful execution cannot establish that an expiry date is readable or a path is safe. Inspect domain results and warnings. Empty OCR is a completed dependency, allowing expiry to return `no_readable_text`. An OCR error or timeout blocks expiry. Successful independent steps survive another tool's failure.
 
 Cancellation while waiting returns a structured terminal result, preserving prior evidence when present; callers must inspect `cancelled`/`partial_success` and `error_code`. It intentionally does not propagate task cancellation after the executor has started handling a step. Unstarted tasks remain the caller's responsibility. B4 must accommodate this behavior when handling graph or request cancellation.
 
-The internal result may contain sensitive OCR text and must not be logged, persisted or sent to providers. This is not the B9 HTTP response contract. [Execution ownership and evidence](AGENT_TOOL_EXECUTION.md)
+The internal result may contain sensitive OCR text and must not be logged, persisted or sent to providers. B6 must select only the fields authorized for the requesting owner. [Execution ownership and evidence](AGENT_TOOL_EXECUTION.md)
 
-## Vedant's integration responsibilities
+## B7 planned frontend integration
 
 Send final transcripts once, bind image references to captured JPEG Blobs, preserve explicit `/analyze` modes, and handle clarification and recapture. Store capabilities in memory, update references after retakes and exclude API data from PWA caches. Speak the returned response once, keep visible results and raw OCR, support typed input and image picking, and provide controls for speech cancellation and repetition. Coordinate live regions with speech to avoid duplicate announcements.
 
-Review the newer frontend tip before implementation. Browser permissions, voice availability, secure camera access, keyboard navigation, screen-reader behavior and PWA lifecycle require joint device testing. They were not measured during B2.
+Review the approved frontend tip with Vedant before B6 contract agreement and B7 implementation. Browser permissions, voice availability, secure camera access, keyboard navigation, screen-reader behavior and PWA lifecycle require joint device testing. These checks remain open at B3.
+
+## B8 planned release verification
+
+Repeat backend and client contract checks under load and after restart. Verify HTTPS, authentication, rate limits, secret handling, CORS, cache exclusions, session cleanup, worker recovery, shutdown and rollback. Record accessibility results, performance measurements, limitations and team approval before deployment. [Safety and privacy requirements](AGENT_SAFETY_DESIGN.md)

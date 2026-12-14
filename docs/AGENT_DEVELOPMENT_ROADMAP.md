@@ -1,27 +1,56 @@
 # Agent development roadmap
 
-## Phase boundaries
+## Approved phases
 
-B1 approved a LangGraph root orchestrator, deterministic ML tools, optional Gemini evaluation and local fallback. B2 implements the planning foundation on `feat/ai-agent-development`, based on `f7aa3619cd3b17f72508db0124e1bb62f9740a8f`. This work has no dependency on A2.3 training. Currency integration remains conditional on independent validation.
+**B1–B3 are complete. B4–B8 are planned.** The implementation checkpoint on `feat/ai-agent-development` is `5e4aa91`. The following commit, `a01bdb5`, added the original illustrations. Use the [corrected B3 architecture figures](AGENT_ARCHITECTURE.md#architecture-figures) for the current phase assignments. The diagram shows request flow. The tables below give development order.
 
-Ayushi owns backend implementation and verification. Vedant owns frontend camera, voice, accessibility and PWA integration. Both review the eventual API and end-to-end tests. Complexity estimates below are qualitative engineering estimates.
+Ayushi owns the backend, ML services, agent, benchmarks and deployment. Vedant owns camera capture, voice interaction, accessibility and PWA integration. Both review the API and end-to-end results. The agent and cloud planning default to disabled. Currency recognition remains disabled and has no registered agent tool. The other capabilities can proceed independently of A2.3 training.
 
-| Phase | Objective and expected files | Dependencies and implementation tasks | Acceptance and tests | Complexity |
-| --- | --- | --- | --- | --- |
-| B1 | Architecture audit and proposed four agent documents | Inspect branches, existing contracts, frameworks, providers and safety | Read-only report and verified baseline | Completed |
-| B2 | Planning foundation in `agent/config.py`, `schemas.py`, `planner.py`, `providers/`, `tests/agent/`, optional requirements and four docs | Approved core branch, isolated dependency resolution, strict plans, fake and local planners, optional Gemini, graph smoke test | Validated proposals, zero ML execution or live LLM calls, cloud off by default, preserved backend tests | Medium |
-| B3 | Implemented internal ML adapters, registry, evidence schemas, image ownership and bounded executor | B2 checkpoint `a159380`; existing OCR, YOLO and shared expiry helper; no new dependencies | One prepared image, one OCR inference for expiry, 89 new deterministic tests, real-service evidence and cold-start limitation recorded | Complete for manual review |
-| B4 | Root orchestration in `agent/graph.py` and planner/policy extensions | B2–B3 review. Explicit graph nodes, shared planning/execution deadline, existing executor, cancellation/partial-result transitions | Preserve B3 allowlist and leases, one root, trace suppression, bounded termination and evidence-only composition | High |
-| B5 | `agent/sessions.py`, `images.py`, state schemas | B4. Capabilities, ownership, revisions, bounded history, image references, TTL and idempotency | Follow-ups and replacement images work, session isolation and fake-clock cleanup pass, concurrent stale writes fail | High |
-| B6 | `agent/responses.py`, multilingual templates and tests | B4–B5. Existing normalization/localization, source scripts and speech segments | English/Hindi/Tamil fixtures, explicit preference, independent OCR profile and native-speaker review | Medium–high |
-| B7 | Quality policy and clarification graph transitions | B3–B6. Recapture, ambiguous targets, image replacement and stale observations | Actionable missing/poor-image responses, retakes invalidate prior work, no unsupported text/object association | Medium |
-| B8 | Safety policy, reliability tests and safety documentation | Controls begin in B2. Consolidate evidence checks, injection handling, timeouts, isolation and admission limits | Safety fixtures pass, privacy tests pass, resource cleanup and worker limits measured, accessibility review | High |
-| B9 | `agent/api.py`, route registration, API tests and Vedant-owned client adapter | B5–B8 and reviewed frontend tip. Multipart contract, session capability, errors, cancellation and speech integration | Existing API regressions pass, new contract passes, joint camera/voice/keyboard/screen-reader checks | High |
-| B10 | Validated currency tool and policy tests | Independent dataset rights, coverage, validation/calibration and approved model release plus runtime enablement | Disabled path remains tested, enabled path uses only approved release, rejection behavior preserved | High, independently blocked |
-| B11 | Agent benchmark runner and expanded tests | B2–B9. Include B10 when ready. Measure task success, language quality, latency, memory, concurrency and cost | Reproducible sample counts and environment, no regressions, no paid calls in CI, justified resource limits | High |
-| B12 | Deployment configuration and academic records | B8–B11. HTTPS, authentication, rate limits, secret management, cleanup and rollback | Fresh environment, restart/shutdown tests, evidence and limitations, team approval | High |
+### Completed milestones
 
-B11 and B12 can deliver the other agent capabilities while currency remains unavailable. B2 does not expose an HTTP endpoint, create memory stores, execute tools or provide a production graph.
+| Phase | Delivered work | Evidence |
+| --- | --- | --- |
+| B1 — Architecture planning and repository audit | Reviewed branches, existing contracts, frameworks, providers and safety. Selected one LangGraph root, deterministic ML tools, optional Gemini evaluation and local fallback. Proposed four agent documents. | Read-only audit and 218-test baseline on the approved core backend at `f7aa3619cd3b17f72508db0124e1bb62f9740a8f`. [Architecture decisions](AGENT_ARCHITECTURE.md) |
+| B2 — Agent foundation and safe planning | Isolated dependency resolution, optional requirements, four documents, strict schemas, configuration, local and fake planners, optional Gemini and agent tests. [Implemented package](AGENT_ARCHITECTURE.md#implemented-package) | `a159380` passed 312 tests including the LangGraph compatibility check. Planning executed no ML tools and made no live LLM calls. |
+| B3 — ML tool adapters and bounded execution | Registry, typed evidence, image ownership, shared expiry helper, OCR and YOLO adapters, deadlines and bounded workers. No new dependencies. | `5e4aa91` passed 401 tests including 89 new cases. One prepared image per execution and one OCR inference for expiry. [Real-service checks and cold-start limitation](AGENT_TOOL_EXECUTION.md#real-service-verification-and-measurements) |
+
+### Planned phases and acceptance criteria
+
+| Phase | Scope and dependencies | Evidence required for completion |
+| --- | --- | --- |
+| B4 — LangGraph orchestration and deterministic multilingual response composition | Review B2–B3 and connect the planner and executor in `agent/graph.py`. Extend planning and policy checks. Reuse existing normalization and localization in `agent/responses.py` for deterministic templates, clarification and recapture guidance. | Test one root, explicit nodes, disabled tracing, bounded termination, a shared turn deadline, cancellation, partial results and preserved worker leases. Use English, Hindi and Tamil fixtures and native-speaker review to verify evidence, explicit language preference, independent OCR profiles, source scripts and speech segments. |
+| B5 — Conversational context and session management | Extend B4 with `agent/sessions.py`, `agent/images.py` and state schemas. Bind image references and results to owners and revisions. Limit history, lifetime, active turns, memory and the retry window. | Test follow-ups, clarification replies, ambiguous targets, replacement images and session isolation. Verify expiry and cleanup with fake clocks. Reject concurrent stale writes and invalidate stale work after retakes. |
+| B6 — Public agent API integration | Connect B4 and B5 through `agent/api.py`, route registration and the [proposed HTTP contract](AGENT_API_CONTRACT.md#b6-proposed-chat-endpoint). Review the frontend tip and agree on the contract with Vedant. | Pass the new contract tests and existing `/api/v1/analyze` regression suite. Test multipart limits, bounded preprocessing, capabilities, revisions, retries, cancellation, partial responses, localized errors and privacy. Verify safety and admission checks before connecting a client. |
+| B7 — Frontend agent integration | Connect Vedant's client adapter to the tested B6 contract on a reviewed integration branch. Cover camera and image selection, voice and typed requests, speech, clarification, retakes and PWA behavior. | Run joint device tests for browser permissions, secure camera access, voice availability, keyboard navigation, screen readers, repeat/cancel controls, focus, caching and accessible error recovery. |
+| B8 — Final testing, reliability and deployment readiness | Consolidate safety policy, tests and documentation across B2–B7. Run the benchmark suite, verify deployment configuration and complete the academic record. | Require regression, privacy, accessibility, load and lifecycle evidence, reproducible measurements, documented limitations, a tested rollback and team approval before deployment. |
+
+B6 defines the public interface. Internet exposure still requires the safety, reliability and deployment checks below. Earlier phases enforce their own controls as they are introduced.
+
+## Previous roadmap mapping
+
+The former twelve-phase plan is retained here for traceability. Complexity estimates describe the original work packages.
+
+| Previous phase and estimate | Revised phase | Requirements carried forward |
+| --- | --- | --- |
+| B1 audit, B2 planning (medium), B3 execution | B1–B3 respectively | Preserve the completed milestones, branch and dependency decisions, tests and measured limitations below. |
+| B4 orchestration (high) | B4 | Keep the allowlist, explicit graph transitions, shared deadlines, cancellation and evidence checks. |
+| B5 sessions (high) | B5 | Preserve ownership, revisions, bounded context, expiry, idempotency and cleanup. |
+| B6 multilingual responses (medium–high) | B4 | Compose text and speech from verified evidence. B5 carries language preferences across turns. B7 verifies playback. |
+| B7 quality and clarification (medium) | B4–B8 | B4 requests clarification for missing or poor images and avoids linking text to objects without evidence. B5 invalidates stale observations. B6 returns guidance. B7 handles recapture. B8 measures false recapture rates. |
+| B8 safety and reliability (high) | B2–B7 controls, B8 verification | Preserve injection defenses, evidence validation, timeouts, isolation, admission limits, cleanup, worker measurements and accessibility review. |
+| B9 API and client integration (high) | B6 and B7 | B6 owns the server contract and regression tests. B7 owns the client adapter and joint accessibility tests. |
+| B10 validated currency (high, independently blocked) | B8 disabled-path checks and separate release decision | Retain the conditional tool, policy, validation and rejection requirements below. No phase authorizes enablement. |
+| B11 benchmarks (high) | B8 | Keep the benchmark runner, expanded tests, resource measurements and reproducibility requirements. |
+| B12 deployment and academic records (high) | B8 | Keep deployment configuration, release checks, experimental evidence, limitations, rollback and team approval. |
+
+### B8 verification and release requirements
+
+- Exercise the [safety and privacy controls](AGENT_SAFETY_DESIGN.md) across all integrated paths. Test untrusted OCR, fabricated evidence, stale images, timeouts, isolation, resource cleanup, concurrent admission and accessibility on target devices.
+- Measure task success and language quality on independent photographs, cold and warm latency, memory, concurrency and cost. Record sample counts, environment and methods. Require no regressions against the baseline, justify resource limits and keep paid calls out of CI. Distinguish local fixtures and proposed budgets from independent deployment evidence.
+- Verify startup readiness, worker health and recovery from stuck inference, shutdown and restart in a fresh environment. Measure the cost of process isolation if hard cancellation is required. Test global limits across processes and cleanup after cancellation.
+- Verify HTTPS, authentication, rate limits, secret management, cleanup and rollback. Preserve the results and limitations for the academic report and obtain team approval before deployment.
+
+**Currency release remains conditional.** B8 must test that currency stays disabled. The former B10 enablement cannot safely be scheduled within B1–B8. A separate decision requires documented dataset rights and coverage, independent validation and calibration, an approved model release and explicit runtime authorization. If approved later, implement the validated tool and policy tests, restrict loading to the approved release, retain a null denomination on rejection and include currency in benchmarks. Other capabilities can complete B8 while currency remains unavailable.
 
 ## B2 dependency and preservation evidence
 
@@ -52,9 +81,9 @@ The first B2 run exposed a test-only assumption about FastAPI route-list entries
 
 Provider English/Hindi/Tamil quality, exact account quota, latency, paid access and configured retention remain unmeasured. The model identifier is configurable and defaults to unset. Official documentation supports the optional example model and structured REST interface, but no live endpoint was called.
 
-Future frontend work must inspect the newer frontend branch. Session isolation, persisted image lifecycle, API capabilities and assistive-device accessibility belong to their designated phases. Request-scoped image ownership and native worker timeout behavior are now implemented and tested in B3. Preserve the distinctions between proposed budgets, developer fixtures and independent deployment evidence in the academic report.
+The B1 frontend snapshot needs review against Vedant's approved tip before B6 contract integration and B7 client work. B3 verified image ownership within one request. Cross-turn ownership, image lifetime, API capabilities and device accessibility still require the B5–B8 checks above.
 
-B2 was committed as `a15938001c6f913ebf7ed7cfcd367949dc4f325a`. The approved B3 work starts from that clean checkpoint and remains uncommitted for manual review. No branch switch, merge, rebase, currency change or frontend change was performed.
+B2 was committed as `a15938001c6f913ebf7ed7cfcd367949dc4f325a`. B3 started from that clean checkpoint and was committed as `5e4aa91d609e7b1f842ad2746664cd31e65caada`. B3 involved no branch switch, merge, rebase, currency change or frontend change.
 
 ## B3 development and verification record — 14 December 2026
 
@@ -66,4 +95,4 @@ Before and after B3, all 14,531 protected ignored dataset/model files matched th
 
 Real verification initially passed 14 OCR/expiry runs, then returned a safe timeout on the first cold YOLO call. A separate run measured explicit standalone YOLO startup at 14,179.24 ms and passed all 20 bounded warm-service runs across ten cases. No network attempts occurred in that completed smoke run. These are local development measurements, not an independent accuracy or latency benchmark. [Reproduction, exact timings, architecture and limitations](AGENT_TOOL_EXECUTION.md)
 
-B3 is ready for review as the foundation for B4. Startup readiness, native hard cancellation/health management, session ownership, public ingress limits and deployment evaluation remain open. Do not expose the executor to users before the corresponding later-phase controls are complete. Production LangGraph orchestration has not started.
+The B3 checkpoint provides the internal executor. Production LangGraph orchestration has not started. Startup readiness, native cancellation and worker health, session ownership, public upload limits and deployment evaluation remain open. Keep the executor internal until the corresponding safeguards are verified.

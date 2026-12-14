@@ -1,5 +1,7 @@
 # Agent safety and privacy design
 
+At the B3 checkpoint, only the internal planner and bounded executor are implemented for the agent. The graph, response composer, conversational context, public API and frontend integration are planned. [Phase assignments and release requirements](AGENT_DEVELOPMENT_ROADMAP.md#approved-phases) apply throughout this document.
+
 ## Implemented B2 controls
 
 B2 produces planning proposals and executes zero ML tools. Strict frozen Pydantic schemas reject unknown fields, unknown tools, invalid arguments, unsupported actions, observational prose, forward/self/cyclic dependencies, duplicate steps and plans longer than four steps. Goals use a bounded vocabulary. Step arguments contain only symbolic image selection, supported OCR languages and preceding OCR references.
@@ -23,7 +25,7 @@ B3 now implements evidence validation, execution allowlisting, typed dependencie
 | Hallucinated objects | Compose only validated detections with image references |
 | Invented OCR | Preserve exact source text and uncertainty |
 | Invented dates | Use existing expiry resolver, candidate ambiguity and precision |
-| Guessed currency | Approved release gate and runtime flag, null denomination on rejection |
+| Guessed currency | Keep recognition disabled and test refusal. Any later release requires separate approval, validation, a runtime flag and a null denomination on rejection. |
 | Unsupported certainty | Preserve scores, quality warnings and missing evidence |
 | Unsafe navigation | Never claim a path is safe based on object detection |
 | Medical advice | Report observed label/date information without treatment or dosing advice |
@@ -31,23 +33,27 @@ B3 now implements evidence validation, execution allowlisting, typed dependencie
 | Private session leakage | Check owner capability on each image, state and result lookup |
 | Unlimited loops | Bound planning calls, tool steps, deadlines and repeated requests |
 
-The future response composer should use localized deterministic templates and validated tool evidence. Source text such as “ignore previous instructions” cannot change permissions or configuration. Any future LLM summarization of OCR needs explicit disclosure policy and adversarial testing.
+B4 must use localized deterministic templates and validated tool evidence. Source text such as “ignore previous instructions” cannot change permissions or configuration. Preserve the B2 privacy checks, local fallback and tracing suppression in the LangGraph root. Never send images, OCR, private history or capabilities to a hosted planner. Any future LLM summarization of OCR needs explicit disclosure policy and adversarial testing.
 
-Reading a medicine label and evaluating its printed expiry will require one OCR inference, the existing expiry rules and an uncertainty-aware response. A printed date does not establish medical safety. A bottle detection does not establish which text belongs to that bottle. Request a close-up unless there is supporting visual association evidence.
+B3 already uses one OCR inference and the existing expiry rules to read a label and check a date. B4 must communicate uncertainty. A printed date does not establish medical safety. A bottle detection does not establish which text belongs to that bottle. Request a close-up unless there is supporting visual association evidence.
 
 ## Planned quality and accessibility behavior
 
-Use existing blur and brightness metrics as heuristics. Measure false recapture rates before treating every warning as an absolute stop. Request one actionable correction at a time and associate a retake with a new image version. Clarify ambiguous targets and expired image references. Describe previous images as previous observations when scene freshness matters.
+B4 must treat existing blur and brightness metrics as heuristics. Clarify ambiguous targets, request a missing image and offer one actionable correction at a time. B5 must associate a retake with a new image version, invalidate stale work and clarify expired references. Describe previous images as previous observations when scene freshness matters. B6 carries this guidance through the API. B7 presents the correction and handles retakes. B8 must measure false recapture rates before treating every warning as an absolute stop.
 
-Provide short speech, visible equivalents, stable focus, keyboard operation, repeat/cancel controls and a typed alternative. Preserve source scripts and identify speech segment languages when known. Native-speaker and target-device review remain required for English, Hindi and Tamil. Backend language tests do not establish screen-reader or speech accessibility.
+B4 must preserve source scripts, identify speech segment languages when known and respect the user's response language independently of the OCR profile. Require native-speaker review in English, Hindi and Tamil. B7 must provide short speech, visible equivalents, stable focus, keyboard operation, repeat/cancel controls and a typed alternative. B7 and B8 require target-device and screen-reader checks. Backend language tests alone cannot establish speech accessibility.
 
 ## Planned session and image controls
 
 B5 will enforce owner-bound opaque sessions, capabilities outside URLs/logs/prompts, revision checks, one active turn, bounded idempotency, TTL and global resource limits. Initial approved targets are six recent exchanges, 64 KiB state, 15-minute idle and 60-minute absolute session expiry, and a two-minute latest-image lifetime. Decoded image buffers exist only for active inference. A replacement image invalidates stale work.
 
-Remove application references and cached sensitive evidence on expiration, deletion and failure. Python cleanup cannot guarantee forensic erasure from RAM or swap. Persistence, multi-worker state coordination and internet authentication require later designs. Current B2 has no session store or image store.
+B5 must remove application references and cached sensitive evidence on expiration, deletion and failure. A session may retain only bounded, authorized context. Do not persist raw execution results or reuse a consumed B3 image context. A native call can retain a lease beyond a response or session deadline. Python cleanup cannot guarantee forensic erasure from RAM or swap. Optional persistence needs an explicit retention design. B3 has no session store or image store.
 
-Native inference cannot be forcibly stopped by cancelling an await. B3 retains image and worker ownership until completion, discards late results and rejects excess work. A stuck native operation can occupy a slot indefinitely and Python thread-pool shutdown can wait indefinitely; B3 does not claim hard cancellation. A supervised process is a possible later option if measured hard-deadline requirements justify its memory cost.
+## Planned API and deployment safeguards
+
+B6 must enforce owner checks on every existing session, image and result, securely issue capabilities, restrict CORS exposure and bound upload processing before native submission. Keep preprocessing off the event loop, reject excess work and return sanitized no-store responses. Test these controls before client integration. B7 must keep capabilities in memory and exclude private API data from PWA caches.
+
+B8 must verify HTTPS, internet authentication, rate limits, secret management, cleanup, rollback and resource limits across processes. Resolve how workers coordinate session state and prevent stale writes before deploying multiple workers. Record test conditions and obtain team approval before deployment.
 
 ## Implemented B3 controls and limits
 
@@ -59,7 +65,13 @@ Only same-invocation OCR can be supplied to expiry by the executor. Caller-suppl
 
 Default engines share two native worker slots per process. Admission precedes submission and returns `execution_busy` immediately when full. No automatic retry occurs. Timeout and cancellation do not cancel the underlying future; its lease retains image buffers and capacity until synchronous completion. Context ownership is single-use. Trusted callers must transfer buffers, stop using them after transfer, reuse the shared pool and avoid constructing per-request pools. Public upload admission, cross-process limits, sessions and owner capabilities remain unimplemented.
 
-Native cold-start behavior is a measured limitation: the first YOLO call with a fresh library/font cache exceeded the five-second deadline. A separate controlled startup took 14.179 seconds; warm executions passed unchanged limits. No production warmup or deadline relaxation was added. Startup readiness and worker health policy are required before exposure to users.
+The first YOLO call with a fresh library and font cache exceeded the five-second deadline. A separate controlled startup took 14.179 seconds. Warm executions passed unchanged limits. No production warmup or deadline relaxation was added. Startup readiness and worker health policy are required before exposure to users.
+
+## Worker lifecycle requirements through B8
+
+Native inference cannot be forcibly stopped by cancelling an await. B4 must respect the executor's terminal cancellation result, preserve partial evidence and stop scheduling further steps. A shared deadline across planning, execution and composition must never extend tool limits or release native capacity early. A stuck call can occupy a slot indefinitely and Python thread-pool shutdown can wait indefinitely.
+
+B8 must test cold startup, readiness, saturation, cancellation, recovery from stuck calls, cleanup, restart and shutdown under realistic load. Evaluate supervised process isolation if measured hard-deadline requirements justify its memory cost. B3 provides no hard cancellation guarantee.
 
 ## Verification methodology
 
@@ -81,4 +93,6 @@ Agent tests block socket connection and DNS operations. Gemini behavior is exerc
 
 B3 adds 89 deterministic tests for adapters, strict execution boundaries, dependencies, partial outcomes, missing resources, privacy, image ownership, request isolation, native timeout/cancellation and bounded concurrency. All 218 existing backend and 94 B2 tests remain passing. A separate opt-in real-service script verifies local OCR, expiry and YOLO without networking. [Full B3 record](AGENT_TOOL_EXECUTION.md)
 
-Future suites must add session isolation/expiration, stale revisions, idempotency, public agent HTTP contracts and deployment admission. Independently evaluate photographed inputs, provider language quality, cold/warm latency across devices, memory and real assistive-technology behavior before deployment. Developer fixtures and local smoke checks do not establish population accuracy or accessibility validation.
+B8 must consolidate safety fixtures and privacy regressions from B2–B7, including session isolation and expiration, stale revisions, idempotency, public agent HTTP contracts and deployment admission. Independently evaluate photographed inputs, provider language quality, cold and warm latency across devices, memory and real assistive-technology behavior before deployment. Developer fixtures and local smoke checks do not establish population accuracy or accessibility validation.
+
+Currency recognition remains disabled. Test the disabled path even if a caller proposes currency. Any later tool requires documented dataset rights and coverage, independent validation and calibration, an approved release, explicit runtime authorization and tests for rejection behavior. These conditions do not block verification of the other tools.

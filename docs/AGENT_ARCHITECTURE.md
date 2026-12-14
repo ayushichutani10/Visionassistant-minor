@@ -1,16 +1,27 @@
-# Agent architecture and B2–B3 evidence
+# Agent architecture at the B3 checkpoint
 
 ## Scope and ownership
 
-Phase B2 establishes planning schemas, a provider protocol, deterministic and fake planners, an optional Gemini REST adapter, and a LangGraph compatibility test. B3 adds internal typed ML adapters and bounded execution of validated proposals. Production LangGraph orchestration, session memory, response synthesis and the agent HTTP endpoint remain later-phase work.
+B1 completed architecture planning and the repository audit. B2 delivered safe planning at `a159380` with strict schemas, a provider protocol, deterministic and fake planners, an optional Gemini REST adapter and a LangGraph compatibility test. B3 delivered typed ML tool adapters and bounded execution at `5e4aa91`. These components are internal. The agent and cloud planning default to off. Currency recognition is disabled.
+
+The [approved roadmap](AGENT_DEVELOPMENT_ROADMAP.md#approved-phases) places LangGraph orchestration and deterministic multilingual response composition in B4, conversational context and session management in B5, the public agent API in B6, frontend integration in B7 and final testing, reliability and deployment readiness in B8. All five phases remain planned.
 
 Ayushi owns backend architecture, ML adapters, providers, tests, benchmarking and deployment. Vedant owns camera capture, voice interaction, accessible presentation, PWA behavior and frontend integration. Both owners review the API and end-to-end accessibility results.
+
+## Architecture figures
+
+| Reference | Files | Interpretation |
+| --- | --- | --- |
+| **Current B3 checkpoint** | [PDF](figures/VisionAssistant-agent-architecture-B3-checkpoint.pdf) · [High-resolution PNG](figures/VisionAssistant-agent-architecture-B3-checkpoint.png) · [Editable SVG](figures/VisionAssistant-agent-architecture-B3-checkpoint.svg) | Use this set for the academic report. Solid boxes show implemented components. Dashed boxes show planned components. Currency recognition is disabled. |
+| Historical design preserved at `a01bdb5` | [Original PDF](figures/VisionAssistant-architecture.pdf) · [Original PNG](figures/VisionAssistant-architecture.png) · [Original SVG](figures/VisionAssistant-architecture.svg) | The original “Grounded response · B6” label follows the former roadmap. The revised plan assigns that work to B4. |
+
+Read the arrows in request order. The planned B6 API passes a request to the B4 root agent, which can use B5 context for follow-ups. B2 selects and validates a plan. B3 runs the selected tools and returns evidence. B4 will compose a response in English, Hindi or Tamil. B7 covers the client and B8 covers release verification beyond the diagram.
 
 ## Branch decision
 
 The agent branch starts at the approved core backend commit `f7aa3619cd3b17f72508db0124e1bb62f9740a8f`, the Phase 3.8 handover. At the B1 audit, its backend, frontend and example configuration matched the currency branch. Currency development remains on `feat/currency-recognition` at `a05c6ce7a81bbb97e4315014381ae521bff43c6f`.
 
-The B1 frontend remote-tracking snapshot was `37abd08`, while the live remote advertised `977df8d85d551b577c20f460864b0b85788c3602`. The newer object was unavailable locally and its read-only GitHub API request returned 404. Reinspect Vedant's approved tip before B9. Future integration should use a separate reviewed integration branch. Backend changes shared with future currency work require a configuration, schema and dispatcher review.
+The B1 frontend remote-tracking snapshot was `37abd08`, while the live remote advertised `977df8d85d551b577c20f460864b0b85788c3602`. The newer object was unavailable locally and its read-only GitHub API request returned 404. Reinspect Vedant's approved tip when agreeing on the B6 API contract and before B7 client integration. Use a separate reviewed integration branch for that work. Backend changes shared with future currency work require a configuration, schema and dispatcher review.
 
 ## Existing components
 
@@ -135,22 +146,34 @@ Verified shared boundaries include FastAPI 0.166.0, Pydantic 2.14.4, HTTPX 0.29.
 
 After approval, an isolated environment can be reproduced using Python 3.11 and `python -m pip install -r backend/requirements-agent.txt`. Run `python -m pytest -p no:cacheprovider -q backend/tests` and `python -m pip check` there. This establishes dependency consistency and tested imports. Live provider quality, model inference performance under LangGraph, and deployment load remain unmeasured.
 
-## Planned execution and memory
+## Planned orchestration, context and integration
+
+B4 will connect the existing planner and executor through one LangGraph root. It will pass the executable allowlist to planning, validate the proposal again at execution, suppress tracing explicitly and stop within a shared turn deadline. A request for clarification or a new image skips inference. The diagram includes the later B5 and B6 boundaries to show how a complete turn will work.
 
 ```mermaid
 flowchart TD
-    A[Agent request] --> B[Validate session and input]
-    B --> C[Local route or approved hosted proposal]
-    C --> D[Validate plan and authorize tools]
-    D --> E[Request clarification or image]
-    D --> F[Prepare image once and check quality]
-    F --> G[Execute bounded local tools]
-    G --> H[Validate evidence and localize response]
-    H --> I[Update bounded state and clean up]
+    A[B6 API request] --> B[B5 verify session and image ownership]
+    B --> C[B4 validate input and choose planning strategy]
+    C --> D[B2 local planner]
+    C -->|Approved query and limited metadata| E[B2 optional Gemini planner]
+    E -->|Failure| D
+    D --> F[Validate plan and authorize tools]
+    E -->|Valid proposal| F
+    F -->|Clarify, request image or report unavailable| J[B4 compose localized guidance or response]
+    F -->|Execute| G[Prepare image once and check quality]
+    G --> H[B3 bounded local tools]
+    H --> I[Check observations, uncertainty and partial results]
+    I --> J
+    J --> K[B5 update bounded state and clean up]
+    K --> L[B6 return response]
 ```
+
+B4 will use deterministic templates and existing language normalization to compose text and speech segments from validated evidence. Respect explicit response-language preferences independently of OCR profiles. Preserve source scripts, confidence limits, date ambiguity and image warnings. Handle missing or poor images with a specific correction. An executor cancellation ends the turn even when earlier results are available. Do not schedule more tools after cancellation.
 
 B5 will add isolated session IDs, owner capabilities, revisions, language, bounded history, current goal, pending clarification, image references, tool evidence, uncertainty and execution status. Approved starting targets are six recent exchanges, a 64 KiB state cap, 15-minute idle expiration, 60-minute absolute expiration and a two-minute latest-image lifetime. Use one active turn and one latest image per session, plus global memory and worker limits. Optional persistence requires an explicit retention design.
 
 A follow-up about a bottle must not attach arbitrary OCR text to a detected bottle. Request a close-up unless visual association evidence exists. New images invalidate previous image-specific work. Future expiry caches must account for the evaluation date. Session isolation, image lifecycle and cleanup are B5 work.
 
-B3 enforces four tool operations, two ML inferences and a 15-second execution budget. B4 must compose that with planning and later response work into one turn deadline. Native ownership, late-result disposal and admission are tested in B3; hard process cancellation, deployment load and worker health management remain later work. A fresh-cache YOLO startup exceeded the five-second deadline during real verification. The explicit standalone startup measurement and warm execution results are recorded separately in the B3 evidence document.
+B3 enforces up to four tool operations, two ML inferences and 15 seconds of execution. B4 must share one absolute deadline across planning, execution and response composition. The execution limit alone does not bound upload processing or native worker lifetime. B3 tests cover native ownership, discarding late results and admission.
+
+B6 will expose the [proposed public API](AGENT_API_CONTRACT.md#b6-proposed-chat-endpoint) with bounded upload handling, capability checks and contract tests. B7 will connect camera, text, voice and accessible presentation to that interface. B8 will verify safety, privacy, device usability, worker lifecycle, benchmarks and deployment readiness. The first YOLO run with an empty cache exceeded its five-second deadline. [B3 measurements](AGENT_TOOL_EXECUTION.md#real-service-verification-and-measurements) separate startup from warm execution. Startup readiness, worker health, recovery from stuck calls and any need for process isolation remain open.
