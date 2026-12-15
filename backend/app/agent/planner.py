@@ -11,8 +11,8 @@ from .providers.fake import FakeProvider
 from .providers.fallback import DeterministicPlanner
 from .providers.gemini import GeminiProvider
 from .providers.groq import GroqProvider
+from .providers.groq_routes import align_fallback
 from .schemas import AVAILABLE_TOOLS, PlanResult, PlannerContext, ToolIdentifier
-from .tools.registry import EXECUTABLE_TOOLS
 
 
 async def plan_request(
@@ -26,8 +26,8 @@ async def plan_request(
     # Reserve time for the local fallback after the provider's bounded attempt.
     deadline = monotonic() + settings.provider_timeout + 1 if deadline is None else deadline
     fallback = DeterministicPlanner(paired_requests=paired_requests)
-    registry = EXECUTABLE_TOOLS if settings.provider == "groq" else AVAILABLE_TOOLS
-    permitted = tuple(tool for tool in registry if tool in allowed_tools)
+    permitted = (GroqProvider.permitted_tools(allowed_tools) if settings.provider == "groq"
+                 else tuple(tool for tool in AVAILABLE_TOOLS if tool in allowed_tools))
     if settings.provider == "deterministic" or context.mode != "auto":
         result = await fallback.plan(context, permitted, deadline)
     else:
@@ -55,6 +55,8 @@ async def plan_request(
                 result = PlanResult(status="invalid_output", provider=settings.provider,
                                     error_code="invalid_provider_output")
             if result.status == "ok":
+                if settings.provider == "groq":
+                    permitted = GroqProvider.permitted_tools(permitted)
                 result = validate_proposal(result.plan.model_dump_json(), context, permitted,
                                            provider=result.provider, model=result.model,
                                            max_steps=settings.max_plan_steps)
@@ -75,7 +77,12 @@ async def plan_request(
             return result
         if result.status != "ok":
             failed = result
+            if settings.provider == "groq":
+                # Availability can shrink during the hosted attempt. Never widen the original grant.
+                permitted = GroqProvider.permitted_tools(permitted)
             result = await fallback.plan(context, permitted, deadline)
+            if settings.provider == "groq" and paired_requests and result.plan is not None:
+                result = result.model_copy(update={"plan": align_fallback(result.plan, context.query)})
             result = result.model_copy(update={"fallback_from": failed.status,
                                                "fallback_error_code": failed.error_code})
     if result.status == "ok":

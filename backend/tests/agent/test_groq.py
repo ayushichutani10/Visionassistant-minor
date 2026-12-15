@@ -38,11 +38,13 @@ def settings(**changes):
 
 
 def context(**changes):
-    return PlannerContext(**(dict(query=PRIVATE, approved_cloud_query="Read this sign",
+    return PlannerContext(**(dict(query="Read this sign " + PRIVATE, approved_cloud_query="Read this sign",
                                   image_available=True, language="en") | changes))
 
 
-def reply(plan=PLAN, finish="stop", **extra):
+def reply(plan=None, finish="stop", **extra):
+    if plan is None:
+        plan = {"route": "read_text"}
     message = {"role": "assistant", "content": json.dumps(plan), "reasoning": REASON} | extra
     return httpx.Response(200, json={"choices": [{"finish_reason": finish, "message": message}]})
 
@@ -137,21 +139,20 @@ async def test_minimal_payload_and_strict_schema(caplog):
 
     def respond(request):
         requests.append(request)
-        return reply(PLAN | {"steps": [step]})
+        return reply()
 
     result = await propose(respond, ctx=context(language="ta", ocr_languages=("hi",)),
                            tools=("read_text", "assess_image_quality", "recognize_currency"))
     assert result.status == "ok" and result.provider == "groq" and result.model == MODEL
+    assert result.plan.steps[0].model_dump(mode="json") == step
     assert len(requests) == 1
     request = requests[0]
     assert request.method == "POST" and str(request.url) == "https://api.groq.com/openai/v1/chat/completions"
     assert request.headers["authorization"] == "Bearer " + KEY
     assert "x-goog-api-key" not in request.headers
     payload = json.loads(request.content)
-    assert set(payload) == {"model", "messages", "temperature", "max_completion_tokens", "stream",
-                            "reasoning_effort", "include_reasoning", "response_format"}
-    assert payload["model"] == MODEL and payload["temperature"] == 0 and payload["max_completion_tokens"] == 2048
-    assert not payload["stream"] and not payload["include_reasoning"] and payload["reasoning_effort"] == "low"
+    assert set(payload) == {"model", "messages", "max_completion_tokens", "response_format"}
+    assert payload["model"] == MODEL and payload["max_completion_tokens"] == 2048
     system, user = payload["messages"]
     assert system["role"] == "system" and user["role"] == "user"
     assert json.loads(user["content"]) == {"query": "Read this sign", "mode": "auto", "language": "ta",
@@ -160,10 +161,12 @@ async def test_minimal_payload_and_strict_schema(caplog):
     fmt = payload["response_format"]
     assert fmt["type"] == "json_schema" and fmt["json_schema"]["strict"] is True
     schema = fmt["json_schema"]["schema"]
-    item = schema["properties"]["steps"]["items"]
-    assert item["properties"]["tool"]["enum"] == ["read_text"]
-    for obj in (schema, item, item["properties"]["arguments"]):
-        assert obj["additionalProperties"] is False and set(obj["required"]) == set(obj["properties"])
+    assert schema["additionalProperties"] is False and schema["required"] == ["route"]
+    assert set(schema["properties"]) == {"route"}
+    assert schema["properties"]["route"]["enum"] == [
+        "read_text", "clarify_ambiguous_query", "clarify_conflicting_intents", "clarify_help",
+        "clarify_missing_query", "clarify_tool_unavailable", "unsupported_request", "unsupported_tool_unavailable",
+    ]
     for marker in (PRIVATE, KEY, REASON, "recognize_currency", "detect_objects"):
         assert marker not in request.content.decode() + str(request.url) + result.model_dump_json() + caplog.text
 
@@ -172,9 +175,15 @@ async def test_dependency_plan_and_step_limit():
     expiry = {"id": "s2", "tool": "check_expiry", "depends_on": ["s1"],
               "arguments": STEP["arguments"] | {"ocr_step_id": "s1"}}
     plan = PLAN | {"goal": "check_expiry", "steps": [STEP, expiry]}
-    result = await propose(lambda _: reply(plan), tools=EXECUTABLE_TOOLS)
+    ctx = context(query="Check expiry", approved_cloud_query="Check expiry")
+
+    def expiry_reply(_):
+        return reply({"route": "check_expiry"})
+
+    result = await propose(expiry_reply, ctx=ctx, tools=EXECUTABLE_TOOLS)
+    assert result.plan.model_dump(mode="json") == plan
     assert result.status == "ok" and result.plan.steps[1].depends_on == ("s1",)
-    limited = await propose(lambda _: reply(plan), cfg=settings(max_plan_steps=1), tools=EXECUTABLE_TOOLS)
+    limited = await propose(expiry_reply, ctx=ctx, cfg=settings(max_plan_steps=1), tools=EXECUTABLE_TOOLS)
     assert limited.error_code == "plan_limit_exceeded"
 
 
@@ -200,15 +209,19 @@ async def test_bad_responses(response, caplog):
                                         ("assess_image_quality", "assess_image_quality"),
                                         ("describe_scene", "detect_objects")])
 async def test_disallowed_tools(goal, tool):
-    plan = PLAN | {"goal": goal, "steps": [STEP | {"tool": tool}]}
-    result = await propose(lambda _: reply(plan), tools=("read_text", "recognize_currency", "assess_image_quality"))
+    def respond(request):
+        assert tool not in request.content.decode()
+        return reply({"route": goal})
+
+    result = await propose(respond, tools=("read_text", "recognize_currency", "assess_image_quality"))
     assert result.error_code == "unauthorized_tool"
     assert (await propose(forbidden, tools=("recognize_currency",))).error_code == "unauthorized_tool"
 
 
 async def test_context_validation():
     assert (await propose(lambda _: reply(), ctx=context(image_available=False))).error_code == "image_unavailable"
-    assert (await propose(lambda _: reply(), ctx=context(ocr_languages=("ta",)))).status == "invalid_output"
+    forged = {"route": "read_text", "ocr_languages": ["hi"]}
+    assert (await propose(lambda _: reply(forged), ctx=context(ocr_languages=("ta",)))).status == "invalid_output"
     assert (await propose(lambda _: reply(refusal="refused"))).status == "refused"
 
 
@@ -309,7 +322,7 @@ async def test_stateless_graph_automatic_selection_no_inference(monkeypatch):
 
     def respond(request):
         calls.append(request)
-        return reply(PLAN | {"action": "request_image", "steps": [], "clarification_code": "missing_image"})
+        return reply({"route": "request_image_read_text"})
 
     def client(**kwargs):
         assert kwargs["trust_env"] is False and kwargs["follow_redirects"] is False
@@ -588,7 +601,7 @@ async def test_normal_coordinator_skips_diagnostic_body_and_falls_back_once():
     assert result.plan.steps[0].tool == "read_text"
 
 
-async def test_g142_diagnostics_do_not_consume_success_or_change_request():
+async def test_experiment_b_diagnostics_do_not_consume_success_or_change_request():
     requests, records = [], []
 
     def respond(request):
@@ -601,9 +614,10 @@ async def test_g142_diagnostics_do_not_consume_success_or_change_request():
         assert result.status == "ok" and result.plan.model_dump(mode="json") == PLAN
     assert records == [(200, "http_ok", None)]
     assert len(requests) == 2 and requests[0] == requests[1]
-    # Offline reconstruction at 823d160. Headers are deliberately excluded.
+    # Experiment B body, excluding headers.
+    assert len(requests[0]) == 964
     assert hashlib.sha256(requests[0]).hexdigest() == (
-        "b4f9988fbe5a228d04a27abfc3df92a13002ae37986d4fa06a8e8664f0453368")
+        "c659b588c41de64937bc35e253710cf39914245a21542637b62436470bc30303")
 
 
 @pytest.mark.parametrize("enabled", [True, False])

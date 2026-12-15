@@ -85,12 +85,14 @@ backend/app/agent/
         fake.py
         gemini.py
         groq.py
+        groq_routes.py
 backend/tests/agent/
     conftest.py
     test_schemas.py
     test_planners.py
     test_gemini.py
     test_groq.py
+    test_groq_routes.py
     test_langgraph.py
     test_execution.py
     test_graph.py
@@ -126,7 +128,7 @@ B1 also considered OpenAI-compatible APIs, Groq and Ollama. Hosted providers req
 
 The later controlled Gemini attempt returned HTTP 403. The project owner subsequently reported that the Google project was suspended. The sanitized provider response alone did not identify the cause. The Gemini adapter remains available for separately authorized evaluation.
 
-G1.2 adds [Groq planning](AGENT_GROQ.md) to the same coordinator and stateless graph. G1.3 verifies it with mocked HTTP only. The adapter uses Groq Chat Completions with a strict plan schema and the existing local validator. Neither provider is available through B5 sessions or the B6 HTTP contract. G1.4 live evaluation remains pending.
+G1.2 adds [Groq planning](AGENT_GROQ.md) to the same coordinator and stateless graph. G1.3 verifies it with mocked HTTP only. The full hosted plan failed live validation. G1.4.3 Experiment B succeeded for one synthetic OCR request. G1.5 implements the strict single-route format in the Groq adapter. The server filters reviewed workflows by permissions, image availability and step budget, checks the route against both queries and reconstructs the complete typed plan locally. The coordinator, LangGraph authorization stage and executor retain their independent checks. B5 sessions and B6 HTTP operations remain local-only. G1.5 verification was offline.
 
 ## Configuration
 
