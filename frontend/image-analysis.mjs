@@ -1,11 +1,20 @@
 import { apiClient } from "./api-client.mjs";
 import { detectionResult } from "./object-detection.mjs";
 import { ocrResult } from "./ocr.mjs";
+import { currencyResult } from "./currency.mjs";
 
 const workflows = {
   object: { label: "Object detection", target: "objects", parse: detectionResult },
-  ocr: { label: "Text recognition", target: "text", parse: ocrResult }
+  ocr: { label: "Text recognition", target: "text", parse: ocrResult },
+  currency: { label: "Currency recognition", target: "currency", parse: currencyResult }
 };
+const currencyRecovery = {
+  en: ["Choose another tool.", "Choose another tool or try Retry Analysis later."],
+  hi: ["कोई दूसरा टूल चुनें।", "कोई दूसरा टूल चुनें या बाद में फिर से विश्लेषण करें।"],
+  ta: ["வேறொரு கருவியைத் தேர்ந்தெடுக்கவும்.", "வேறொரு கருவியைத் தேர்ந்தெடுக்கவும் அல்லது பின்னர் மீண்டும் முயற்சிக்கவும்."]
+};
+
+export const isAnalysisFeature = feature => Object.hasOwn(workflows, feature);
 
 function failedResult(error, feature) {
   const label = workflows[feature].label;
@@ -15,17 +24,25 @@ function failedResult(error, feature) {
     malformed_response: ["unavailable", "The backend returned an unexpected response. Try Retry Analysis."]
   };
   const invalidImage = [400, 413, 415, 422].includes(error?.status);
-  const [state, advice] = invalidImage
+  const disabled = feature === "currency" && error?.code === "currency_disabled";
+  const modelMissing = feature === "currency" && error?.status === 500 &&
+    error.body?.service_result?.warnings?.some(warning => warning.code === "currency_model_unavailable");
+  const responseLanguage = error?.body?.language?.response;
+  const currencyAdvice = (currencyRecovery[responseLanguage] ?? currencyRecovery.en)[disabled ? 0 : 1];
+  const [state, advice] = disabled || modelMissing
+    ? ["unavailable", currencyAdvice]
+    : invalidImage
     ? ["invalidImage", "Retake the photo and try again."]
     : recovery[error?.code] ?? ["unavailable", `${label} is unavailable. Try Retry Analysis later.`];
   const backendMessage = error?.body?.spoken_response ?? error?.body?.detail;
   return {
     state,
-    text: [backendMessage, advice].filter(Boolean).join(" "),
-    spokenText: error?.body?.spoken_response,
-    speechLocale: ({ en: "en-IN", hi: "hi-IN", ta: "ta-IN" })[error?.body?.language?.response],
+    text: [backendMessage ?? (disabled ? "Currency recognition is unavailable." : null), advice].filter(Boolean).join(" "),
+    spokenText: disabled || modelMissing ? undefined : error?.body?.spoken_response,
+    speechLocale: ({ en: "en-IN", hi: "hi-IN", ta: "ta-IN" })[responseLanguage],
     warnings: error?.body?.quality?.warnings,
-    retryable: !invalidImage
+    retryable: !invalidImage && !disabled,
+    disarm: disabled || modelMissing
   };
 }
 
@@ -38,7 +55,7 @@ export function setupImageAnalysis({ selectedLanguage, narrate, onIdle, deferCap
   const profile = document.querySelector("#ocr-profile");
   let armedFeature = null;
   let active = null;
-  const isSelected = () => Object.hasOwn(workflows, activeFeature);
+  const isSelected = () => isAnalysisFeature(activeFeature);
 
   function publish(result, forceSpeech = false, visualOnly = false) {
     setAnalysisResult({ ...result, feature: activeFeature, managed: true, announce: false });
@@ -94,7 +111,8 @@ export function setupImageAnalysis({ selectedLanguage, narrate, onIdle, deferCap
     let outcome;
     try {
       const response = await apiClient.analyze({
-        image, mode: feature, language, ocrLanguages: documentProfile, signal: controller.signal
+        image, mode: feature, language, ocrLanguages: documentProfile, signal: controller.signal,
+        submitCurrency: feature === "currency"
       });
       outcome = workflows[feature].parse(response);
     } catch (error) {
@@ -104,6 +122,7 @@ export function setupImageAnalysis({ selectedLanguage, narrate, onIdle, deferCap
     if (active !== request) return;
     active = null;
     if (activeFeature === feature && getCapturedCameraImage() === image && !document.hidden) {
+      if (outcome.disarm) armedFeature = null;
       const retry = outcome.retryable !== false && ["timeout", "networkError", "unavailable"].includes(outcome.state)
         ? () => start() : null;
       publish({ ...outcome, retry }, request.forceSpeech);

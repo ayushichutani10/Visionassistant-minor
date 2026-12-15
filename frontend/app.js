@@ -3,7 +3,7 @@
 const featureMessages = {
   object: "Select Object Detection to analyze the current photo or the next capture.",
   ocr: "Select Read Text to analyze the current photo or the next capture.",
-  currency: "No results. Currency recognition processing is unavailable.",
+  currency: "Select Currency Recognition to check the current photo or the next capture.",
   expiry: "No results. Expiry date detection processing is unavailable.",
   voice: "Use Start Listening to give a command, or open Voice command help for examples."
 };
@@ -203,7 +203,7 @@ function renderAnalysis() {
   resultMessage.lang = current?.speechLocale ?? "en";
   const busy = current?.state === "processing";
   document.querySelector("#result-content").setAttribute("aria-busy", String(busy));
-  resultCancel.hidden = !["object", "ocr"].includes(activeFeature);
+  resultCancel.hidden = !["object", "ocr", "currency"].includes(activeFeature);
   resultCancel.setAttribute("aria-disabled", String(!busy || !current?.managed));
   if (resultRetry === document.activeElement && !current?.retry) {
     (current?.managed ? resultCancel : document.querySelector("#results-title")).focus();
@@ -216,6 +216,12 @@ function renderAnalysis() {
   renderList("#object-list", detections?.objects.map(({ label, position, confidence }) =>
     `${label}, ${position} of image, ${confidenceFormat.format(confidence)} confidence`
   ) ?? []);
+  const currency = current?.currency;
+  document.querySelector("#currency-result").hidden = !currency;
+  document.querySelector("#currency-denomination").textContent = currency ? `Denomination: INR ${currency.denomination}` : "";
+  const currencyConfidence = document.querySelector("#currency-confidence");
+  currencyConfidence.hidden = currency?.confidence == null;
+  currencyConfidence.textContent = currencyConfidence.hidden ? "" : `Model confidence: ${confidenceFormat.format(currency.confidence)}`;
   const documentText = current?.documentText;
   const canReadDocument = Boolean(documentText?.trim());
   document.querySelector("#ocr-document").hidden = !canReadDocument;
@@ -245,11 +251,11 @@ function renderAnalysis() {
 // A future analysis provider can publish a real result and an optional retry callback.
 function setAnalysisResult({ feature = activeFeature, state, text = "", retry, announce = true,
   managed = false, speechLocale = null, spokenText = "", detections = null, warnings = [],
-  documentText = null, documentSegments = null, speechSegments = null, confidence = null } = {}) {
+  documentText = null, documentSegments = null, speechSegments = null, confidence = null, currency = null } = {}) {
   if (!Object.hasOwn(featureMessages, feature) || !Object.hasOwn(analysisStates, state) ||
       typeof text !== "string") return false;
   analysisResult = { feature, state, text: text.trim() || analysisStates[state], retry: typeof retry === "function" ? retry : null,
-    managed, speechLocale, spokenText, detections, warnings, documentText, documentSegments, speechSegments, confidence };
+    managed, speechLocale, spokenText, detections, warnings, documentText, documentSegments, speechSegments, confidence, currency };
   if (!managed && state === "success" && text.trim()) lastValidResult = analysisResult;
   renderAnalysis();
   if (feature === activeFeature) {

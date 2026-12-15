@@ -239,7 +239,10 @@ export function createApiClient({
       if (activeAnalysis) throw new ApiClientError("busy");
       const { signal, timeoutMs = analysisTimeoutMs, mode = "auto" } = options;
       if (signal?.aborted) throw new ApiClientError("cancelled");
-      const form = analysisForm(options, currencyEnabled === true);
+      // An explicit UI action can reach the availability response without
+      // changing server settings or allowing incidental auto-mode predictions.
+      const currencyAllowed = currencyEnabled === true || (mode === "currency" && options.submitCurrency === true);
+      const form = analysisForm(options, currencyAllowed);
       const controller = new AbortController();
       activeAnalysis = controller;
       const release = () => {
@@ -251,7 +254,7 @@ export function createApiClient({
         });
         if (controller.signal.aborted) throw new ApiClientError(controller.signal.reason);
         if (signal?.aborted) throw new ApiClientError("cancelled");
-        return parseAnalysis(body, response, mode, currencyEnabled === true);
+        return parseAnalysis(body, response, mode, currencyAllowed);
       } finally {
         release();
       }

@@ -1213,3 +1213,206 @@ test("OCR narration separates the exact document block from a warning that repea
   assert.deepEqual(result.speechSegments.filter(segment => segment.text.trim()).map(segment => segment.text.trim()),
     ["Some text may be inaccurate.", "text"]);
 });
+
+function syntheticCurrencyReply({
+  denomination = 100, confidence = .96, reason = null, language = "en",
+  status = "ok", currency = "INR", spoken = "Synthetic fixture response."
+} = {}) {
+  const size = { width: 640, height: 480 };
+  const warnings = [{ code: "too_dark", message: "Synthetic quality warning." }];
+  return Response.json({
+    mode: "currency", status, image: { ...size, format: "JPEG" }, processed_size: size,
+    quality: { laplacian_variance: 30, mean_brightness: 32, warnings },
+    language: { response: language },
+    routing: { selected_service: "currency", reason: "explicit_mode",
+      availability: status === "not_implemented" ? "disabled" : status === "error" ? "unavailable" : "enabled" },
+    message: spoken, spoken_response: spoken,
+    service_result: { service_name: "currency", status, spoken_response: spoken, processing_time_ms: 3,
+      confidence: status === "ok" ? confidence : null,
+      warnings: status === "error" ? [{ code: "currency_model_unavailable", message: "Missing model." }] : [],
+      result: status === "ok" ? {
+        denomination, currency, recognition_status: reason ? "rejected" : "recognized",
+        rejection_reason: reason, inference_duration_ms: 2
+      } : null
+    }
+  }, { status: { ok: 200, not_implemented: 501, error: 500 }[status] });
+}
+
+test("explicit manual currency captures once and displays accessible disabled-service recovery", async () => {
+  const calls = [];
+  let complete;
+  const h = await dashboard({ fetchImpl(_, { body }) {
+    calls.push(body);
+    return new Promise(resolve => { complete = resolve; });
+  } });
+  h.change("#speech-output", "ta-IN");
+  h.node('[data-feature="currency"]').click();
+  assert.match(h.node("#result-announcement").textContent, /Take a photo/);
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h, "synthetic camera JPEG");
+  assert.equal(h.node("#result-content").getAttribute("aria-busy"), "true");
+  h.node('[data-feature="currency"]').click();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].get("mode"), "currency");
+  assert.equal(calls[0].get("language"), "ta");
+  assert.equal(await calls[0].get("image").text(), "synthetic camera JPEG");
+  complete(syntheticCurrencyReply({ status: "not_implemented", language: "ta", spoken: "Currency is disabled." }));
+  await settle();
+  assert.equal(h.node("#result-content").getAttribute("aria-busy"), "false");
+  assert.equal(h.node("#currency-result").hidden, true);
+  assert.equal(h.node("#currency-confidence").textContent, "");
+  assert.equal(h.node("#result-retry").hidden, true);
+  assert.match(h.node("#result-announcement").textContent, /Currency is disabled/);
+  h.node("#camera-retake").click();
+  await settle();
+  await captureDashboardPhoto(h);
+  assert.equal(calls.length, 1);
+});
+
+test("currency renders all accepted synthetic INR classes without overriding backend acceptance", async () => {
+  const classes = [10, 20, 50, 100, 200, 500, 2000];
+  let next = 0;
+  const h = await dashboard({ fetchImpl: () => syntheticCurrencyReply({
+    denomination: classes[next++], confidence: .49
+  }) });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  for (const amount of classes) {
+    h.node('[data-feature="currency"]').click();
+    await settle();
+    assert.equal(h.node("#currency-denomination").textContent, `Denomination: INR ${amount}`);
+    assert.equal(h.node("#currency-confidence").textContent, "Model confidence: 49%");
+  }
+  assert.match(h.node("#result-announcement").textContent, /Synthetic quality warning/);
+});
+
+test("synthetic rejected and malformed currency outcomes never expose denominations or scores", async () => {
+  const fixtures = ["background", "low_confidence", "ambiguous"].map(reason => ({
+    reason, denomination: null
+  })).concat([
+    { denomination: 999 }, { denomination: "100" }, { currency: "USD" },
+    { reason: "low_confidence", denomination: 100 }, { reason: "unknown", denomination: null },
+    { confidence: 1.1 }
+  ]);
+  const h = await dashboard({ fetchImpl: () => syntheticCurrencyReply(fixtures.shift()) });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  for (const state of ["No result", "Low confidence", "Low confidence", ...Array(6).fill("Service unavailable")]) {
+    h.node('[data-feature="currency"]').click();
+    await settle();
+    assert.equal(h.node("#result-state").textContent, state);
+    assert.equal(h.node("#currency-result").hidden, true);
+    assert.equal(h.node("#currency-denomination").textContent, "");
+    assert.equal(h.node("#currency-confidence").textContent, "");
+  }
+});
+
+test("currency voice uses the retained image and synthesizes the backend response once without a duplicate announcement", async () => {
+  let calls = 0;
+  const h = await dashboard({ fetchImpl(_, { body }) {
+    calls++;
+    assert.equal(body.get("language"), "hi");
+    return syntheticCurrencyReply({ language: "hi", confidence: null });
+  } });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  h.change("#speech-output", "hi-IN");
+  const session = h.listen();
+  session.onresult(finalResult("Recognize currency"));
+  assert.equal(calls, 0);
+  session.onend();
+  await settle();
+  assert.equal(calls, 1);
+  assert.equal(h.node("#currency-confidence").hidden, true);
+  assert.equal(h.node("#result-announcement").textContent, "");
+  assert.deepEqual(h.spoken.map(({ lang, text }) => [lang, text]), [
+    ["hi-IN", "Synthetic fixture response. Synthetic quality warning."]
+  ]);
+});
+
+test("currency missing-model failure allows explicit retry, cancellation and no stale result", async () => {
+  const pending = [];
+  const h = await dashboard({ fetchImpl(_, options) {
+    return new Promise(resolve => pending.push({ resolve, ...options }));
+  } });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  h.node('[data-feature="currency"]').click();
+  pending[0].resolve(syntheticCurrencyReply({ status: "error", spoken: "Currency model unavailable." }));
+  await settle();
+  assert.equal(h.node("#currency-result").hidden, true);
+  assert.match(h.node("#result-message").textContent, /Currency model unavailable/);
+  assert.equal(h.node("#result-retry").hidden, false);
+  assert.equal(pending.length, 1);
+  h.node("#result-retry").click();
+  h.node("#result-cancel").click();
+  assert.equal(pending[1].signal.aborted, true);
+  pending[1].resolve(syntheticCurrencyReply());
+  await settle();
+  assert.equal(h.node("#result-state").textContent, "Analysis cancelled");
+  assert.equal(h.node("#currency-result").hidden, true);
+});
+
+test("switching currency, OCR and object detection releases incompatible work and ignores stale replies", async () => {
+  const pending = [];
+  const h = await dashboard({ fetchImpl(_, options) {
+    return new Promise(resolve => pending.push({ resolve, ...options }));
+  } });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  for (const feature of ["currency", "ocr", "object"]) h.node(`[data-feature="${feature}"]`).click();
+  assert.deepEqual(pending.map(request => request.body.get("mode")), ["currency", "ocr", "object"]);
+  assert.equal(pending[0].signal.aborted, true);
+  assert.equal(pending[1].signal.aborted, true);
+  pending[0].resolve(syntheticCurrencyReply());
+  pending[1].resolve(ocrReply({ text: "Obsolete" }));
+  pending[2].resolve(detectionReply());
+  await settle();
+  assert.equal(h.node("#object-list").children.length, 3);
+  assert.equal(h.node("#currency-result").hidden, true);
+  assert.equal(h.node("#ocr-document").hidden, true);
+});
+
+test("hands-free currency uses the next captured photo and handles localized unavailability", async () => {
+  let calls = 0;
+  const h = await dashboard({ fetchImpl(_, { body }) {
+    calls++;
+    assert.equal(body.get("mode"), "currency");
+    assert.equal(body.get("language"), "ta");
+    return syntheticCurrencyReply({ status: "not_implemented", language: "ta", spoken: "பணம் கிடைக்கவில்லை." });
+  } });
+  h.change("#speech-output", "ta-IN");
+  const taking = h.run(["capture", "currency"]);
+  await settle();
+  h.frame();
+  await settle();
+  assert.equal(calls, 0);
+  h.encodes[0].callback(new Blob(["fictional frame"], { type: "image/jpeg" }));
+  await taking;
+  assert.equal(calls, 1);
+  assert.equal(h.node("#currency-result").hidden, true);
+  assert.equal(h.spoken.at(-1).lang, "ta-IN");
+  assert.match(h.spoken.at(-1).text, /பணம் கிடைக்கவில்லை.*வேறொரு கருவியை/);
+  assert.equal(h.node("#result-announcement").textContent, "");
+});
+
+test("currency timeout and network failure enable explicit recovery without resubmitting", async () => {
+  let calls = 0;
+  const h = await dashboard({ fetchImpl() {
+    if (++calls === 1) return new Promise(() => {});
+    throw new TypeError("Mock connection failure");
+  } });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  h.node('[data-feature="currency"]').click();
+  h.timeout(45000);
+  await settle();
+  assert.equal(h.node("#result-state").textContent, "Analysis timed out");
+  assert.equal(h.node("#result-content").getAttribute("aria-busy"), "false");
+  assert.equal(calls, 1);
+  h.node("#result-retry").click();
+  await settle();
+  assert.equal(h.node("#result-state").textContent, "Network error");
+  assert.equal(h.node("#currency-result").hidden, true);
+  assert.equal(calls, 2);
+});

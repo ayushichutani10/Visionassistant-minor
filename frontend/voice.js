@@ -6,7 +6,7 @@ import { setupOnboarding } from "./onboarding.mjs";
 import { createFeedback, estimateImageQuality, imageQualityMessage } from "./feedback.mjs";
 import { createHandsFreeSession } from "./hands-free.mjs";
 import { navigationConfirmation, localizedLanguage } from "./navigation-responses.mjs";
-import { setupImageAnalysis } from "./image-analysis.mjs";
+import { isAnalysisFeature, setupImageAnalysis } from "./image-analysis.mjs";
 
 export function parseVoiceCommand(transcript) {
   const { intents } = interpretCommand(transcript);
@@ -414,7 +414,7 @@ export async function runVoiceCommand(command, mode = outputMode()) {
   const spoken = [];
   let analyze = false;
   const hasFeatureIntent = intents.some(intent => features.has(intent));
-  const hasAnalysisIntent = intents.some(intent => intent === "object" || intent === "ocr");
+  const hasAnalysisIntent = intents.some(isAnalysisFeature);
   narratingAnalysisCapture = hasAnalysisIntent || (!hasFeatureIntent && imageAnalysis.armed);
   setOperation("Carrying out command.");
   try {
@@ -445,7 +445,7 @@ export async function runVoiceCommand(command, mode = outputMode()) {
           }
           break;
         }
-      } else if (intent === "object" || intent === "ocr") {
+      } else if (isAnalysisFeature(intent)) {
         selectFeature(document.querySelector(`[data-feature="${intent}"]`), { source: "voice" });
         analyze = true;
       } else {
@@ -770,7 +770,7 @@ document.addEventListener("visionassistant:quality", event => {
 document.addEventListener("visionassistant:feature", event => {
   const { label, message, feature } = event.detail;
   cue("success");
-  if (!cameraCommand && !["object", "ocr"].includes(feature)) automaticSpeech(resultSpeech(label, message, feature, outputMode()));
+  if (!cameraCommand && !isAnalysisFeature(feature)) automaticSpeech(resultSpeech(label, message, feature, outputMode()));
 });
 document.addEventListener("visionassistant:camera-progress", event => {
   if (event.detail === "capturing") cue("processing");
