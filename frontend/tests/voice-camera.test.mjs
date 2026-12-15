@@ -50,7 +50,8 @@ function mediaStream(facingMode = "environment", deviceId = "rear") {
 }
 
 async function dashboard({ recognition = true, secure = true, synthesis = true, storage = new Map(),
-  audio = false, haptics = false, sample = false, fetchImpl } = {}) {
+  audio = false, haptics = false, sample = false, fetchImpl, clipboard,
+  voices = ["en-IN", "en-US", "hi-IN", "ta-IN"] } = {}) {
   const nodes = new Map();
   for (const [, id] of html.matchAll(/\bid="([^"]+)"/g)) {
     nodes.set(`#${id}`, new Element());
@@ -66,7 +67,7 @@ async function dashboard({ recognition = true, secure = true, synthesis = true, 
       return button;
     });
   for (const selector of ["#text-size", "#speech-language", "#hinglish-locale", "#speech-rate",
-    "#speech-output", "#hands-timeout", "#tutorial-language", "#command-category", "#command-language"]) {
+    "#speech-output", "#ocr-profile", "#hands-timeout", "#tutorial-language", "#command-category", "#command-language"]) {
     const options = [...html.split(`id="${selector.slice(1)}"`)[1].split("</select>")[0].matchAll(/option value="([^"]*)"([^>]*)>/g)];
     node(selector).options = options.map(([, value]) => ({ value }));
     node(selector).value = (options.find(([, , attrs]) => attrs.includes("selected")) ?? options[0])[1];
@@ -106,7 +107,7 @@ async function dashboard({ recognition = true, secure = true, synthesis = true, 
   const tones = [], vibrations = [];
   for (const element of nodes.values()) element.focus = () => { document.activeElement = element; };
   const engine = Object.assign(new EventTarget(), {
-    getVoices: () => ["en-IN", "en-US", "hi-IN"].map(lang => ({ lang })),
+    getVoices: () => voices.map(lang => ({ lang })),
     cancel() { this.speaking = false; this.paused = false; },
     pause() { this.paused = true; },
     resume() { this.paused = false; },
@@ -141,6 +142,7 @@ async function dashboard({ recognition = true, secure = true, synthesis = true, 
   const stream = mediaStream();
   let openCamera = async () => stream;
   const navigator = {
+    clipboard,
     vibrate: haptics ? pattern => vibrations.push(pattern) : undefined,
     mediaDevices: {
       getUserMedia(constraints) {
@@ -312,7 +314,7 @@ test("active camera capture and manual retake use the same full-resolution JPEG 
 });
 
 test("spoken Hinglish capture from stopped camera waits for a frame, then selects analysis", async () => {
-  const h = await dashboard();
+  const h = await dashboard({ fetchImpl: () => ocrReply({ text: "Welcome" }) });
   h.change("#speech-language", "hinglish");
   const session = h.listen();
   session.onresult(finalResult("Photo kheecho aur text padho"));
@@ -330,8 +332,8 @@ test("spoken Hinglish capture from stopped camera waits for a frame, then select
   h.encodes[0].callback(new Blob(["photo"], { type: "image/jpeg" }));
   await settle();
   assert.equal(h.node("#result-feature strong").textContent, "Read Text (OCR)");
-  assert.match(h.spoken[0].text, /Photo capture ho gayi hai.*Backend connect hone tak/);
-  assert.match(h.node("#result-message").textContent, /unavailable/);
+  assert.equal(h.spoken[0].text, "Welcome");
+  assert.equal(h.node("#ocr-text").children[0].textContent, "Welcome");
 });
 
 test("Hindi voice retake waits for a fresh frame and replaces the JPEG", async () => {
@@ -876,17 +878,21 @@ test("voice object command uses the existing JPEG and returned Tamil speech exac
 });
 
 test("armed voice capture detects objects, but a compound OCR capture stays outside object detection", async () => {
-  let calls = 0;
-  const h = await dashboard({ fetchImpl() { calls++; return detectionReply(); } });
+  const modes = [];
+  const h = await dashboard({ fetchImpl(_, { body }) {
+    const mode = body.get("mode");
+    modes.push(mode);
+    return mode === "object" ? detectionReply() : ocrReply({ text: "Welcome" });
+  } });
   await h.run("object");
-  assert.equal(calls, 0);
+  assert.deepEqual(modes, []);
   const command = h.run("capture");
   await settle();
   h.frame();
   await settle();
   h.encodes[0].callback(new Blob(["voice image"], { type: "image/jpeg" }));
   await command;
-  assert.equal(calls, 1);
+  assert.deepEqual(modes, ["object"]);
   assert.equal(h.spoken.at(-1).text, "Backend object response.");
   const other = h.run(["retake", "ocr"]);
   await settle();
@@ -894,7 +900,7 @@ test("armed voice capture detects objects, but a compound OCR capture stays outs
   await settle();
   h.encodes[1].callback(new Blob(["OCR image"], { type: "image/jpeg" }));
   await other;
-  assert.equal(calls, 1);
+  assert.deepEqual(modes, ["object", "ocr"]);
   assert.equal(h.node("#result-feature strong").textContent, "Read Text (OCR)");
 });
 
@@ -1005,4 +1011,205 @@ test("hands-free object detection waits for both the server and narration before
   assert.equal(h.hasTimer(140), true);
   h.timeout(140);
   assert.equal(h.recognizers.length, 2);
+});
+
+function ocrReply({ text = "", language = "en", profile = ["en"], confidence = text ? .93 : null,
+  spoken = text || "No readable text was detected.", warnings = [], uncertain = false, status = "ok" } = {}) {
+  const size = { width: 640, height: 480 };
+  return Response.json({
+    mode: "ocr", status, image: { ...size, format: "JPEG" }, processed_size: size,
+    quality: { laplacian_variance: 30, mean_brightness: 190, warnings },
+    language: { response: language, ocr_languages: status === "ok" ? profile : null },
+    message: spoken, spoken_response: spoken,
+    service_result: {
+      service_name: "ocr", status, spoken_response: spoken,
+      processing_time_ms: 42, confidence,
+      warnings: uncertain ? [...warnings, { code: "low_text_confidence", message: "Some text may be inaccurate." }] : warnings,
+      result: status === "ok" ? { text, languages: profile, image_size: size, regions: [] } : null
+    }
+  }, { status: status === "error" ? 500 : 200 });
+}
+
+test("manual Read Text uploads one JPEG with independent response and document languages", async () => {
+  let resolveResponse;
+  const uploads = [];
+  const h = await dashboard({ fetchImpl(_, { body }) {
+    uploads.push(body);
+    return new Promise(resolve => { resolveResponse = resolve; });
+  } });
+  h.change("#ocr-profile", "hi");
+  h.change("#speech-output", "en-US");
+  h.node('[data-feature="ocr"]').click();
+  assert.match(h.node("#result-announcement").textContent, /Take a photo/);
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h, "Hindi label JPEG");
+  assert.equal(h.node("#result-content").getAttribute("aria-busy"), "true");
+  h.node('[data-feature="ocr"]').click();
+  assert.equal(uploads.length, 1);
+  assert.equal(uploads[0].get("mode"), "ocr");
+  assert.equal(uploads[0].get("language"), "en");
+  assert.equal(uploads[0].get("ocr_languages"), "hi");
+  assert.equal(await uploads[0].get("image").text(), "Hindi label JPEG");
+  const text = "नमस्ते दुनिया।\nआपका स्वागत है";
+  resolveResponse(ocrReply({ text, profile: ["hi"] }));
+  await settle();
+  assert.equal(h.node("#result-content").getAttribute("aria-busy"), "false");
+  assert.equal(h.node("#ocr-text").children.map(span => span.textContent).join(""), text);
+  assert.equal(h.node("#ocr-text").children[0].lang, "hi-IN");
+  assert.equal(h.node("#result-message").lang, "en-IN");
+  assert.match(h.node("#result-announcement").textContent, /Recognized text is ready/);
+  assert.equal(h.spoken.length, 0);
+});
+
+test("OCR retains mixed Unicode, punctuation and whitespace and copies only the raw backend text", async () => {
+  const text = "Library\n  आपका स्वागत है।\nவணக்கம்‌ உலகம்!\n";
+  const copied = [];
+  const h = await dashboard({
+    clipboard: { writeText: async value => copied.push(value) },
+    fetchImpl(_, { body }) {
+      assert.equal(body.get("ocr_languages"), "en,hi,ta");
+      return ocrReply({ text, language: "ta", profile: ["en","hi","ta"] });
+    }
+  });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  h.node('[data-feature="ocr"]').click();
+  await settle();
+  const spans = h.node("#ocr-text").children;
+  assert.equal(spans.map(span => span.textContent).join(""), text);
+  assert.deepEqual(spans.map(span => span.lang), ["en-IN","hi-IN","ta-IN"]);
+  assert.equal(h.node("#ocr-confidence").textContent, "OCR confidence: 93%");
+  h.node("#ocr-copy").click();
+  await settle();
+  assert.deepEqual(copied, [text]);
+  assert.equal(h.node("#result-announcement").textContent, "Recognized text copied.");
+});
+
+test("voice OCR narrates a mixed document once, uses script-specific voices, and waits before hands-free restart", async () => {
+  const raw = "Library\nनमस्ते\nவணக்கம்";
+  const h = await dashboard({ fetchImpl: () => ocrReply({
+    text: raw, language: "hi", profile: ["en", "hi", "ta"], spoken: raw + "\nअधिक रोशनी का प्रयोग करें।"
+  }) });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  h.change("#speech-output", "hi-IN");
+  h.node("#hands-free").checked = true;
+  h.node("#hands-free").dispatchEvent(new Event("change"));
+  const recognizer = h.listen();
+  recognizer.onresult(finalResult("Read this"));
+  assert.equal(h.spoken.length, 0);
+  recognizer.onend();
+  await settle();
+  assert.equal(h.node("#result-announcement").textContent, "");
+  for (let i = 0; i < 4; i++) {
+    assert.equal(h.hasTimer(140), false);
+    h.finishSpeech();
+  }
+  assert.deepEqual(h.spoken.map(({ text, lang }) => [text, lang]), [
+    ["Library", "en-IN"], ["नमस्ते", "hi-IN"], ["வணக்கம்", "ta-IN"], ["अधिक रोशनी का प्रयोग करें।", "hi-IN"]
+  ]);
+  assert.equal(h.hasTimer(140), true);
+});
+
+test("unavailable Tamil device voice leaves the document visible and offers accessible speech recovery", async () => {
+  const h = await dashboard({ voices: ["en-IN", "hi-IN"], fetchImpl: () =>
+    ocrReply({ text: "தமிழ் மொழி", profile: ["ta"] }) });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  await h.run("ocr");
+  assert.equal(h.spoken.length, 0);
+  assert.equal(h.node("#ocr-text").children[0].textContent, "தமிழ் மொழி");
+  assert.match(h.node("#result-announcement").textContent, /Recognized text is ready/);
+  h.node("#ocr-read").click();
+  assert.match(h.node("#result-announcement").textContent, /Document speech is unavailable/);
+});
+
+test("OCR shows empty, quality, low confidence and structured error responses", async () => {
+  const replies = [
+    ocrReply({ warnings: [{ code: "too_dark", message: "Too dark." }] }),
+    ocrReply({ text: "Partial text", confidence: .66, uncertain: true,
+      warnings: [{ code: "blurry", message: "The photo may be blurry." }, { code: "too_bright", message: "Too bright." }] }),
+    ocrReply({ status: "error", spoken: "OCR models are unavailable." }),
+    Response.json({ status: "error", detail: "Supported image formats are JPEG, PNG, and WEBP" }, { status: 415 })
+  ];
+  const h = await dashboard({ fetchImpl: () => replies.shift() });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  const select = h.node('[data-feature="ocr"]');
+  select.click(); await settle();
+  assert.equal(h.node("#result-state").textContent, "No result");
+  assert.equal(h.node("#ocr-document").hidden, true);
+  assert.match(h.node("#result-announcement").textContent, /No readable text.*Too dark/);
+  select.click(); await settle();
+  assert.equal(h.node("#result-state").textContent, "Low confidence");
+  assert.equal(h.node("#ocr-confidence").textContent, "OCR confidence: 66%");
+  assert.deepEqual(h.node("#result-warning-list").children.map(item => item.textContent),
+    ["Some text may be inaccurate.", "The photo may be blurry.", "Too bright."]);
+  select.click(); await settle();
+  assert.match(h.node("#result-message").textContent, /OCR models are unavailable/);
+  assert.equal(h.node("#result-retry").hidden, false);
+  h.node("#result-retry").click(); await settle();
+  assert.equal(h.node("#result-state").textContent, "Invalid image");
+  assert.equal(h.node("#result-retry").hidden, true);
+  assert.equal(h.node("#result-content").getAttribute("aria-busy"), "false");
+});
+
+test("OCR and object switching, profile changes and retake invalidate stale replies", async () => {
+  const requests = [];
+  const h = await dashboard({ fetchImpl(_, options) {
+    return new Promise(resolve => requests.push({ resolve, ...options }));
+  } });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  const ocr = h.node('[data-feature="ocr"]');
+  ocr.click();
+  h.node('[data-feature="object"]').click();
+  assert.equal(requests[0].signal.aborted, true);
+  ocr.click();
+  assert.equal(requests[1].signal.aborted, true);
+  h.change("#ocr-profile", "en,ta");
+  assert.equal(requests[2].signal.aborted, true);
+  assert.equal(requests.length, 3);
+  ocr.click();
+  assert.equal(requests[3].body.get("ocr_languages"), "en,ta");
+  h.node("#camera-retake").click();
+  assert.equal(requests[3].signal.aborted, true);
+  requests.forEach(request => request.resolve(ocrReply({ text: "Stale text" })));
+  await settle();
+  assert.equal(h.node("#ocr-document").hidden, true);
+  assert.equal(h.node("#result-content").getAttribute("aria-busy"), "false");
+});
+
+test("OCR cancellation and timeout restore controls and only explicit retry uploads again", async () => {
+  const pending = [];
+  const h = await dashboard({ fetchImpl(_, options) {
+    return new Promise(resolve => pending.push({ resolve, ...options }));
+  } });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  h.node('[data-feature="ocr"]').click();
+  h.node("#result-cancel").click();
+  assert.equal(pending[0].signal.aborted, true);
+  assert.equal(h.node("#result-state").textContent, "Analysis cancelled");
+  await settle();
+  h.node("#result-retry").click();
+  h.timeout(45000);
+  await settle();
+  assert.equal(pending[1].signal.aborted, true);
+  assert.equal(h.node("#result-state").textContent, "Analysis timed out");
+  assert.equal(h.node("#result-content").getAttribute("aria-busy"), "false");
+  assert.equal(pending.length, 2);
+  h.node("#result-retry").click();
+  pending[0].resolve(ocrReply({ text: "Stale" }));
+  pending[2].resolve(ocrReply({ text: "Current" }));
+  await settle();
+  assert.equal(h.node("#ocr-text").children[0].textContent, "Current");
+});
+
+test("OCR narration separates the exact document block from a warning that repeats its wording", async () => {
+  const { ocrResult } = await import("../ocr.mjs");
+  const body = await ocrReply({ text: "text", spoken: "Some text may be inaccurate.\ntext", uncertain: true }).json();
+  const result = ocrResult({ body, speechLocale: "en-IN" });
+  assert.deepEqual(result.speechSegments.filter(segment => segment.text.trim()).map(segment => segment.text.trim()),
+    ["Some text may be inaccurate.", "text"]);
 });

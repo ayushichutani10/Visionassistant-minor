@@ -2,7 +2,7 @@
 
 const featureMessages = {
   object: "Select Object Detection to analyze the current photo or the next capture.",
-  ocr: "No results. OCR processing is unavailable.",
+  ocr: "Select Read Text to analyze the current photo or the next capture.",
   currency: "No results. Currency recognition processing is unavailable.",
   expiry: "No results. Expiry date detection processing is unavailable.",
   voice: "Use Start Listening to give a command, or open Voice command help for examples."
@@ -203,7 +203,7 @@ function renderAnalysis() {
   resultMessage.lang = current?.speechLocale ?? "en";
   const busy = current?.state === "processing";
   document.querySelector("#result-content").setAttribute("aria-busy", String(busy));
-  resultCancel.hidden = activeFeature !== "object";
+  resultCancel.hidden = !["object", "ocr"].includes(activeFeature);
   resultCancel.setAttribute("aria-disabled", String(!busy || !current?.managed));
   if (resultRetry === document.activeElement && !current?.retry) {
     (current?.managed ? resultCancel : document.querySelector("#results-title")).focus();
@@ -216,7 +216,23 @@ function renderAnalysis() {
   renderList("#object-list", detections?.objects.map(({ label, position, confidence }) =>
     `${label}, ${position} of image, ${confidenceFormat.format(confidence)} confidence`
   ) ?? []);
+  const documentText = current?.documentText;
+  const canReadDocument = Boolean(documentText?.trim());
+  document.querySelector("#ocr-document").hidden = !canReadDocument;
+  document.querySelector("#ocr-read").hidden = !canReadDocument;
+  document.querySelector("#ocr-copy").hidden = !canReadDocument || typeof navigator.clipboard?.writeText !== "function";
+  const confidence = document.querySelector("#ocr-confidence");
+  confidence.hidden = current?.confidence == null;
+  confidence.textContent = confidence.hidden ? "" : `OCR confidence: ${confidenceFormat.format(current.confidence)}`;
+  document.querySelector("#ocr-text").replaceChildren(...(current?.documentSegments ?? []).map(({ text, lang }) => {
+    const span = document.createElement("span");
+    span.textContent = text;
+    if (lang) span.lang = lang;
+    return span;
+  }));
   const warnings = current?.warnings ?? [];
+  document.querySelector("#result-warning-title").textContent = activeFeature === "ocr"
+    ? "Recognition and image warnings" : "Image quality";
   document.querySelector("#result-quality").hidden = !warnings.length;
   document.querySelector("#result-warning-list").lang = current?.speechLocale ?? "en";
   renderList("#result-warning-list", warnings.map(warning => warning.message));
@@ -228,11 +244,12 @@ function renderAnalysis() {
 
 // A future analysis provider can publish a real result and an optional retry callback.
 function setAnalysisResult({ feature = activeFeature, state, text = "", retry, announce = true,
-  managed = false, speechLocale = null, spokenText = "", detections = null, warnings = [] } = {}) {
+  managed = false, speechLocale = null, spokenText = "", detections = null, warnings = [],
+  documentText = null, documentSegments = null, speechSegments = null, confidence = null } = {}) {
   if (!Object.hasOwn(featureMessages, feature) || !Object.hasOwn(analysisStates, state) ||
       typeof text !== "string") return false;
   analysisResult = { feature, state, text: text.trim() || analysisStates[state], retry: typeof retry === "function" ? retry : null,
-    managed, speechLocale, spokenText, detections, warnings };
+    managed, speechLocale, spokenText, detections, warnings, documentText, documentSegments, speechSegments, confidence };
   if (!managed && state === "success" && text.trim()) lastValidResult = analysisResult;
   renderAnalysis();
   if (feature === activeFeature) {
@@ -291,6 +308,20 @@ document.querySelector("#preferences-reset").addEventListener("click", () => {
   settingsStatus.textContent = "Preferences reset.";
 });
 document.querySelector("#result-retake").addEventListener("click", () => runCameraControl("retake"));
+document.querySelector("#ocr-copy").addEventListener("click", async () => {
+  const result = getActiveAnalysisResult();
+  if (!result?.documentText || typeof navigator.clipboard?.writeText !== "function") return;
+  let message = "Recognized text copied.";
+  try {
+    await navigator.clipboard.writeText(result.documentText);
+  } catch {
+    message = "Could not copy automatically. You can select the recognized text and copy it manually.";
+  }
+  if (getActiveAnalysisResult() === result) {
+    resultAnnouncement.lang = "en";
+    resultAnnouncement.textContent = message;
+  }
+});
 resultRetry.addEventListener("click", async () => {
   const current = analysisResult;
   if (current?.feature !== activeFeature || !current.retry) return;
@@ -312,7 +343,7 @@ document.addEventListener("visionassistant:image", event => {
   renderAnalysis();
 });
 
-function clearObjectAnalysisResult() {
+function clearManagedAnalysisResult() {
   if (analysisResult?.managed) {
     analysisResult = null;
     resultAnnouncement.textContent = "";

@@ -1,0 +1,153 @@
+import { apiClient } from "./api-client.mjs";
+import { detectionResult } from "./object-detection.mjs";
+import { ocrResult } from "./ocr.mjs";
+
+const workflows = {
+  object: { label: "Object detection", target: "objects", parse: detectionResult },
+  ocr: { label: "Text recognition", target: "text", parse: ocrResult }
+};
+
+function failedResult(error, feature) {
+  const label = workflows[feature].label;
+  const recovery = {
+    timeout: ["timeout", `${label} took too long. Try Retry Analysis when ready.`],
+    network: ["networkError", "Could not reach the analysis service. Check the connection, then try Retry Analysis."],
+    malformed_response: ["unavailable", "The backend returned an unexpected response. Try Retry Analysis."]
+  };
+  const invalidImage = [400, 413, 415, 422].includes(error?.status);
+  const [state, advice] = invalidImage
+    ? ["invalidImage", "Retake the photo and try again."]
+    : recovery[error?.code] ?? ["unavailable", `${label} is unavailable. Try Retry Analysis later.`];
+  const backendMessage = error?.body?.spoken_response ?? error?.body?.detail;
+  return {
+    state,
+    text: [backendMessage, advice].filter(Boolean).join(" "),
+    spokenText: error?.body?.spoken_response,
+    speechLocale: ({ en: "en-IN", hi: "hi-IN", ta: "ta-IN" })[error?.body?.language?.response],
+    warnings: error?.body?.quality?.warnings,
+    retryable: !invalidImage
+  };
+}
+
+function backendLanguage(locale) {
+  if (locale === "hi-IN" || locale === "hinglish") return "hi";
+  return locale === "ta-IN" ? "ta" : "en";
+}
+
+export function setupImageAnalysis({ selectedLanguage, narrate, onIdle, deferCapture, stopNarration }) {
+  const profile = document.querySelector("#ocr-profile");
+  let armedFeature = null;
+  let active = null;
+  const isSelected = () => Object.hasOwn(workflows, activeFeature);
+
+  function publish(result, forceSpeech = false, visualOnly = false) {
+    setAnalysisResult({ ...result, feature: activeFeature, managed: true, announce: false });
+    const spokenText = withImageWarnings(result.spokenText || result.text, result.warnings);
+    const played = !visualOnly && narrate(spokenText, result.speechLocale, forceSpeech, result.speechSegments);
+    if (!played) announceAnalysisResult();
+  }
+
+  function cancel({ announce = false, disarm = false } = {}) {
+    if (disarm) armedFeature = null;
+    const request = active;
+    if (request) {
+      active = null;
+      request.controller.abort();
+    }
+    stopNarration();
+    clearManagedAnalysisResult();
+    if (announce && request?.feature === activeFeature) {
+      publish({
+        state: "cancelled", text: `${workflows[request.feature].label} cancelled. Select Retry Analysis to try again.`,
+        retry: () => start()
+      }, false, true);
+    }
+    if (request) onIdle();
+  }
+
+  function start({ forceSpeech = false, locale = selectedLanguage() } = {}) {
+    if (!isSelected() || document.hidden) return;
+    const feature = activeFeature;
+    const documentProfile = feature === "ocr" ? profile.value : undefined;
+    armedFeature = feature;
+    const image = getCapturedCameraImage();
+    if (!image) {
+      const text = `Take a photo to send it to the ${workflows[feature].label.toLowerCase()} service.`;
+      publish({ state: "noImage", text }, forceSpeech);
+      return;
+    }
+    if (active?.image === image && active.feature === feature && active.documentProfile === documentProfile) {
+      active.forceSpeech ||= forceSpeech;
+      return active.done;
+    }
+    if (active) cancel();
+    stopNarration();
+    const request = { controller: new AbortController(), image, feature, documentProfile, forceSpeech };
+    active = request;
+    publish({ state: "processing", text: `Analyzing the photo for ${workflows[feature].target}.` }, false, true);
+    request.done = analyze(request, backendLanguage(locale));
+    return request.done;
+  }
+
+  async function analyze(request, language) {
+    const { controller, image, feature, documentProfile } = request;
+    let outcome;
+    try {
+      const response = await apiClient.analyze({
+        image, mode: feature, language, ocrLanguages: documentProfile, signal: controller.signal
+      });
+      outcome = workflows[feature].parse(response);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      outcome = failedResult(error, feature);
+    }
+    if (active !== request) return;
+    active = null;
+    if (activeFeature === feature && getCapturedCameraImage() === image && !document.hidden) {
+      const retry = outcome.retryable !== false && ["timeout", "networkError", "unavailable"].includes(outcome.state)
+        ? () => start() : null;
+      publish({ ...outcome, retry }, request.forceSpeech);
+    }
+    onIdle();
+  }
+
+  document.addEventListener("visionassistant:feature", ({ detail }) => {
+    if (armedFeature !== detail.feature) cancel({ disarm: true });
+    if (isSelected() && detail.source === "manual") void start();
+  });
+  document.addEventListener("visionassistant:image", ({ detail: image }) => {
+    // The app has already reset the rendered result for the new image.
+    cancel();
+    if (image && armedFeature === activeFeature && !deferCapture()) void start();
+  });
+  document.addEventListener("visionassistant:camera-progress", ({ detail }) => {
+    if (detail === "opening" || detail === "previewing") cancel();
+  });
+  document.addEventListener("visionassistant:analysis-context-ended", () => cancel({ disarm: true }));
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) cancel({ disarm: true });
+  });
+  profile.addEventListener("change", () => {
+    if (activeFeature !== "ocr") return;
+    cancel();
+    if (getCapturedCameraImage()) {
+      publish({
+        state: "ready", text: "Document languages changed. Select Read Text to analyze this photo again."
+      }, false, true);
+    }
+  });
+  document.addEventListener("visionassistant:reset", () => {
+    profile.value = "en,hi,ta";
+    if (activeFeature === "ocr") cancel({ disarm: true });
+  });
+  window.addEventListener("pagehide", () => cancel({ disarm: true }));
+  document.querySelector("#result-cancel").addEventListener("click", () => {
+    if (active) cancel({ announce: true, disarm: true });
+  });
+
+  return {
+    start,
+    get busy() { return Boolean(active); },
+    get armed() { return armedFeature === activeFeature; }
+  };
+}

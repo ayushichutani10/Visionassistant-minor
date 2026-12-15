@@ -6,7 +6,7 @@ import { setupOnboarding } from "./onboarding.mjs";
 import { createFeedback, estimateImageQuality, imageQualityMessage } from "./feedback.mjs";
 import { createHandsFreeSession } from "./hands-free.mjs";
 import { navigationConfirmation, localizedLanguage } from "./navigation-responses.mjs";
-import { setupObjectDetection } from "./object-detection.mjs";
+import { setupImageAnalysis } from "./image-analysis.mjs";
 
 export function parseVoiceCommand(transcript) {
   const { intents } = interpretCommand(transcript);
@@ -53,7 +53,7 @@ let session = null;
 let utterance = null;
 let leaving = false;
 let cameraCommand = null;
-let narratingDetectionCapture = false;
+let narratingAnalysisCapture = false;
 let speechTimer;
 let speechDeadline;
 let pendingStart;
@@ -80,7 +80,7 @@ function setOperation(message = "") {
 }
 
 function scheduleRestart() {
-  if (hands.active && !session && !pendingStart && !cameraCommand && !objectDetection.busy && !utterance &&
+  if (hands.active && !session && !pendingStart && !cameraCommand && !imageAnalysis.busy && !utterance &&
       !leaving && !document.hidden) hands.schedule();
 }
 
@@ -99,7 +99,7 @@ function setMicrophoneState(message, error = false) {
 }
 
 function updateVoiceControls() {
-  const busy = Boolean(session || pendingStart || hands.active || cameraCommand || objectDetection.busy);
+  const busy = Boolean(session || pendingStart || hands.active || cameraCommand || imageAnalysis.busy);
   const disabled = String(leaving || !Recognition || !window.isSecureContext || busy);
   const stopDisabled = String((!session || session.stopping) && !hands.active && !pendingStart);
   startButton.setAttribute("aria-disabled", disabled);
@@ -194,18 +194,23 @@ export function stopSpeaking(kind) {
   scheduleRestart();
 }
 
-export function speakText(text, { lang = playbackLocale(outputMode()), kind = "response", onFinished } = {}) {
-  const message = text.trim();
-  if (!synthesis || !Utterance || session || leaving || document.hidden || !message) return false;
-  if (utterance?.audio.text === message && utterance.audio.lang === lang && utterance.kind === kind) return true;
-  const previous = utterance;
-  if (previous) stopSpeaking();
-  const next = new Utterance(message);
-  next.lang = lang;
-  next.rate = Number(rate.value);
-  next.voice = matchingVoice(lang);
-  const job = { audio: next, kind, onFinished };
+export function speakText(text, {
+  lang = playbackLocale(outputMode()), kind = "response", onFinished, segments
+} = {}) {
+  if (!synthesis || !Utterance || session || leaving || document.hidden) return false;
+  const parts = (segments ?? [{ text, lang }]).filter(part => part.text.trim());
+  if (!parts.length) return false;
+  const voices = parts.map(part => part.lang ? matchingVoice(part.lang) : null);
+  if (parts.some((part, index) => part.document && !voices[index])) {
+    speechStatus.textContent = "A matching document voice is unavailable. The recognized text is in Results.";
+    return false;
+  }
+  const key = JSON.stringify(parts.map(part => [part.text, part.lang ?? lang]));
+  if (utterance?.key === key && utterance.kind === kind) return true;
+  if (utterance) stopSpeaking();
+  const job = { key, kind, onFinished };
   utterance = job;
+
   function finish(reason) {
     if (utterance !== job) return;
     clearTimeout(speechDeadline);
@@ -214,20 +219,31 @@ export function speakText(text, { lang = playbackLocale(outputMode()), kind = "r
     onFinished?.(reason);
     scheduleRestart();
   }
-  next.onstart = () => {
-    if (utterance === job) speechStatus.textContent = "Speaking.";
-  };
-  next.onend = () => finish("end");
-  next.onerror = () => finish("error");
-  speechStatus.textContent = "Speech queued.";
-  function play() {
+
+  function play(index) {
+    if (utterance !== job) return false;
+    const part = parts[index];
+    const next = new Utterance(part.text.trim());
+    next.lang = part.lang ?? lang;
+    next.rate = Number(rate.value);
+    next.voice = voices[index];
+    next.onstart = () => {
+      if (utterance === job) speechStatus.textContent = "Speaking.";
+    };
+    next.onend = () => {
+      if (utterance !== job) return;
+      clearTimeout(speechDeadline);
+      if (index + 1 === parts.length) finish("end");
+      else play(index + 1);
+    };
+    next.onerror = () => finish("error");
     try {
       if (hands.active) {
         speechDeadline = setTimeout(() => {
           if (utterance !== job) return;
           endListening("Speech playback did not finish. Start a new hands-free session to continue.");
           stopSpeaking();
-        }, Math.max(15000, message.length * 135));
+        }, Math.max(15000, part.text.length * 135));
       }
       synthesis.speak(next);
       return true;
@@ -236,12 +252,14 @@ export function speakText(text, { lang = playbackLocale(outputMode()), kind = "r
       return false;
     }
   }
+
+  speechStatus.textContent = "Speech queued.";
   const delay = feedback.wait();
   if (delay) {
-    speechTimer = setTimeout(play, delay);
+    speechTimer = setTimeout(() => play(0), delay);
     return true;
   }
-  return play();
+  return play(0);
 }
 
 const onboarding = setupOnboarding({
@@ -287,7 +305,8 @@ function repeatResult(mode = outputMode()) {
     : resultSpeech(label, message, feature, mode);
   if (!narrateResult(text, {
     lang: result?.speechLocale ?? playbackLocale(mode),
-    kind: result?.managed ? "object-result" : "response"
+    kind: result?.managed ? "analysis-result" : "response",
+    segments: result?.speechSegments
   })) {
     setVoiceStatus(session
       ? "Microphone active. Stop listening before playing the result."
@@ -393,9 +412,10 @@ export async function runVoiceCommand(command, mode = outputMode()) {
   cameraCommand = workflow;
   updateVoiceControls();
   const spoken = [];
-  let detect = false;
+  let analyze = false;
   const hasFeatureIntent = intents.some(intent => features.has(intent));
-  narratingDetectionCapture = intents.includes("object") || (!hasFeatureIntent && objectDetection.armed);
+  const hasAnalysisIntent = intents.some(intent => intent === "object" || intent === "ocr");
+  narratingAnalysisCapture = hasAnalysisIntent || (!hasFeatureIntent && imageAnalysis.armed);
   setOperation("Carrying out command.");
   try {
     for (const intent of intents) {
@@ -409,8 +429,8 @@ export async function runVoiceCommand(command, mode = outputMode()) {
           return false;
         }
         voiceDiagnostic("camera command completed", { intent, status: outcome.code });
-        if (outcome.code === "captured" && !hasFeatureIntent && objectDetection.armed) detect = true;
-        const analyzingCapture = outcome.code === "captured" && (detect || intents.includes("object"));
+        if (outcome.code === "captured" && !hasFeatureIntent && imageAnalysis.armed) analyze = true;
+        const analyzingCapture = outcome.code === "captured" && (analyze || hasAnalysisIntent);
         if (!analyzingCapture &&
             (outcome.code !== "ready" || !intents.some(action => action === "capture" || action === "retake"))) {
           spoken.push(cameraResponse(outcome, mode));
@@ -425,17 +445,21 @@ export async function runVoiceCommand(command, mode = outputMode()) {
           }
           break;
         }
-      } else if (intent === "object") {
-        selectFeature(document.querySelector('[data-feature="object"]'), { source: "voice" });
-        detect = true;
+      } else if (intent === "object" || intent === "ocr") {
+        selectFeature(document.querySelector(`[data-feature="${intent}"]`), { source: "voice" });
+        analyze = true;
       } else {
         document.querySelector(`[data-feature="${intent}"]`).click();
         spoken.push(resultSpeech(document.querySelector("#result-feature").textContent,
           document.querySelector("#result-message").textContent, intent, mode));
       }
     }
-    if (detect) await objectDetection.start({ forceSpeech: true, locale: mode });
-    else speakText(spoken.join(" "), { lang: playbackLocale(mode) });
+    if (analyze) {
+      const pending = imageAnalysis.start({ forceSpeech: true, locale: mode });
+      if (pending) await pending;
+    } else {
+      speakText(spoken.join(" "), { lang: playbackLocale(mode) });
+    }
     return true;
   } catch {
     if (!workflow.signal.aborted) {
@@ -446,7 +470,7 @@ export async function runVoiceCommand(command, mode = outputMode()) {
   } finally {
     if (cameraCommand === workflow) {
       cameraCommand = null;
-      narratingDetectionCapture = false;
+      narratingAnalysisCapture = false;
       setOperation();
       updateVoiceControls();
       scheduleRestart();
@@ -517,7 +541,7 @@ function endListening(message = "Listening stopped.", { immediate = false } = {}
 }
 
 function beginListening(automatic = false) {
-  if (session || cameraCommand || objectDetection.busy || pendingStart || !Recognition || !window.isSecureContext ||
+  if (session || cameraCommand || imageAnalysis.busy || pendingStart || !Recognition || !window.isSecureContext ||
       leaving || document.hidden || (automatic && !hands.active)) return;
   if (automatic && (utterance || synthesis?.speaking || synthesis?.pending)) {
     if (!utterance) endListening("Speech playback is still active. Start Hands-Free Session manually to continue.");
@@ -623,7 +647,7 @@ function startRecognition(automatic) {
 }
 
 function startListening() {
-  if (session || cameraCommand || objectDetection.busy || pendingStart || hands.active || !Recognition ||
+  if (session || cameraCommand || imageAnalysis.busy || pendingStart || hands.active || !Recognition ||
       !window.isSecureContext || leaving || document.hidden) return;
   stopSpeaking();
   feedback.unlock();
@@ -651,6 +675,24 @@ for (const button of [stopButton, settingsStop, sessionStop]) {
 for (const id of ["#speech-repeat", "#result-repeat"]) {
   document.querySelector(id).addEventListener("click", () => repeatResult());
 }
+document.querySelector("#ocr-read").addEventListener("click", () => {
+  const result = getActiveAnalysisResult();
+  if (!result?.documentText?.trim()) return;
+  if (!speakText(result.documentText, {
+    kind: "analysis-result", segments: result.documentSegments,
+    onFinished: reason => {
+      if (reason === "error" && getActiveAnalysisResult() === result) {
+        resultAnnouncement.lang = "en";
+        resultAnnouncement.textContent = "Playback failed. The recognized text is in Results.";
+      }
+    }
+  })) {
+    resultAnnouncement.lang = "en";
+    resultAnnouncement.textContent = session
+      ? "Stop listening before reading the document aloud."
+      : "Document speech is unavailable. The recognized text is in Results.";
+  }
+});
 for (const id of ["#speech-stop", "#result-stop", "#settings-speech-stop"]) {
   document.querySelector(id).addEventListener("click", () => {
     stopSpeaking();
@@ -719,7 +761,7 @@ document.addEventListener("visionassistant:image", () => {
   guidanceStatus.hidden = true;
 });
 document.addEventListener("visionassistant:quality", event => {
-  if (!getInterfacePreferences().guidance || objectDetection.busy || narratingDetectionCapture) return;
+  if (!getInterfacePreferences().guidance || imageAnalysis.busy || narratingAnalysisCapture) return;
   lastQuality = estimateImageQuality(event.detail);
   const message = imageQualityMessage(lastQuality, outputMode());
   guidanceStatus.textContent = message ? `Approximate quality estimate. ${message}` : "";
@@ -728,7 +770,7 @@ document.addEventListener("visionassistant:quality", event => {
 document.addEventListener("visionassistant:feature", event => {
   const { label, message, feature } = event.detail;
   cue("success");
-  if (!cameraCommand && feature !== "object") automaticSpeech(resultSpeech(label, message, feature, outputMode()));
+  if (!cameraCommand && !["object", "ocr"].includes(feature)) automaticSpeech(resultSpeech(label, message, feature, outputMode()));
 });
 document.addEventListener("visionassistant:camera-progress", event => {
   if (event.detail === "capturing") cue("processing");
@@ -738,7 +780,7 @@ document.addEventListener("visionassistant:camera", event => {
   voiceDiagnostic("camera state", { status: code });
   if (code === "ready" || code === "captured" || code === "stopped") cue(code);
   else if (!["off", "noAlternative"].includes(code)) cue("error");
-  if (!cameraCommand && !(code === "captured" && objectDetection.busy)) {
+  if (!cameraCommand && !(code === "captured" && imageAnalysis.busy)) {
     const mode = outputMode();
     const guidance = code === "captured" && automatic.getAttribute("aria-pressed") === "true"
       ? takeQualityNarration(mode) : "";
@@ -763,7 +805,7 @@ function cleanUpSpeech(message) {
   endListening(message, { immediate: true });
   cameraCommand?.abort();
   cameraCommand = null;
-  narratingDetectionCapture = false;
+  narratingAnalysisCapture = false;
   setOperation();
   stopSpeaking();
   feedback.suspend();
@@ -782,18 +824,18 @@ window.addEventListener("pageshow", event => {
     resetMicrophoneStatus();
   }
 });
-const objectDetection = setupObjectDetection({
+const imageAnalysis = setupImageAnalysis({
   selectedLanguage: outputMode,
   deferCapture: () => Boolean(cameraCommand),
-  stopNarration: () => stopSpeaking("object-result"),
+  stopNarration: () => stopSpeaking("analysis-result"),
   onIdle() {
     updateVoiceControls();
     scheduleRestart();
   },
-  narrate(text, locale, force) {
+  narrate(text, locale, force, segments) {
     if (!force && automatic.getAttribute("aria-pressed") !== "true") return false;
     return narrateResult(text, {
-      lang: locale ?? playbackLocale(outputMode()), kind: "object-result",
+      lang: locale ?? playbackLocale(outputMode()), kind: "analysis-result", segments,
       onFinished: reason => {
         if (reason === "error" && getActiveAnalysisResult()?.managed) {
           announceAnalysisResult();

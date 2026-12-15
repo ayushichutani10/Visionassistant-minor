@@ -62,6 +62,14 @@
           <button type="button" data-feature="currency" aria-pressed="false"><span class="feature-icon" aria-hidden="true">¤</span><span>Currency Recognition</span><span class="selection" aria-hidden="true">✓</span></button>
           <button type="button" data-feature="expiry" aria-pressed="false"><span class="feature-icon" aria-hidden="true">▦</span><span>Expiry Date Detection</span><span class="selection" aria-hidden="true">✓</span></button>
         </div>
+        <label for="ocr-profile">Document languages for Read Text</label>
+        <select id="ocr-profile" aria-describedby="ocr-profile-note">
+          <option value="en,hi,ta">English, Hindi and Tamil</option>
+          <option value="en">English</option><option value="hi">Hindi</option><option value="ta">Tamil</option>
+          <option value="en,hi">English and Hindi</option><option value="en,ta">English and Tamil</option>
+          <option value="hi,ta">Hindi and Tamil</option>
+        </select>
+        <p id="ocr-profile-note">This controls which scripts the service reads. Speech output language is set separately.</p>
       </section>
 
       <section class="panel preview" id="camera-panel" aria-labelledby="preview-title">
@@ -96,8 +104,13 @@
             <p>Positions refer to the image frame.</p>
             <ul id="object-list"></ul>
           </div>
+          <section id="ocr-document" aria-labelledby="ocr-document-title" hidden>
+            <h3 id="ocr-document-title">Recognized document text</h3>
+            <p id="ocr-confidence" hidden></p>
+            <div id="ocr-text"></div>
+          </section>
           <div id="result-quality" hidden>
-            <h3>Image quality</h3>
+            <h3 id="result-warning-title">Image quality</h3>
             <ul id="result-warning-list"></ul>
           </div>
           <p id="result-previous" hidden></p>
@@ -105,6 +118,8 @@
         <p id="result-announcement" class="visually-hidden" role="status" aria-atomic="true"></p>
         <div class="voice-buttons" role="group" aria-label="Result actions">
           <button type="button" id="result-repeat">Repeat Result</button>
+          <button type="button" id="ocr-read" hidden>Read Document Aloud</button>
+          <button type="button" id="ocr-copy" hidden>Copy Recognized Text</button>
           <button type="button" id="result-stop">Stop Speaking</button>
           <button type="button" id="result-cancel" hidden aria-disabled="true">Cancel Analysis</button>
           <button type="button" id="result-retry" hidden>Retry Analysis</button>
@@ -190,7 +205,7 @@
             <option value="ta-IN" lang="ta">தமிழ் (Tamil)</option>
           </select>
           <p id="speech-voice-availability"></p>
-          <p>Tamil is available for object detection responses. The recognition language stays separate.</p>
+          <p>Tamil is available for object detection and OCR responses. The speech recognition language stays separate.</p>
           <label for="speech-rate">Speech rate</label>
           <select id="speech-rate"><option value="0.75">Slow</option><option value="1" selected>Normal</option><option value="1.25">Fast</option></select>
           <button type="button" id="speech-automatic" aria-pressed="false">Automatic Speech <span aria-hidden="true">Off</span></button>
