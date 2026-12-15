@@ -4,7 +4,7 @@ const featureMessages = {
   object: "Select Object Detection to analyze the current photo or the next capture.",
   ocr: "Select Read Text to analyze the current photo or the next capture.",
   currency: "Select Currency Recognition to check the current photo or the next capture.",
-  expiry: "No results. Expiry date detection processing is unavailable.",
+  expiry: "Select Expiry Date Detection to check the current photo or the next capture.",
   voice: "Use Start Listening to give a command, or open Voice command help for examples."
 };
 const interfaceModes = {
@@ -167,6 +167,7 @@ const analysisStates = {
   success: "Result available", noResult: "No result", lowConfidence: "Low confidence",
   unavailable: "Service unavailable", networkError: "Network error",
   invalidImage: "Invalid image", retry: "Retry available",
+  clarification: "Date needs clarification", uncertain: "Date uncertain",
   cancelled: "Analysis cancelled", timeout: "Analysis timed out"
 };
 
@@ -203,7 +204,7 @@ function renderAnalysis() {
   resultMessage.lang = current?.speechLocale ?? "en";
   const busy = current?.state === "processing";
   document.querySelector("#result-content").setAttribute("aria-busy", String(busy));
-  resultCancel.hidden = !["object", "ocr", "currency"].includes(activeFeature);
+  resultCancel.hidden = !["object", "ocr", "currency", "expiry"].includes(activeFeature);
   resultCancel.setAttribute("aria-disabled", String(!busy || !current?.managed));
   if (resultRetry === document.activeElement && !current?.retry) {
     (current?.managed ? resultCancel : document.querySelector("#results-title")).focus();
@@ -222,6 +223,25 @@ function renderAnalysis() {
   const currencyConfidence = document.querySelector("#currency-confidence");
   currencyConfidence.hidden = currency?.confidence == null;
   currencyConfidence.textContent = currencyConfidence.hidden ? "" : `Model confidence: ${confidenceFormat.format(currency.confidence)}`;
+  const expiry = current?.expiry;
+  document.querySelector("#expiry-result").hidden = !expiry;
+  document.querySelector("#expiry-status").textContent = expiry?.status ?? "";
+  document.querySelector("#expiry-reason").textContent = expiry?.reason ?? "";
+  const date = document.querySelector("#expiry-date");
+  date.hidden = !expiry?.date;
+  date.textContent = expiry?.date ? `${expiry.label} date: ${expiry.date}` : "";
+  const assumption = document.querySelector("#expiry-assumption");
+  assumption.hidden = !expiry?.assumption;
+  assumption.textContent = expiry?.assumption ?? "";
+  document.querySelector("#expiry-candidates").hidden = !expiry?.candidates.length;
+  renderList("#expiry-candidate-list", expiry?.candidates.map(candidate => {
+    const parts = [`${candidate.label}: ${candidate.text}`];
+    if (candidate.normalized) parts.push(`Normalized candidate: ${candidate.normalized}`);
+    if (candidate.alternatives.length) parts.push(`Possible dates: ${candidate.alternatives.join(", ")}`);
+    if (candidate.confidence != null) parts.push(`OCR confidence: ${confidenceFormat.format(candidate.confidence)}`);
+    if (candidate.issue) parts.push(candidate.issue);
+    return parts.join(". ");
+  }) ?? []);
   const documentText = current?.documentText;
   const canReadDocument = Boolean(documentText?.trim());
   document.querySelector("#ocr-document").hidden = !canReadDocument;
@@ -237,7 +257,7 @@ function renderAnalysis() {
     return span;
   }));
   const warnings = current?.warnings ?? [];
-  document.querySelector("#result-warning-title").textContent = activeFeature === "ocr"
+  document.querySelector("#result-warning-title").textContent = ["ocr", "expiry"].includes(activeFeature)
     ? "Recognition and image warnings" : "Image quality";
   document.querySelector("#result-quality").hidden = !warnings.length;
   document.querySelector("#result-warning-list").lang = current?.speechLocale ?? "en";
@@ -251,11 +271,11 @@ function renderAnalysis() {
 // A future analysis provider can publish a real result and an optional retry callback.
 function setAnalysisResult({ feature = activeFeature, state, text = "", retry, announce = true,
   managed = false, speechLocale = null, spokenText = "", detections = null, warnings = [],
-  documentText = null, documentSegments = null, speechSegments = null, confidence = null, currency = null } = {}) {
+  documentText = null, documentSegments = null, speechSegments = null, confidence = null, currency = null, expiry = null } = {}) {
   if (!Object.hasOwn(featureMessages, feature) || !Object.hasOwn(analysisStates, state) ||
       typeof text !== "string") return false;
   analysisResult = { feature, state, text: text.trim() || analysisStates[state], retry: typeof retry === "function" ? retry : null,
-    managed, speechLocale, spokenText, detections, warnings, documentText, documentSegments, speechSegments, confidence, currency };
+    managed, speechLocale, spokenText, detections, warnings, documentText, documentSegments, speechSegments, confidence, currency, expiry };
   if (!managed && state === "success" && text.trim()) lastValidResult = analysisResult;
   renderAnalysis();
   if (feature === activeFeature) {

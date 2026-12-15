@@ -62,7 +62,7 @@
           <button type="button" data-feature="currency" aria-pressed="false"><span class="feature-icon" aria-hidden="true">¤</span><span>Currency Recognition</span><span class="selection" aria-hidden="true">✓</span></button>
           <button type="button" data-feature="expiry" aria-pressed="false"><span class="feature-icon" aria-hidden="true">▦</span><span>Expiry Date Detection</span><span class="selection" aria-hidden="true">✓</span></button>
         </div>
-        <label for="ocr-profile">Document languages for Read Text</label>
+        <label for="ocr-profile">Document languages for Read Text and Expiry Date Detection</label>
         <select id="ocr-profile" aria-describedby="ocr-profile-note">
           <option value="en,hi,ta">English, Hindi and Tamil</option>
           <option value="en">English</option><option value="hi">Hindi</option><option value="ta">Tamil</option>
@@ -113,6 +113,18 @@
             <p id="currency-denomination"></p>
             <p id="currency-confidence" hidden></p>
           </div>
+          <section id="expiry-result" aria-labelledby="expiry-title" hidden>
+            <h3 id="expiry-title">Printed date comparison</h3>
+            <p id="expiry-status"></p>
+            <p id="expiry-reason"></p>
+            <p id="expiry-date" hidden></p>
+            <p id="expiry-assumption" hidden></p>
+            <div id="expiry-candidates" hidden>
+              <h4>Date candidates</h4>
+              <ul id="expiry-candidate-list"></ul>
+            </div>
+            <p>A printed date alone cannot establish whether a product is safe.</p>
+          </section>
           <div id="result-quality" hidden>
             <h3 id="result-warning-title">Image quality</h3>
             <ul id="result-warning-list"></ul>

@@ -195,14 +195,14 @@ export function stopSpeaking(kind) {
 }
 
 export function speakText(text, {
-  lang = playbackLocale(outputMode()), kind = "response", onFinished, segments
+  lang = playbackLocale(outputMode()), kind = "response", onFinished, segments, requireVoice = false
 } = {}) {
   if (!synthesis || !Utterance || session || leaving || document.hidden) return false;
   const parts = (segments ?? [{ text, lang }]).filter(part => part.text.trim());
   if (!parts.length) return false;
   const voices = parts.map(part => part.lang ? matchingVoice(part.lang) : null);
-  if (parts.some((part, index) => part.document && !voices[index])) {
-    speechStatus.textContent = "A matching document voice is unavailable. The recognized text is in Results.";
+  if (parts.some((part, index) => (part.document || requireVoice) && !voices[index])) {
+    speechStatus.textContent = "A matching voice is unavailable. The result is in Results.";
     return false;
   }
   const key = JSON.stringify(parts.map(part => [part.text, part.lang ?? lang]));
@@ -306,7 +306,7 @@ function repeatResult(mode = outputMode()) {
   if (!narrateResult(text, {
     lang: result?.speechLocale ?? playbackLocale(mode),
     kind: result?.managed ? "analysis-result" : "response",
-    segments: result?.speechSegments
+    segments: result?.speechSegments, requireVoice: result?.feature === "expiry" && Boolean(result.speechLocale)
   })) {
     setVoiceStatus(session
       ? "Microphone active. Stop listening before playing the result."
@@ -836,6 +836,7 @@ const imageAnalysis = setupImageAnalysis({
     if (!force && automatic.getAttribute("aria-pressed") !== "true") return false;
     return narrateResult(text, {
       lang: locale ?? playbackLocale(outputMode()), kind: "analysis-result", segments,
+      requireVoice: getActiveAnalysisResult()?.feature === "expiry" && Boolean(locale),
       onFinished: reason => {
         if (reason === "error" && getActiveAnalysisResult()?.managed) {
           announceAnalysisResult();

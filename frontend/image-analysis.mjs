@@ -1,18 +1,22 @@
 import { apiClient } from "./api-client.mjs";
 import { detectionResult } from "./object-detection.mjs";
 import { ocrResult } from "./ocr.mjs";
+import { expiryResult } from "./expiry.mjs";
 import { currencyResult } from "./currency.mjs";
 
 const workflows = {
   object: { label: "Object detection", target: "objects", parse: detectionResult },
   ocr: { label: "Text recognition", target: "text", parse: ocrResult },
-  currency: { label: "Currency recognition", target: "currency", parse: currencyResult }
+  currency: { label: "Currency recognition", target: "currency", parse: currencyResult },
+  expiry: { label: "Expiry date detection", target: "printed expiry dates", parse: expiryResult }
 };
 const currencyRecovery = {
   en: ["Choose another tool.", "Choose another tool or try Retry Analysis later."],
   hi: ["कोई दूसरा टूल चुनें।", "कोई दूसरा टूल चुनें या बाद में फिर से विश्लेषण करें।"],
   ta: ["வேறொரு கருவியைத் தேர்ந்தெடுக்கவும்.", "வேறொரு கருவியைத் தேர்ந்தெடுக்கவும் அல்லது பின்னர் மீண்டும் முயற்சிக்கவும்."]
 };
+
+const usesOcrProfile = feature => feature === "ocr" || feature === "expiry";
 
 export const isAnalysisFeature = feature => Object.hasOwn(workflows, feature);
 
@@ -85,7 +89,7 @@ export function setupImageAnalysis({ selectedLanguage, narrate, onIdle, deferCap
   function start({ forceSpeech = false, locale = selectedLanguage() } = {}) {
     if (!isSelected() || document.hidden) return;
     const feature = activeFeature;
-    const documentProfile = feature === "ocr" ? profile.value : undefined;
+    const documentProfile = usesOcrProfile(feature) ? profile.value : undefined;
     armedFeature = feature;
     const image = getCapturedCameraImage();
     if (!image) {
@@ -147,17 +151,17 @@ export function setupImageAnalysis({ selectedLanguage, narrate, onIdle, deferCap
     if (document.hidden) cancel({ disarm: true });
   });
   profile.addEventListener("change", () => {
-    if (activeFeature !== "ocr") return;
+    if (!usesOcrProfile(activeFeature)) return;
     cancel();
     if (getCapturedCameraImage()) {
       publish({
-        state: "ready", text: "Document languages changed. Select Read Text to analyze this photo again."
+        state: "ready", text: "Document languages changed. Select the current tool again to analyze this photo."
       }, false, true);
     }
   });
   document.addEventListener("visionassistant:reset", () => {
     profile.value = "en,hi,ta";
-    if (activeFeature === "ocr") cancel({ disarm: true });
+    if (usesOcrProfile(activeFeature)) cancel({ disarm: true });
   });
   window.addEventListener("pagehide", () => cancel({ disarm: true }));
   document.querySelector("#result-cancel").addEventListener("click", () => {

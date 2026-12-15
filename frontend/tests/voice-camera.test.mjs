@@ -1416,3 +1416,202 @@ test("currency timeout and network failure enable explicit recovery without resu
   assert.equal(h.node("#currency-result").hidden, true);
   assert.equal(calls, 2);
 });
+
+function expiryReply({
+  outcome = "expired", date = "2026-01-20", label = "expiry", reason = null, language = "en",
+  printed = "EXP 2026-01-20", spoken = "The printed date has passed.", candidates = [], failed = false
+} = {}) {
+  const size = { width: 640, height: 480 };
+  const status = failed ? "error" : "ok";
+  return Response.json({
+    status, mode: "expiry", message: spoken, spoken_response: spoken,
+    image: { ...size, format: "JPEG" }, processed_size: size, language: { response: language, ocr_languages: ["hi","ta"] },
+    quality: { laplacian_variance: 10, mean_brightness: 100,
+      warnings: [{ code: "blurry", message: "Synthetic blurry image warning." }] },
+    service_result: { service_name: "expiry", status, spoken_response: spoken, confidence: null, warnings: [],
+      processing_time_ms: 3, result: failed ? null : {
+        recognized_text: printed, candidates, classification: label, normalized_date: date,
+        precision: date?.length === 7 ? "month" : date ? "day" : null, status: outcome,
+        days_remaining: null, reason, calculation_assumption: null
+      } }
+  }, { status: failed ? 500 : 200 });
+}
+
+test("manual expiry selection arms shared capture and sends JPEG with the independent OCR profile", async () => {
+  let form;
+  const h = await dashboard({ fetchImpl(_, {body}) { form = body; return expiryReply(); } });
+  h.change("#ocr-profile", "hi,ta");
+  h.change("#speech-output", "en-US");
+  h.node('[data-feature="expiry"]').click();
+  assert.match(h.node("#result-announcement").textContent, /Take a photo/);
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h, "synthetic expiry JPEG");
+  assert.equal(form.get("mode"), "expiry");
+  assert.equal(form.get("ocr_languages"), "hi,ta");
+  assert.equal(form.get("language"), "en");
+  assert.equal(await form.get("image").text(), "synthetic expiry JPEG");
+  assert.equal(h.node("#expiry-date").textContent, "Expiry date: 2026-01-20");
+  assert.match(h.node("#result-announcement").textContent, /passed.*blurry image/);
+});
+
+test("expiry displays backend statuses without calculating dates or inferring product safety", async () => {
+  const cases = [
+    ["expired", "Printed date has passed"],
+    ["not_expired", "Printed date has not passed"],
+    ["expires_today", "Printed date is today"],
+    ["expiring_soon", "Printed date is approaching"],
+    ["unknown", "Date status could not be determined"]
+  ];
+  const h = await dashboard({ fetchImpl: () => expiryReply({
+    outcome: cases[0][0], date: cases[0][0] === "unknown" ? "2026-12" : "2099-01-20"
+  }) });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  for (const [, label] of [...cases]) {
+    h.node('[data-feature="expiry"]').click();
+    await settle();
+    assert.equal(h.node("#expiry-status").textContent, label);
+    assert.doesNotMatch(h.node("#result-announcement").textContent, /safe to|guaranteed/i);
+    cases.shift();
+  }
+  assert.match(h.node("#expiry-date").textContent, /2026-12$/);
+});
+
+test("ambiguous, conflicting, missing and invalid dates leave the selected date blank", async () => {
+  const fixtures = [
+    { outcome: "ambiguous", reason: "ambiguous_format", candidates: [
+      {text:"03/04/2027",classification:"expiry", possible_dates:["2027-03-04","2027-04-03"],ocr_confidence:.91}
+    ] },
+    { outcome: "ambiguous", reason: "conflicting_dates", candidates: [
+      {text:"2027-03-04",classification:"expiry", normalized_date:"2027-03-04", possible_dates:[],ocr_confidence:.91},
+      {text:"2027-04-03",classification:"expiry", normalized_date:"2027-04-03", possible_dates:[],ocr_confidence:.88}
+    ] },
+    { outcome: "not_found", reason: "missing_expiry_label", candidates: [
+      {text:"2026-01-20",classification:"manufacturing", normalized_date:"2026-01-20", possible_dates:[],ocr_confidence:.94}
+    ] },
+    { outcome: "not_found", reason: "no_date_found" },
+    { outcome: "not_found", reason: "no_readable_text", printed: "" },
+    { outcome: "unknown", reason: "invalid_date" }
+  ];
+  const h = await dashboard({ fetchImpl: () => expiryReply({ date: null, label: null, ...fixtures.shift() }) });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  for (const [index, state] of ["Date needs clarification","Date needs clarification","No result","No result","No result","Date uncertain"].entries()) {
+    h.node('[data-feature="expiry"]').click();
+    await settle();
+    assert.equal(h.node("#result-state").textContent, state);
+    assert.equal(h.node("#expiry-date").hidden, true);
+    const candidates = h.node("#expiry-candidate-list").children.map(item => item.textContent);
+    if (index === 0) assert.match(candidates[0], /03\/04\/2027.*2027-03-04, 2027-04-03.*91%/);
+    if (index === 1) assert.equal(candidates.length, 2);
+    if (index === 2) assert.match(candidates[0], /Manufacturing:/);
+  }
+});
+
+test("voice expiry uses the retained JPEG and speaks one localized result with the original OCR text visible", async () => {
+  const printed = "காலாவதி தேதி 20 டிசம்பர் 2026";
+  const spoken = "அந்தத் தேதி இன்று.";
+  const h = await dashboard({ fetchImpl(_, {body}) {
+    assert.equal(body.get("mode"), "expiry");
+    assert.equal(body.get("language"), "ta");
+    return expiryReply({ printed, spoken, language: "ta", outcome: "expires_today" });
+  } });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  h.change("#speech-output", "ta-IN");
+  const s = h.listen();
+  s.onresult(finalResult("Check expiry date"));
+  s.onend();
+  await settle();
+  assert.equal(h.spoken.length, 1);
+  assert.equal(h.spoken[0].lang, "ta-IN");
+  assert.match(h.spoken[0].text, /அந்தத் தேதி இன்று/);
+  assert.equal(h.node("#ocr-text").children.map(part => part.textContent).join(""), printed);
+  assert.equal(h.node("#result-announcement").textContent, "");
+});
+
+test("switching across all four tools aborts incompatible work and expiry profile changes invalidate pending results", async () => {
+  const requests = [];
+  const h = await dashboard({ fetchImpl(_, options) {
+    return new Promise(resolve => requests.push({ resolve, ...options }));
+  } });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  for (const feature of ["ocr","currency","object","expiry"]) h.node(`[data-feature="${feature}"]`).click();
+  assert.deepEqual(requests.map(request => request.body.get("mode")), ["ocr","currency","object","expiry"]);
+  h.change("#ocr-profile", "ta");
+  assert.ok(requests.every(request => request.signal.aborted));
+  assert.equal(h.node("#result-content").getAttribute("aria-busy"), "false");
+  for (const request of requests) request.resolve(expiryReply());
+  await settle();
+  assert.equal(h.node("#expiry-result").hidden, true);
+});
+
+test("expiry backend failure and cancellation restore controls and retry is explicit", async () => {
+  const pending = [];
+  const h = await dashboard({ fetchImpl(_, options) {
+    return new Promise(resolve => pending.push({ resolve, ...options }));
+  } });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  h.node('[data-feature="expiry"]').click();
+  pending[0].resolve(expiryReply({ failed: true, spoken: "OCR model unavailable." }));
+  await settle();
+  assert.match(h.node("#result-announcement").textContent, /OCR model unavailable/);
+  assert.equal(pending.length, 1);
+  h.node("#result-retry").click();
+  h.node("#result-cancel").click();
+  assert.equal(pending[1].signal.aborted, true);
+  pending[1].resolve(expiryReply());
+  await settle();
+  assert.equal(h.node("#expiry-result").hidden, true);
+  assert.equal(h.node("#result-content").getAttribute("aria-busy"), "false");
+});
+
+test("best-before month stays month-precise and its backend calculation assumption is preserved", async () => {
+  const { expiryResult } = await import("../expiry.mjs");
+  const body = await expiryReply({
+    outcome: "unknown", date: "2026-12", label: "best_before", reason: "month_precision",
+    printed: "BEST BEFORE DECEMBER 2026"
+  }).json();
+  body.service_result.result.calculation_assumption = "The printed label gives only the month.";
+  const result = expiryResult({ body, speechLocale: "en-IN" });
+  assert.equal(result.expiry.date, "2026-12");
+  assert.equal(result.expiry.label, "Best before");
+  assert.equal(result.expiry.assumption, "The printed label gives only the month.");
+  assert.equal(result.confidence, undefined);
+});
+
+test("expiry voice falls back to the live region if the returned locale has no matching voice", async () => {
+  const h = await dashboard({ voices: ["en-IN"], fetchImpl: () =>
+    expiryReply({ language: "ta", spoken: "அந்தத் தேதி இன்று.", outcome: "expires_today" }) });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  await h.run("expiry");
+  assert.equal(h.spoken.length, 0);
+  assert.match(h.node("#result-announcement").textContent, /அந்தத் தேதி இன்று/);
+  assert.equal(h.node("#result-announcement").lang, "ta-IN");
+  assert.equal(h.node("#expiry-status").textContent, "Printed date is today");
+});
+
+test("a routing clarification keeps the photo available for an explicit choice of analysis tool", async () => {
+  const size = { width: 640, height: 480 };
+  const spoken = "Please choose one tool.";
+  const h = await dashboard({ fetchImpl: (_, {body}) => body.get("mode") === "expiry" ? Response.json({
+    status: "clarification_required", mode: "expiry", image: { ...size, format: "JPEG" }, processed_size: size,
+    message: spoken, spoken_response: spoken, language: { response: "en" },
+    quality: { laplacian_variance: 10, mean_brightness: 90, warnings: [] }, service_result: null,
+    clarification: { status: "clarification_required", reason: "conflicting_intents", spoken_response: spoken }
+  }) : detectionReply() });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  const jpeg = h.jpeg();
+  h.node('[data-feature="expiry"]').click();
+  await settle();
+  assert.equal(h.node("#result-announcement").textContent, spoken);
+  assert.equal(h.node("#expiry-result").hidden, true);
+  h.node('[data-feature="object"]').click();
+  await settle();
+  assert.equal(h.jpeg(), jpeg);
+  assert.equal(h.node("#object-count").textContent, "3 objects detected");
+});
