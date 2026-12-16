@@ -42,7 +42,7 @@ The controlled Gemini request returned HTTP 403. The project owner reported a su
 
 G2.1 selected [Option C](AGENT_SEMANTIC_PLANNING.md) for further evaluation. G2.2 provides the [offline benchmark and review log](AGENT_INTELLIGENCE_EVALUATION.md) against G1.5 at `eb0d53a`. The original 200 cases and 48 development challenges are separate. The fixed set was disclosed before scoring. No runtime policy changed.
 
-G2.3 semantic state classification awaits approval. Later proposals cover hybrid recovery (G2.4), multilingual review (G2.5), a separately authorized pilot (G2.6) and comparison (G2.7). The safety findings and human review gates apply before any pilot. These research phases leave B7 and B8 intact.
+[G2.3 offline Experiment C](AGENT_EXPERIMENT_C.md) evaluated a separate hybrid prototype. Development executable acceptance rose from 35/68 to 55/68. Fixed acceptance fell from 3/36 to 2/36. Challenge excess operations fell from 6/48 to 0/48, but three incomplete fixed proposals were accepted. Revision and independent evaluation are needed before integration. Later proposals cover hybrid recovery (G2.4), multilingual review (G2.5), a separately authorized pilot (G2.6) and comparison (G2.7). The safety findings and human review gates apply before any pilot. These research phases leave B7 and B8 intact.
 
 ### Planned phases and acceptance criteria
 
