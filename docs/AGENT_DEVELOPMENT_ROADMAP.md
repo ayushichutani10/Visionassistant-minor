@@ -38,6 +38,12 @@ The [handover](AGENT_FRONTEND_INTEGRATION.md) is ready for joint review. The loc
 
 The controlled Gemini request returned HTTP 403. The project owner reported a suspended Google project. The Gemini implementation remains intact. [G1.2 and G1.3](AGENT_GROQ.md) add the optional internal Groq planner and 62 offline tests. The first 704-test run preserved the 642-test baseline and 21 Gemini cases. The pre-commit review added 19 regression cases. All 723 tests passed with zero outbound attempts. G1.4 reached Groq but returned HTTP 400 without a plan. G1.4.1 added opt-in offline diagnostics. Basic generation and a minimal strict object succeeded. Full plans failed with `json_validate_failed` in G1.4.2C and G1.4.3 A. Experiment B produced one validated OCR plan through a simplified route. [G1.5](AGENT_GROQ.md) integrates that catalogue with local conversion. The review reproduced 898 passing tests and added 22 regression cases for a total of 920 passing offline tests. The 77-case experimental replay passed separately. Sessions and public analysis remain local. The B7 and B8 phase assignments are unchanged.
 
+### G2 — Semantic planning research
+
+G2.1 selected [Option C](AGENT_SEMANTIC_PLANNING.md) for further evaluation. G2.2 provides the [offline benchmark and review log](AGENT_INTELLIGENCE_EVALUATION.md) against G1.5 at `eb0d53a`. The original 200 cases and 48 development challenges are separate. The fixed set was disclosed before scoring. No runtime policy changed.
+
+G2.3 semantic state classification awaits approval. Later proposals cover hybrid recovery (G2.4), multilingual review (G2.5), a separately authorized pilot (G2.6) and comparison (G2.7). The safety findings and human review gates apply before any pilot. These research phases leave B7 and B8 intact.
+
 ### Planned phases and acceptance criteria
 
 | Phase | Scope and dependencies | Evidence required for completion |
