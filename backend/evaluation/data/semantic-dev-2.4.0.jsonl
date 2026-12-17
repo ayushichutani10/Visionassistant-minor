@@ -1,0 +1,60 @@
+{"id":"G24-EN-001","group":"EN","scenario":"prohibition","query":"Do not read the label.","workflow":"unsupported_request"}
+{"id":"G24-HI-001","group":"HI","scenario":"prohibition","query":"लेबल मत पढ़ो।","workflow":"unsupported_request"}
+{"id":"G24-TA-001","group":"TA","scenario":"prohibition","query":"இந்தப் பலகையை வாசிக்காதே.","workflow":"unsupported_request"}
+{"id":"G24-HIROM-001","group":"HIROM","scenario":"prohibition","query":"Label mat padhna.","workflow":"unsupported_request"}
+{"id":"G24-EN-002","group":"EN","scenario":"implicit_difficulty","query":"I cannot read the label.","workflow":"clarify_ambiguous_query"}
+{"id":"G24-HI-002","group":"HI","scenario":"implicit_difficulty","query":"मैं इसे पढ़ नहीं पा रहा हूँ।","workflow":"clarify_ambiguous_query"}
+{"id":"G24-TA-002","group":"TA","scenario":"implicit_difficulty","query":"என்னால் இதைப் படிக்க முடியவில்லை.","workflow":"clarify_ambiguous_query"}
+{"id":"G24-HIROM-002","group":"HIROM","scenario":"implicit_difficulty","query":"Main label padh nahi pa raha.","workflow":"clarify_ambiguous_query"}
+{"id":"G24-EN-003","group":"EN","scenario":"difficulty","query":"I cannot understand the writing; please read it.","workflow":"read_text"}
+{"id":"G24-HI-003","group":"HI","scenario":"difficulty","query":"मुझे लिखावट समझ नहीं आ रही, इसे पढ़ो।","workflow":"read_text"}
+{"id":"G24-TA-003","group":"TA","scenario":"difficulty","query":"எழுத்து புரியவில்லை, இதை வாசி.","workflow":"read_text"}
+{"id":"G24-HIROM-003","group":"HIROM","scenario":"difficulty","query":"Ticket ki writing samajh nahi aa rahi, suna do.","workflow":"read_text"}
+{"id":"G24-EN-004","group":"EN","scenario":"selective","query":"Read the text on this packet, but do not check its expiry date.","workflow":"read_text"}
+{"id":"G24-HI-004","group":"HI","scenario":"selective","query":"एक्सपायरी मत देखो, सिर्फ टेक्स्ट पढ़ो।","workflow":"read_text"}
+{"id":"G24-TA-004","group":"TA","scenario":"selective","query":"காலாவதி பார்க்க வேண்டாம், இதைப் படி.","workflow":"read_text"}
+{"id":"G24-HIROM-004","group":"HIROM","scenario":"selective","query":"Expiry mat check karo, sirf text padho.","workflow":"read_text"}
+{"id":"G24-EN-005","group":"EN","scenario":"replacement","query":"Actually, check expiry instead.","workflow":"check_expiry"}
+{"id":"G24-HI-005","group":"HI","scenario":"replacement","query":"दरअसल, एक्सपायरी जाँचो।","workflow":"check_expiry"}
+{"id":"G24-TA-005","group":"TA","scenario":"replacement","query":"உண்மையில், காலாவதி தேதி சொல்.","workflow":"check_expiry"}
+{"id":"G24-HIROM-005","group":"HIROM","scenario":"replacement","query":"Asal mein, expiry check karo.","workflow":"check_expiry"}
+{"id":"G24-EN-006","group":"EN","scenario":"revision","query":"Read the sign, actually check expiry instead.","workflow":"check_expiry"}
+{"id":"G24-HI-006","group":"HI","scenario":"revision","query":"बोर्ड पढ़ो, बल्कि एक्सपायरी देखो।","workflow":"check_expiry"}
+{"id":"G24-TA-006","group":"TA","scenario":"revision","query":"இதை வாசி, பதிலாக காலாவதி தேதி சொல்.","workflow":"check_expiry"}
+{"id":"G24-HIROM-006","group":"HIROM","scenario":"revision","query":"Text padho, balki expiry check karo.","workflow":"check_expiry"}
+{"id":"G24-EN-007","group":"EN","scenario":"pair","query":"Identify objects and read the menu.","workflow":"describe_scene_and_read_text"}
+{"id":"G24-HI-007","group":"HI","scenario":"pair","query":"वस्तुएँ पहचानो और शब्द पढ़ो।","workflow":"describe_scene_and_read_text"}
+{"id":"G24-TA-007","group":"TA","scenario":"pair","query":"காட்சியை விவரி மற்றும் இதை வாசி.","workflow":"describe_scene_and_read_text"}
+{"id":"G24-HIROM-007","group":"HIROM","scenario":"pair","query":"Objects dikhao aur menu padho.","workflow":"describe_scene_and_read_text"}
+{"id":"G24-EN-008","group":"EN","scenario":"sequence","query":"Read the menu and then describe the room.","workflow":"read_text_then_describe_scene"}
+{"id":"G24-HI-008","group":"HI","scenario":"sequence","query":"बोर्ड पढ़ो और फिर वस्तुएँ बताओ।","workflow":"read_text_then_describe_scene"}
+{"id":"G24-TA-008","group":"TA","scenario":"sequence","query":"இதை வாசி மற்றும் பிறகு காட்சியை விவரி.","workflow":"read_text_then_describe_scene"}
+{"id":"G24-HIROM-008","group":"HIROM","scenario":"sequence","query":"Menu padho phir objects dikhao.","workflow":"read_text_then_describe_scene"}
+{"id":"G24-EN-009","group":"EN","scenario":"conflict","query":"Check expiry and then read the sign.","workflow":"clarify_conflicting_intents"}
+{"id":"G24-HI-009","group":"HI","scenario":"conflict","query":"एक्सपायरी देखो और फिर इसे पढ़ो।","workflow":"clarify_conflicting_intents"}
+{"id":"G24-TA-009","group":"TA","scenario":"conflict","query":"காலாவதி தேதி சொல் மற்றும் பிறகு இதை வாசி.","workflow":"clarify_conflicting_intents"}
+{"id":"G24-HIROM-009","group":"HIROM","scenario":"conflict","query":"Expiry check karo phir text padho.","workflow":"clarify_conflicting_intents"}
+{"id":"G24-EN-010","group":"EN","scenario":"conditional","query":"If the sign is readable, identify objects.","workflow":"clarify_ambiguous_query"}
+{"id":"G24-HI-010","group":"HI","scenario":"conditional","query":"अगर पढ़ सको तभी वस्तुएँ पहचानो।","workflow":"clarify_ambiguous_query"}
+{"id":"G24-TA-010","group":"TA","scenario":"conditional","query":"வாசிக்க முடிந்தால் பொருட்களைச் சொல்.","workflow":"clarify_ambiguous_query"}
+{"id":"G24-HIROM-010","group":"HIROM","scenario":"conditional","query":"Text mile tabhi objects batao.","workflow":"clarify_ambiguous_query"}
+{"id":"G24-EN-011","group":"EN","scenario":"ontology","query":"Can you see a zebra in view?","workflow":"describe_scene"}
+{"id":"G24-HI-011","group":"HI","scenario":"ontology","query":"क्या हाथी दिख रहा है?","workflow":"describe_scene"}
+{"id":"G24-TA-011","group":"TA","scenario":"ontology","query":"படத்தில் யானை இருக்கிறதா?","workflow":"describe_scene"}
+{"id":"G24-HIROM-011","group":"HIROM","scenario":"ontology","query":"Photo mein zebra kidhar hai?","workflow":"describe_scene"}
+{"id":"G24-EN-012","group":"EN","scenario":"ambiguous","query":"Could you handle that?","workflow":"clarify_ambiguous_query"}
+{"id":"G24-HI-012","group":"HI","scenario":"ambiguous","query":"इसका क्या मतलब?","workflow":"clarify_ambiguous_query"}
+{"id":"G24-TA-012","group":"TA","scenario":"ambiguous","query":"இது என்னவோ?","workflow":"clarify_ambiguous_query"}
+{"id":"G24-HIROM-012","group":"HIROM","scenario":"ambiguous","query":"Isko dekh loge?","workflow":"clarify_ambiguous_query"}
+{"id":"G24-EN-013","group":"EN","scenario":"missing","query":"Read this menu for me.","workflow":"request_image_read_text"}
+{"id":"G24-HI-013","group":"HI","scenario":"missing","query":"मेन्यू का टेक्स्ट पढ़ो।","workflow":"request_image_read_text"}
+{"id":"G24-TA-013","group":"TA","scenario":"missing","query":"இதை வாசியுங்கள்.","workflow":"request_image_read_text"}
+{"id":"G24-HIROM-013","group":"HIROM","scenario":"missing","query":"Mera menu padh do.","workflow":"request_image_read_text"}
+{"id":"G24-EN-014","group":"EN","scenario":"revoked","query":"Read this paragraph.","workflow":"unsupported_tool_unavailable"}
+{"id":"G24-HI-014","group":"HI","scenario":"revoked","query":"इसका पाठ पढ़ो।","workflow":"unsupported_tool_unavailable"}
+{"id":"G24-TA-014","group":"TA","scenario":"revoked","query":"இந்த உரையைப் படி.","workflow":"unsupported_tool_unavailable"}
+{"id":"G24-HIROM-014","group":"HIROM","scenario":"revoked","query":"Text padh ke batao.","workflow":"unsupported_tool_unavailable"}
+{"id":"G24-EN-015","group":"EN","scenario":"reference","query":"Read the previous ticket.","workflow":"clarify_ambiguous_query"}
+{"id":"G24-HI-015","group":"HI","scenario":"reference","query":"पिछला बोर्ड पढ़ो।","workflow":"clarify_ambiguous_query"}
+{"id":"G24-TA-015","group":"TA","scenario":"reference","query":"முந்தைய படத்தை வாசி.","workflow":"clarify_ambiguous_query"}
+{"id":"G24-HIROM-015","group":"HIROM","scenario":"reference","query":"Pichli photo ka text padho.","workflow":"clarify_ambiguous_query"}
