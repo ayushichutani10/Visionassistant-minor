@@ -58,10 +58,10 @@ Future steps require external human holdout collection and local SHA-256 freeze 
 
 ### Planned phases and acceptance criteria
 
-| Phase | Scope and dependencies | Evidence required for completion |
+| Phase | Scope and dependencies | Current status & remaining evidence |
 | --- | --- | --- |
-| B7 — Frontend agent integration | Connect Vedant's client adapter to the tested B6 contract on a reviewed integration branch. Cover camera and image selection, voice and typed requests, speech, clarification, retakes and PWA behavior. | Run joint device tests for browser permissions, secure camera access, voice availability, keyboard navigation, screen readers, repeat/cancel controls, focus, caching and accessible error recovery. |
-| B8 — Final testing, reliability and deployment readiness | Consolidate safety policy, tests and documentation across B2–B7. Run the benchmark suite, verify deployment configuration and complete the academic record. | Require regression, privacy, accessibility, load and lifecycle evidence, reproducible measurements, documented limitations, a tested rollback and team approval before deployment. |
+| B7 — Frontend agent integration | Connect Vedant's client adapter to the tested B6/E2 contract on a reviewed integration branch. Cover camera and image selection, voice and typed requests, speech, clarification, retakes and PWA behavior. | **Backend readiness PASS** ([B7 Handover](B7_FRONTEND_INTEGRATION_HANDOVER.md); isolated live Node check passed `5/5` legacy workflows against `origin/feat/frontend-development@faf38a4`; `Accept-Language` added to CORS). **Pending Vedant:** frontend `/api/v1/agent/*` adapter, `/health/ready` probe, port alignment (`8000` vs `8001`), and joint device/accessibility tests. |
+| B8 — Final testing, reliability and deployment readiness | Consolidate safety policy, tests and documentation across B2–B7. Run the benchmark suite, verify deployment configuration and complete the academic record. | **Backend real-model acceptance CONDITIONAL PASS** (`1,164` automated tests, `38/38` real-model B8 checks, `0` network attempts, security & hash verification, [B8 Report](B8_BACKEND_ACCEPTANCE_REPORT.md), [Local Deployment Guide](DEPLOYMENT_LOCAL.md), [Project Technical Report](PROJECT_TECHNICAL_REPORT.md)). **Pending:** joint B7/B8 device/screen-reader testing, team approval, and deferred currency/G2 tracks. |
 
 B6 defines the public interface. Internet exposure still requires the safety, reliability and deployment checks below. Earlier phases enforce their own controls as they are introduced.
 

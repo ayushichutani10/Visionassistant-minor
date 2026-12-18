@@ -94,3 +94,23 @@
   * `scripts/run_backend_local.sh` (new)
   * `docs/OVERNIGHT_DEVELOPMENT_LOG.md`
 * **Human-input blockers:** Joint B7/B8 device integration awaits Vedant's frontend agent adapter; currency dataset sorting/capture and G2.5.3 human holdout collection remain deferred pending human work.
+
+---
+
+## Milestone 4: Final Consolidated Documentation & Project Handover
+
+* **Starting checkpoint:** `3e73d977e692240ef699cd080b8ecc73341c3b2a` (`feat: complete B8 real-model backend acceptance and local deployment prep`).
+* **Implementation summary:**
+  * Consolidated full academic minor project technical report in `docs/PROJECT_TECHNICAL_REPORT.md` covering objectives, accessibility problem statement, contributor responsibilities (Ayushi vs. Vedant), system & LangGraph Mermaid architecture diagrams, ML pipelines, security/privacy, dataset provenance, deferred currency & hosted planning tracks, E1/E2 optimizations, automated + B8 real-model test evidence, challenges/solutions, deployment instructions, and known limitations.
+  * Updated `docs/AGENT_DEVELOPMENT_ROADMAP.md` with B7 backend readiness and B8 backend real-model acceptance status.
+  * Verified all protected artifact hashes (`ml/models/yolo11n.pt` SHA-256 `0ebbc80d4a7680d14987a577cd21342b65ecfd94632bd9a8da63ae6417644ee1`, OCR weights, frozen G2/figures/frontend/ml zero-diff), clean `git diff --check`, and final synchronization with `origin/feat/ai-agent-development`.
+* **Commit history across overnight session:**
+  1. `0346073781e54571358c4ca233d647dd2890d8cd` — Starting E1 checkpoint
+  2. `cd56614996987f80456953d1deea7fe8965befe7` — Phase E2 (`feat: improve backend reproducibility accessibility and image processing`)
+  3. `da5daf8a8c68b2283af295b276940be8dc5cd35c` — Phase B7 (`feat: finalize B7 backend integration readiness and frontend handover`)
+  4. `3e73d977e692240ef699cd080b8ecc73341c3b2a` — Phase B8 (`feat: complete B8 real-model backend acceptance and local deployment prep`)
+  5. Final documentation commit (below).
+* **Final human-input blockers / deferred items:**
+  * Vedant's frontend `/api/v1/agent/*` adapter & joint device accessibility tests (B7/B8).
+  * Ayushi's human visual sorting/capture of banknote photos + calibration/holdout before enabling currency recognition.
+  * External human multilingual holdout collection/adjudication (G2.5.3) before any G2.6 hosted pilot.
