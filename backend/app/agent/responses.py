@@ -52,14 +52,20 @@ _COPY = {
     "choose": ("Should I read text, identify objects or check an expiry date?",
                "क्या मैं लिखावट पढ़ूँ, वस्तुएँ पहचानूँ या समाप्ति की तारीख देखूँ?",
                "உரையைப் படிக்கவா, பொருட்களை அடையாளம் காணவா அல்லது காலாவதித் தேதியைப் பார்க்கவா?"),
-    "image": ("Please send a photo.", "कृपया एक तस्वीर भेजें।", "ஒரு படத்தை அனுப்புங்கள்."),
+    "capabilities": ("I can read text, check an expiry date, or identify objects.",
+                     "मैं लिखावट पढ़ सकता हूँ, समाप्ति की तारीख देख सकता हूँ, या वस्तुएँ पहचान सकता हूँ।",
+                     "என்னால் உரையைப் படிக்கவும், காலாவதித் தேதியைச் சரிபார்க்கவும், பொருட்களை அடையாளம் காணவும் முடியும்."),
+    "image": ("Please take or upload a photo so I can help.",
+              "कृपया मदद के लिए एक तस्वीर लें या भेजें।",
+              "நான் உதவ ஒரு படத்தை எடுக்கவும் அல்லது அனுப்பவும்."),
     "timeout": ("Time ran out. Please try again.", "समय समाप्त हो गया। फिर से कोशिश करें।",
                 "நேரம் முடிந்தது. மீண்டும் முயலுங்கள்."),
     "cancelled": ("Request cancelled.", "अनुरोध रद्द हुआ।", "கோரிக்கை ரத்து செய்யப்பட்டது."),
     "partial": ("Only part of the request could be completed.", "अनुरोध का केवल एक हिस्सा पूरा हुआ।",
                 "கோரிக்கையின் ஒரு பகுதியை மட்டுமே முடிக்க முடிந்தது."),
-    "unavailable": ("This feature is unavailable.", "यह सुविधा उपलब्ध नहीं है।",
-                    "இந்த வசதி கிடைக்கவில்லை."),
+    "unavailable": ("This feature is temporarily unavailable. Please try again later.",
+                    "यह सुविधा अस्थायी रूप से उपलब्ध नहीं है। कृपया बाद में कोशिश करें।",
+                    "இந்த வசதி தற்காலிகமாகக் கிடைக்கவில்லை. பின்னர் முயலுங்கள்."),
     "read": ("Text detected.", "यह लिखा है।", "படத்தில் உள்ள உரை."),
     "unreadable_text": ("No readable text. Try a closer photo of the text.",
                         "लिखावट पढ़ी नहीं जा सकी। पास से तस्वीर लें।",
@@ -125,11 +131,19 @@ def compose(language: Language, status: Status, *, goal: Goal | None = None,
     if status == "unsupported":
         say(message(language, "currency_disabled") if goal == "recognize_currency"
             else ROUTER_GUIDANCE[language]["unsupported_request"])
+        say(phrase("capabilities"))
     elif status == "image_required":
         say(phrase("image"))
     elif status == "clarification_required" and not evidence:
         say(phrase("choose"))
-    elif status in {"timeout", "cancelled", "unavailable"}:
+    elif status == "unavailable":
+        if error == "execution_busy":
+            say(message(language, "service_busy"))
+        elif error == "ocr_weights_unavailable":
+            say(message(language, "ocr_weights_unavailable"))
+        else:
+            say(phrase("unavailable"))
+    elif status in {"timeout", "cancelled"}:
         say(phrase(status))
     elif status == "error":
         say(message(language, "recognition_failed"))

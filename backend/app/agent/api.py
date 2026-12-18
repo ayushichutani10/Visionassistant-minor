@@ -13,7 +13,7 @@ from starlette.requests import ClientDisconnect
 from starlette._utils import get_route_path
 
 from ..config import load_detection_settings, load_expiry_settings, load_ocr_settings
-from ..language import LANGUAGE_CODES, message, normalize_ocr_languages
+from ..language import LANGUAGE_CODES, message, normalize_ocr_languages, parse_accept_language
 from ..services import detection, ocr
 from ..services.image_validation import ImageValidationError
 from .api_models import Capabilities, Cleared, Created, PublicError, Result, TurnRequest, public_result
@@ -27,11 +27,27 @@ _MESSAGES = {
     401: ("Start a new session.", "नया सत्र शुरू करें।", "புதிய அமர்வைத் தொடங்குங்கள்."),
     409: ("Check the session revision and request ID, then try again.",
           "सत्र का संस्करण और अनुरोध आईडी जाँचें।", "அமர்வு பதிப்பையும் கோரிக்கை எண்ணையும் சரிபார்க்கவும்."),
-    429: ("The service is busy. Try again later.", "सेवा व्यस्त है। बाद में प्रयास करें।",
+    429: ("The service is busy. Try again later.",
+          "सेवा व्यस्त है। बाद में प्रयास करें।",
           "சேவை தற்போது பிஸியாக உள்ளது. பின்னர் முயலுங்கள்."),
-    503: ("The agent is unavailable.", "सहायक उपलब्ध नहीं है।", "உதவியாளர் கிடைக்கவில்லை."),
+    503: ("The assistant is currently unavailable.", "सहायक अभी उपलब्ध नहीं है।",
+          "உதவியாளர் தற்போது கிடைக்கவில்லை."),
     504: ("Time ran out. Please try again.", "समय समाप्त हो गया। फिर से कोशिश करें।",
           "நேரம் முடிந்தது. மீண்டும் முயலுங்கள்."),
+}
+_ERROR_MESSAGE_KEYS = {
+    "too_large": "too_large",
+    "invalid_image": "invalid_image",
+    "empty_image": "empty_image",
+    "unsupported_image": "unsupported_image",
+    "image_dimensions": "image_dimensions",
+    "missing_image": "missing_image",
+    "media_type": "media_type",
+    "invalid_multipart": "invalid_upload",
+    "duplicate_field": "invalid_request",
+    "origin_denied": "origin_denied",
+    "disconnected": "disconnected",
+    "service_busy": "service_busy",
 }
 _SESSION_CODES = {"inaccessible": 401, "capacity": 429, "busy": 409, "request_conflict": 409,
                   "stale_revision": 409, "retry_unavailable": 409, "turn_timeout": 504,
@@ -39,13 +55,15 @@ _SESSION_CODES = {"inaccessible": 401, "capacity": 429, "busy": 409, "request_co
 
 
 def error(request, status, code):
-    lang = request.headers.get("accept-language", "")[:2].lower()
-    lang = getattr(request.state, "language", None) or (lang if lang in ("hi", "ta") else "en")
-    if status in _MESSAGES:
+    lang = getattr(request.state, "language", None) or parse_accept_language(request.headers.get("accept-language"))
+    if code == "service_busy":
+        detail = message(lang, "service_busy")
+    elif status == 503 and code != "agent_disabled":
+        detail = message(lang, "service_temporarily_unavailable")
+    elif status in _MESSAGES:
         detail = _MESSAGES[status][("en", "hi", "ta").index(lang)]
     else:
-        key = code if code in {"too_large", "invalid_image", "unsupported_image", "image_dimensions"} else (
-            "service_error" if status >= 500 else "invalid_request")
+        key = _ERROR_MESSAGE_KEYS.get(code, "service_error" if status >= 500 else "invalid_request")
         detail = message(lang, key)
     payload = PublicError(code=code, language=lang, message=detail,
                           revision=getattr(request.state, "revision", None) if status == 409 else None)
@@ -134,8 +152,14 @@ class AgentRoute(APIRoute):
             except RequestValidationError:
                 result = error(request, 422, "invalid_request")
             except ImageValidationError as exc:
-                key = {413: "too_large", 415: "unsupported_image"}.get(exc.status_code, "invalid_image")
-                result = error(request, exc.status_code, "image_dimensions" if "dimension" in str(exc) else key)
+                detail = str(exc).lower()
+                if "dimension" in detail:
+                    key = "image_dimensions"
+                elif "empty" in detail:
+                    key = "empty_image"
+                else:
+                    key = {413: "too_large", 415: "unsupported_image"}.get(exc.status_code, "invalid_image")
+                result = error(request, exc.status_code, key)
             except TimeoutError:
                 result = error(request, 504, "ingress_timeout")
             except ClientDisconnect:

@@ -23,7 +23,8 @@ class ImageValidationError(Exception):
         self.status_code = status_code
 
 
-def validate_image(file: BinaryIO, max_upload_bytes: int) -> ImageInfo:
+def validate_and_load_image(file: BinaryIO, max_upload_bytes: int) -> tuple[ImageInfo, Image.Image]:
+    """Validate upload size, format, dimensions and structure, returning one decoded image."""
     size = file.seek(0, SEEK_END)
     file.seek(0)
     if size > max_upload_bytes:
@@ -31,6 +32,7 @@ def validate_image(file: BinaryIO, max_upload_bytes: int) -> ImageInfo:
     if size == 0:
         raise ImageValidationError(422, "Image is empty")
 
+    loaded: Image.Image | None = None
     try:
         with Image.open(file) as image:
             if image.format not in SUPPORTED_FORMATS:
@@ -44,13 +46,34 @@ def validate_image(file: BinaryIO, max_upload_bytes: int) -> ImageInfo:
             image.verify()
 
         file.seek(0)
-        with Image.open(file) as image:
-            image.load()
+        loaded = Image.open(file)
+        loaded.load()
+        if getattr(loaded, "fp", None) is file:
+            loaded.fp = None
+        return info, loaded
     except (Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
+        if loaded is not None:
+            if getattr(loaded, "fp", None) is file:
+                loaded.fp = None
+            loaded.close()
         raise ImageValidationError(422, "Image dimensions exceed the allowed limit") from exc
     except (OSError, SyntaxError, ValueError, EOFError) as exc:
+        if loaded is not None:
+            if getattr(loaded, "fp", None) is file:
+                loaded.fp = None
+            loaded.close()
         raise ImageValidationError(422, "Image content is invalid or corrupted") from exc
+    except BaseException:
+        if loaded is not None:
+            if getattr(loaded, "fp", None) is file:
+                loaded.fp = None
+            loaded.close()
+        raise
     finally:
         file.seek(0)
 
+
+def validate_image(file: BinaryIO, max_upload_bytes: int) -> ImageInfo:
+    info, loaded = validate_and_load_image(file, max_upload_bytes)
+    loaded.close()
     return info

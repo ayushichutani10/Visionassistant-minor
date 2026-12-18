@@ -106,6 +106,8 @@ async def read_turn(request, upload: bool):
                 raise Problem(400, "invalid_multipart")
             fields = unique(form.multi_items())
             image = fields.pop("image", None)
+            if image is None:
+                raise Problem(422, "missing_image")
             if not isinstance(image, UploadFile) or not all(isinstance(v, str) for v in fields.values()):
                 raise Problem(422, "invalid_request")
             if image.size > maximum:

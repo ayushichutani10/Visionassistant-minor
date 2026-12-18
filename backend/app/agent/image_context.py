@@ -8,7 +8,7 @@ from threading import Lock
 from typing import BinaryIO
 
 from ..config import Settings
-from ..services.image_validation import MAX_IMAGE_DIMENSION, validate_image
+from ..services.image_validation import MAX_IMAGE_DIMENSION, validate_and_load_image
 from ..services.preprocessing import PreprocessedImage, preprocess_image
 
 
@@ -29,11 +29,16 @@ class TrustedImageContext:
     def from_upload(cls, source: BinaryIO, settings: Settings) -> "TrustedImageContext":
         """Synchronous trusted ingress. Call off the event loop in a bounded worker.
 
-        Preserves existing validation/decode behavior; preparation runs once per
-        request, never once per tool. The caller still owns the upload stream.
+        Validates and decodes the upload once per request (never once per tool).
+        The caller still owns the upload stream.
         """
-        validate_image(source, settings.max_upload_bytes)
-        return cls(preprocess_image(source, settings.preprocessing))
+        _, decoded = validate_and_load_image(source, settings.max_upload_bytes)
+        try:
+            prepared = preprocess_image(source, settings.preprocessing, decoded=decoded)
+        except BaseException:
+            decoded.close()
+            raise
+        return cls(prepared)
 
     def claim(self) -> bool:
         with self._lock:

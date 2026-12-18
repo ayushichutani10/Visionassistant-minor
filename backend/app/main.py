@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from .agent.api import AgentQueryGuard, router as agent_router
 from .agent.config import AgentSettings, load_agent_settings
+from .agent.dependencies import AgentDependencyError, ensure_agent_dependencies
 from .analyze import router as analyze_router
 from .config import Settings, load_settings
 from .services import detection, ocr
@@ -41,6 +42,18 @@ logger.setLevel(settings.log_level)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("Starting %s %s", app.title, app.version)
+    runtime_cls = None
+    if app.state.agent_settings.enabled:
+        try:
+            ensure_agent_dependencies()
+            from .agent.http_runtime import Runtime as runtime_cls
+        except AgentDependencyError:
+            logger.error("Agent startup aborted: missing required optional agent dependencies")
+            raise
+        except ModuleNotFoundError as exc:
+            top_name = (exc.name or "agent").split(".")[0]
+            logger.error("Agent startup aborted: missing required optional dependency %s", top_name)
+            raise AgentDependencyError((top_name,)) from None
     if app.state.settings.model_warmup:
         app.state.model_warmup_status = "warming"
         detector_ok, ocr_ok = await asyncio.to_thread(_warmup_models)
@@ -52,9 +65,8 @@ async def lifespan(app: FastAPI):
             logger.warning("Startup model warm-up incomplete (detector=%s, ocr=%s)", detector_ok, ocr_ok)
     else:
         app.state.model_warmup_status = "skipped"
-    if app.state.agent_settings.enabled:
-        from .agent.http_runtime import Runtime
-        app.state.agent = Runtime(app.state.agent_settings)
+    if runtime_cls is not None:
+        app.state.agent = runtime_cls(app.state.agent_settings)
     try:
         yield
     finally:
@@ -70,6 +82,12 @@ def create_app(
 ) -> FastAPI:
     runtime_settings = app_settings if app_settings is not None else load_settings()
     config = agent_settings or load_agent_settings()
+    if config.enabled:
+        try:
+            ensure_agent_dependencies()
+        except AgentDependencyError:
+            logger.error("Agent initialization aborted: missing required optional agent dependencies")
+            raise
     application = FastAPI(
         title="Visionassistant-minor",
         description="Backend API for the Visionassistant-minor visual assistance project.",

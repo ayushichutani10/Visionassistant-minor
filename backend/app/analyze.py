@@ -7,13 +7,15 @@ from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException
 from starlette.types import Message
 
-from .language import Language, inferred_language, message, normalize_language, normalize_ocr_languages
+from .language import (
+    Language, inferred_language, message, normalize_language, normalize_ocr_languages, parse_accept_language,
+)
 from .schemas import (
     AnalysisMode, AnalyzeError, AnalyzeResponse, Clarification, ImageDimensions, ImageMetadata,
     LanguageMetadata, QueryGuidanceResponse,
 )
 from .services.admission import NATIVE_ADMISSION, NativeResource
-from .services.image_validation import ImageValidationError, validate_image
+from .services.image_validation import ImageValidationError, validate_and_load_image
 from .services import ocr
 from .services.localized_responses import localize_quality, localize_service
 from .services.preprocessing import preprocess_image
@@ -31,16 +33,21 @@ _ERROR_KEYS = {
     "Image is empty": "empty_image",
     "Image content is invalid or corrupted": "invalid_image",
     "Supported image formats are JPEG, PNG, and WEBP": "unsupported_image",
+    "Request exceeds the multipart body size limit": "too_large",
     "invalid_language": "invalid_language",
     "invalid_ocr_languages": "invalid_ocr_languages",
     "unsupported_ocr_selection": "unsupported_ocr_selection",
     "service_busy": "service_busy",
 }
-_LANGUAGE_ERRORS = {"invalid_language", "invalid_ocr_languages", "unsupported_ocr_selection", "service_busy"}
+_LOCALIZED_ENGLISH_ERRORS = {
+    "invalid_language", "invalid_ocr_languages", "unsupported_ocr_selection", "service_busy",
+    "Image is empty", "Image content is invalid or corrupted",
+    "Supported image formats are JPEG, PNG, and WEBP",
+}
 
 
 def _error_detail(detail: str, status: int, language: Language) -> str:
-    if language == "en" and detail not in _LANGUAGE_ERRORS:
+    if language == "en" and detail not in _LOCALIZED_ENGLISH_ERRORS and not detail.startswith("Image dimensions"):
         return detail
     key = _ERROR_KEYS.get(detail)
     if key is None:
@@ -79,16 +86,18 @@ class AnalyzeRoute(APIRoute):
                 )
                 form = exc.body
                 requested = form.get("language") if hasattr(form, "get") else None
+                fallback = parse_accept_language(request.headers.get("accept-language"))
                 try:
-                    language = normalize_language(requested) if isinstance(requested, str) else "en"
+                    language = normalize_language(requested) if isinstance(requested, str) else fallback
                 except ValueError:
-                    language = "en"
+                    language = fallback
                 return JSONResponse(
                     AnalyzeError(detail=_error_detail(detail, 422, language)).model_dump(), status_code=422
                 )
             except (HTTPException, ImageValidationError) as exc:
                 detail = exc.detail if isinstance(exc, HTTPException) else str(exc)
-                language = getattr(forwarded.state, "response_language", "en")
+                fallback = parse_accept_language(request.headers.get("accept-language"))
+                language = getattr(forwarded.state, "response_language", fallback)
                 return JSONResponse(
                     AnalyzeError(detail=_error_detail(str(detail), exc.status_code, language)).model_dump(),
                     status_code=exc.status_code,
@@ -120,7 +129,9 @@ def analyze(
     ocr_languages: Annotated[str | None, Form(description="Comma-separated document OCR languages")] = None,
 ) -> AnalyzeResponse | QueryGuidanceResponse:
     routing = plan_route(mode, query)
-    request.state.response_language = inferred_language(routing.language)
+    inferred = inferred_language(routing.language)
+    header_lang = parse_accept_language(request.headers.get("accept-language"))
+    request.state.response_language = inferred if routing.language in {"hi", "hinglish", "ta", "tanglish"} else header_lang
     try:
         requested = normalize_language(language) if language is not None else None
     except ValueError as exc:
@@ -145,26 +156,36 @@ def analyze(
             )
         raise HTTPException(422, "image: Field required")
     settings = request.app.state.settings
-    info = validate_image(image.file, settings.max_upload_bytes)
-    processed = preprocess_image(image.file, settings.preprocessing)
+    info, decoded = validate_and_load_image(image.file, settings.max_upload_bytes)
+    try:
+        processed = preprocess_image(image.file, settings.preprocessing, decoded=decoded)
+    except BaseException:
+        decoded.close()
+        raise
     resource = (
         _NATIVE_SERVICE_RESOURCE.get(routing.selected_service)
         if routing.selected_service and service_enabled(routing.selected_service)
         else None
     )
     permit = None
-    if resource is not None:
-        permit = NATIVE_ADMISSION.acquire_bounded(resource, source="legacy")
-        if permit is None:
-            raise HTTPException(503, "service_busy")
     try:
-        outcome = execute_route(
-            routing, processed, query, source=image.file, language=response_language, ocr_languages=ocr_profile
-        )
+        if resource is not None:
+            permit = NATIVE_ADMISSION.acquire_bounded(resource, source="legacy")
+            if permit is None:
+                raise HTTPException(503, "service_busy")
+        try:
+            outcome = execute_route(
+                routing, processed, query, source=image.file, language=response_language, ocr_languages=ocr_profile
+            )
+        finally:
+            if permit is not None:
+                permit.release()
+        processed_width, processed_height = processed.resized.width, processed.resized.height
+        quality = localize_quality(processed.quality, response_language)
     finally:
-        if permit is not None:
-            permit.release()
-    quality = localize_quality(processed.quality, response_language)
+        processed.original.close()
+        if processed.resized is not processed.original:
+            processed.resized.close()
     clarification = isinstance(outcome, Clarification)
     if not clarification and outcome.status == "error" and any(w.code == "service_busy" for w in outcome.warnings):
         raise HTTPException(503, "service_busy")
@@ -180,7 +201,7 @@ def analyze(
         status=outcome.status,
         mode=mode,
         image=ImageMetadata(format=info.format, width=info.width, height=info.height),
-        processed_size=ImageDimensions(width=processed.resized.width, height=processed.resized.height),
+        processed_size=ImageDimensions(width=processed_width, height=processed_height),
         quality=quality,
         message=(
             "Image validated. Recognition is not implemented."

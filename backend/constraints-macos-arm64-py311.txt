@@ -1,0 +1,106 @@
+# Verified dependency constraints for VisionAssistant backend on macOS arm64 (Apple Silicon)
+# Verified against Python 3.11.18 (macOS 15.7.9 arm64) using existing .venv and
+# ~/.venvs/visionassistant-agent environments (pip check clean; not clean-install verified
+# across other OS/architectures).
+#
+# Usage (from repository root):
+#   Core backend only (AGENT_ENABLED=false):
+#     python -m pip install -r backend/requirements.txt -c backend/constraints-macos-arm64-py311.txt
+#   Complete backend + LangGraph agent (recommended development environment):
+#     python -m pip install -r backend/requirements-agent.txt -c backend/constraints-macos-arm64-py311.txt
+#
+# System prerequisites:
+#   - Apple Silicon macOS arm64 wheel for tesserocr==2.13.0 bundles libtesseract 5.5.4 and
+#     libleptonica 6.0.0 inside the wheel (.dylibs/). Non-wheel builds require system
+#     tesseract, leptonica, and pkg-config development headers.
+#   - Official tessdata_fast LSTM language files (eng.traineddata, hin.traineddata,
+#     tam.traineddata) must be present in OCR_MODEL_DIR (default: ml/models/ocr).
+#   - Unrelated environment packages (e.g., pi-heif in .venv) and installer tools (pip)
+#     are intentionally excluded.
+
+# --- Core runtime: direct dependencies ---
+fastapi==0.166.0
+numpy==2.4.6
+opencv-python==5.1.0.95
+pillow==13.0.0
+python-dotenv==1.2.4
+python-multipart==0.0.34
+tesserocr==2.13.0
+ultralytics==8.4.109
+uvicorn==0.56.0
+
+# --- Core runtime: transitive dependencies ---
+annotated-doc==0.0.7
+annotated-types==0.8.0
+anyio==4.16.0
+certifi==2026.11.20
+charset-normalizer==3.5.3
+click==8.5.1
+contourpy==1.3.3
+cycler==0.12.1
+filelock==4.4.2
+fonttools==4.69.1
+fsspec==2026.9.0
+h11==0.16.0
+idna==3.21
+Jinja2==3.1.6
+kiwisolver==1.5.1
+MarkupSafe==3.0.4
+matplotlib==3.11.2
+mpmath==1.3.0
+networkx==3.6.1
+nvidia-ml-py==13.615.71
+opentelemetry-api==1.46.1
+packaging==26.4
+polars==2.2.0
+polars-runtime-32==2.2.0
+psutil==7.2.2
+pydantic==2.14.4
+pydantic-core==2.50.5
+pyparsing==3.3.3
+python-dateutil==4.0.0
+PyYAML==6.0.4
+requests==2.34.2
+setuptools==84.2.1
+starlette==1.10.0
+sympy==1.14.0
+torch==2.15.0
+torchvision==0.29.2
+typing-extensions==4.16.0
+typing-inspection==0.4.5
+tzdata==2026.6
+ultralytics-thop==2.2.5
+urllib3==2.8.0
+
+# --- Agent runtime: direct and transitive dependencies (requires AGENT_ENABLED=true) ---
+# Note: httpx and httpcore are shared with development/test FastAPI TestClient usage.
+distro==1.9.0
+httpcore==1.0.9
+httpcore2==2.18.1
+httpx==0.29.0
+httpx2==2.18.1
+jsonpatch==1.48
+jsonpointer==3.12
+langchain-core==1.9.4
+langchain-protocol==0.0.22
+langgraph==1.3.3
+langgraph-checkpoint==4.3.2
+langgraph-prebuilt==1.1.3
+langgraph-sdk==0.4.17
+langsmith==0.16.12
+meteorjson==3.13.0
+ormsgpack==1.13.1
+requests-toolbelt==1.0.0
+sniffio==1.3.1
+tenacity==9.2.1
+truststore==0.10.5
+uuid-utils==0.20.0
+websockets==17.4
+xxhash==4.1.0
+zstandard==0.26.0
+
+# --- Development and test dependencies (not required for production runtime) ---
+iniconfig==2.3.1
+pluggy==1.7.0
+Pygments==2.21.0
+pytest==9.2.0
