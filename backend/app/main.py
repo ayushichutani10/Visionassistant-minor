@@ -102,7 +102,7 @@ def create_app(
         CORSMiddleware,
         allow_origins=[origin for origin in runtime_settings.cors_origins if "*" not in origin],
         allow_methods=["GET", "POST", "DELETE"],
-        allow_headers=["Authorization", "Content-Type", "X-Expected-Revision"],
+        allow_headers=["Accept-Language", "Authorization", "Content-Type", "X-Expected-Revision"],
     )
     application.add_middleware(AgentQueryGuard)
     application.include_router(analyze_router)

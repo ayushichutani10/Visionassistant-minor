@@ -4,13 +4,13 @@ Use the [agent contract](AGENT_API_CONTRACT.md#b6-public-agent-endpoints) and [e
 
 ## Local development
 
-Use an approved B6 checkout. Run these commands from the repository root on an Apple Silicon Mac with native Python 3.11. The reference run used Python 3.11.18. Create the dedicated environment once. The agent specification includes the backend requirements and adds the pinned agent packages. Installation requires package access. Keep the original project environment separate.
+Use an approved B6/E2 checkout. Run these commands from the repository root on an Apple Silicon Mac with native Python 3.11. The reference run used Python 3.11.18. Create the dedicated environment once. The agent specification includes the backend requirements and adds the pinned agent packages; pass the verified macOS arm64 constraints file for reproducible versions. Installation requires package access. Keep the original project environment separate.
 
 ```sh
 python3.11 --version
 python3.11 -m venv "$HOME/.venvs/visionassistant-agent"
 source "$HOME/.venvs/visionassistant-agent/bin/activate"
-python -m pip install -r backend/requirements-agent.txt
+python -m pip install -r backend/requirements-agent.txt -c backend/constraints-macos-arm64-py311.txt
 python -m pip check
 ```
 
@@ -26,10 +26,14 @@ test -s ml/models/ocr/hin.traineddata && test -s ml/models/ocr/tam.traineddata
 Confirm those checks succeed. In the same shell start one backend worker.
 
 ```sh
-AGENT_ENABLED=true AGENT_PLANNER_PROVIDER=deterministic AGENT_CLOUD_ALLOWED=false \
-CURRENCY_ENABLED=false CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5500 \
+MODEL_WARMUP=true AGENT_ENABLED=true AGENT_PLANNER_PROVIDER=deterministic \
+AGENT_CLOUD_ALLOWED=false CURRENCY_ENABLED=false \
+CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5500 \
+LANGSMITH_TRACING=false LANGCHAIN_TRACING_V2=false \
 python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-access-log
 ```
+
+Wait for `GET /health/ready` to return HTTP `200` (`"ready": true`) before sending detection requests. See [B7 Frontend Integration Contract and Handover](B7_FRONTEND_INTEGRATION_HANDOVER.md) for the updated contract comparison against `origin/feat/frontend-development@faf38a4`.
 
 Restart after changing configuration. No Gemini key is required. Open `http://127.0.0.1:8000/docs` when enabled. Try session creation first. Paste only the returned token in Swagger's **Authorize** box and supply the session ID and revision in their own fields. Log out and close Swagger after testing. Avoid screenshots, shared sessions and browser extensions that record API traffic. The default disabled configuration keeps the legacy OpenAPI paths. Agent actions then return 503. The capabilities URL remains callable.
 

@@ -49,3 +49,27 @@
 * **Commit & push status:** Pending E2 commit below.
 * **Remaining tasks:** B7 backend integration readiness, B8 real-model end-to-end acceptance, security review, deployment preparation, deferred tracks checklist, final consolidated documentation and morning report.
 * **Human-input blockers:** None for E2 (clean-room non-macOS reinstall & native-speaker copy review noted as limitations).
+
+---
+
+## Milestone 2: Phase B7 — Backend & Frontend Integration Readiness
+
+* **Starting checkpoint:** `cd56614996987f80456953d1deea7fe8965befe7` (`feat: improve backend reproducibility accessibility and image processing`).
+* **Frontend checkpoint inspected (read-only):** `origin/feat/frontend-development` at `faf38a4` (`feat: implement phase 5.7 unified accessible results and speech coordination`). Branch untouched.
+* **Implementation summary:**
+  * Verified full compatibility of Vedant's unmodified `api-client.mjs`, `object-detection.mjs`, `ocr.mjs`, `expiry.mjs`, and `currency.mjs` against the live backend (`MODEL_WARMUP=true`, `AGENT_ENABLED=true`) in an isolated Node v22.19.0 check (`health`, `object`, `ocr`, `expiry (hi)`, `disabled currency (ta) 501` all passed).
+  * Added `"Accept-Language"` explicitly to `CORSMiddleware` `allow_headers` in `backend/app/main.py` so cross-origin agent requests carrying explicit `Accept-Language` pass CORS preflight cleanly without weakening origin restrictions or credentials policy.
+  * Added `backend/tests/agent/test_b7_integration_contract.py` (`6` new contract tests covering CORS preflight with `Accept-Language`, full agent session lifecycle, idempotent retry, `409` stale revision, disabled currency, clear/delete, `401` post-delete, and legacy fallback when `AGENT_ENABLED=false`).
+  * Authored comprehensive `docs/B7_FRONTEND_INTEGRATION_HANDOVER.md` and updated `docs/AGENT_FRONTEND_INTEGRATION.md` with complete API contract, readiness behavior, error codes, port alignment note (`8000` vs `8001`), and remaining frontend handover checklist for Vedant.
+* **Files changed:**
+  * `backend/app/main.py`
+  * `backend/tests/agent/test_b7_integration_contract.py` (new)
+  * `docs/B7_FRONTEND_INTEGRATION_HANDOVER.md` (new)
+  * `docs/AGENT_FRONTEND_INTEGRATION.md`
+  * `docs/OVERNIGHT_DEVELOPMENT_LOG.md`
+* **Defects encountered:** None.
+* **Tests executed & actual results:**
+  * `test_b7_integration_contract.py`: `6 passed in 0.30s`.
+  * Isolated Node v22.19.0 live check of Vedant's `faf38a4` client modules against real YOLO + OCR backend: `5/5` workflows passed (`health`, `object`, `ocr`, `expiry (hi)`, `disabled currency (ta)`).
+  * Full regression verification run prior to commit below.
+* **Human-input / joint integration blockers:** Joint device integration (camera/mic/TTS/PWA + agent UI adapter) awaits Vedant's frontend agent client implementation on `feat/frontend-development`; marked pending while backend integration readiness is complete.
