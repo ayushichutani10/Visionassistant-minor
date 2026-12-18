@@ -1,16 +1,16 @@
 const lessons = {
   en: [
-    "Welcome to VisionAssistant. It brings together tools for identifying objects and currency, reading text, and checking expiry dates. Those tools require future backend integration. Camera capture and voice controls work independently.",
+    "Welcome to VisionAssistant. When the backend is available, you can identify objects, read text, and check printed expiry dates. Currency recognition is currently unavailable. Camera capture and voice controls work independently.",
     "Select Start Listening and say one command, such as Start camera, Take a photo, Detect objects, Read text, Recognize currency, or Check expiry date. You can also use the camera and feature buttons.",
     "Use Repeat Result to hear the current result and Stop Speaking to silence the app. In Settings, change the interface mode, recognition language, and output language. Open Voice command help for more examples."
   ],
   hi: [
-    "VisionAssistant में आपका स्वागत है। इसमें वस्तु और मुद्रा की पहचान, टेक्स्ट पढ़ने और एक्सपायरी डेट देखने के उपकरण हैं। इनके विश्लेषण के लिए बैकएंड जुड़ना बाकी है। कैमरा और आवाज़ के नियंत्रण अलग से काम करते हैं।",
+    "VisionAssistant में आपका स्वागत है। बैकएंड उपलब्ध होने पर आप वस्तुओं की पहचान कर सकते हैं, टेक्स्ट पढ़ सकते हैं और छपी हुई एक्सपायरी डेट देख सकते हैं। मुद्रा की पहचान अभी उपलब्ध नहीं है। कैमरा और आवाज़ के नियंत्रण अलग से काम करते हैं।",
     "सुनना शुरू करने वाला बटन दबाएँ और एक निर्देश दें। उदाहरण के लिए, कैमरा चालू करो, फोटो खींचो, वस्तु पहचानो, टेक्स्ट पढ़ो, नोट पहचानो या एक्सपायरी डेट बताओ। कैमरा और सुविधाओं के बटन भी इस्तेमाल कर सकते हैं।",
     "परिणाम सुनने के लिए रिपीट रिज़ल्ट और आवाज़ रोकने के लिए स्टॉप स्पीकिंग दबाएँ। सेटिंग्स में इंटरफ़ेस, सुनने और बोलने की भाषाएँ बदलें। उदाहरणों के लिए वॉइस कमांड सहायता खोलें।"
   ],
   mixed: [
-    "Welcome to VisionAssistant. Yahan objects identify karne, text padhne, currency pehchanne aur expiry date check karne ke tools hain. Analysis ke liye backend connect hona baaki hai. Camera aur voice controls alag se kaam karte hain.",
+    "Welcome to VisionAssistant. Backend available hone par aap objects identify kar sakte hain, text padh sakte hain aur printed expiry date check kar sakte hain. Currency recognition abhi available nahi hai. Camera aur voice controls alag se kaam karte hain.",
     "Start Listening button dabayein aur ek command bolein, jaise Camera chalu karo, Photo kheecho, Object detect karo, Text padho, Currency check karo ya Expiry date batao. Camera aur feature buttons bhi use kar sakte hain.",
     "Result dobara sunne ke liye Repeat Result dabayein. Awaaz rokne ke liye Stop Speaking dabayein. Settings mein interface mode, recognition language aur speech language change karein. Examples ke liye Voice command help kholein."
   ]

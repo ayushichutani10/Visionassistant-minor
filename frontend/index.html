@@ -55,7 +55,7 @@
       </section>
 
       <section class="panel features" id="feature-panel" aria-labelledby="features-title">
-        <h2 id="features-title">Quick actions</h2>
+        <h2 id="features-title" tabindex="-1">Quick actions</h2>
         <div class="feature-list" role="group" aria-labelledby="features-title">
           <button type="button" data-feature="object" aria-pressed="true"><span class="feature-icon" aria-hidden="true">◎</span><span>Object Detection</span><span class="selection" aria-hidden="true">✓</span></button>
           <button type="button" data-feature="ocr" aria-pressed="false"><span class="feature-icon" aria-hidden="true">Aa</span><span>Read Text (OCR)</span><span class="selection" aria-hidden="true">✓</span></button>
@@ -90,8 +90,9 @@
             <button type="button" id="camera-capture" aria-disabled="true">Capture Image</button>
             <button type="button" id="camera-retake" aria-disabled="true">Retake Image</button>
           </div>
-          <p id="camera-message" role="status" aria-atomic="true"></p>
-          <p id="camera-guidance" role="status" hidden></p>
+          <p id="camera-message"></p>
+          <p id="camera-guidance" hidden></p>
+          <p id="camera-announcement" class="visually-hidden" role="status" aria-atomic="true"></p>
       </section>
       <section class="panel results" aria-labelledby="results-title">
         <h2 id="results-title" tabindex="-1">Results</h2>
@@ -133,13 +134,14 @@
         </div>
         <p id="result-announcement" class="visually-hidden" role="status" aria-atomic="true"></p>
         <div class="voice-buttons" role="group" aria-label="Result actions">
-          <button type="button" id="result-repeat">Repeat Result</button>
+          <button type="button" id="result-repeat" aria-describedby="result-state">Repeat Result</button>
           <button type="button" id="ocr-read" hidden>Read Document Aloud</button>
           <button type="button" id="ocr-copy" hidden>Copy Recognized Text</button>
           <button type="button" id="result-stop">Stop Speaking</button>
-          <button type="button" id="result-cancel" hidden aria-disabled="true">Cancel Analysis</button>
+          <button type="button" id="result-cancel" hidden aria-disabled="true" aria-describedby="result-state">Cancel Analysis</button>
           <button type="button" id="result-retry" hidden>Retry Analysis</button>
           <button type="button" id="result-retake" aria-disabled="true">Retake Image</button>
+          <button type="button" id="result-another-tool">Select Another Tool</button>
         </div>
       </section>
     </div>
@@ -169,7 +171,7 @@
         <button type="button" data-feature="voice" aria-pressed="false"><span class="feature-icon" aria-hidden="true">◖</span><span>Voice Assistant</span><span class="selection" aria-hidden="true">✓</span></button>
       </div>
     </details>
-    <div class="status-bar" role="status" aria-atomic="true">
+    <div class="status-bar">
       <span class="status-dot" aria-hidden="true"></span>
       <span><strong>Status:</strong> <span id="status-message">Ready to explore.</span></span>
     </div>

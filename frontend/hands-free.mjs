@@ -13,7 +13,10 @@ export function createHandsFreeSession({ onTimeout, restart }) {
 
   function awaitCommand() {
     if (active && inactivity === undefined) {
-      inactivity = setTimeout(onTimeout, timeout);
+      const timer = setTimeout(() => {
+        if (active && inactivity === timer) onTimeout();
+      }, timeout);
+      inactivity = timer;
     }
   }
 
@@ -41,10 +44,12 @@ export function createHandsFreeSession({ onTimeout, restart }) {
     retrySilence() { return ++silentTurns <= 8; },
     schedule() {
       if (!active || pending !== undefined) return;
-      pending = setTimeout(() => {
+      const timer = setTimeout(() => {
+        if (pending !== timer) return;
         pending = undefined;
         if (active) restart();
       }, 140);
+      pending = timer;
     },
     end
   };

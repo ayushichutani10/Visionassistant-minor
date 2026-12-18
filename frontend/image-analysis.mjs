@@ -15,12 +15,26 @@ const currencyRecovery = {
   hi: ["कोई दूसरा टूल चुनें।", "कोई दूसरा टूल चुनें या बाद में फिर से विश्लेषण करें।"],
   ta: ["வேறொரு கருவியைத் தேர்ந்தெடுக்கவும்.", "வேறொரு கருவியைத் தேர்ந்தெடுக்கவும் அல்லது பின்னர் மீண்டும் முயற்சிக்கவும்."]
 };
+const localizedRecovery = {
+  hi: {
+    timeout: "विश्लेषण में अधिक समय लगा। फिर से विश्लेषण करने का विकल्प चुनें।",
+    networkError: "सेवा से संपर्क नहीं हो सका। कनेक्शन जाँचें और फिर प्रयास करें।",
+    invalidImage: "फिर से फ़ोटो लें और प्रयास करें।",
+    unavailable: "सेवा उपलब्ध नहीं है। बाद में फिर से विश्लेषण करें।"
+  },
+  ta: {
+    timeout: "பகுப்பாய்வு அதிக நேரம் எடுத்தது. மீண்டும் பகுப்பாய்வு செய்யவும்.",
+    networkError: "சேவையை அணுக முடியவில்லை. இணைப்பைச் சரிபார்த்து மீண்டும் முயற்சிக்கவும்.",
+    invalidImage: "மீண்டும் படம் எடுத்து முயற்சிக்கவும்.",
+    unavailable: "சேவை கிடைக்கவில்லை. பின்னர் மீண்டும் பகுப்பாய்வு செய்யவும்."
+  }
+};
 
 const usesOcrProfile = feature => feature === "ocr" || feature === "expiry";
 
 export const isAnalysisFeature = feature => Object.hasOwn(workflows, feature);
 
-function failedResult(error, feature) {
+function failedResult(error, feature, requestedLanguage) {
   const label = workflows[feature].label;
   const recovery = {
     timeout: ["timeout", `${label} took too long. Try Retry Analysis when ready.`],
@@ -32,18 +46,22 @@ function failedResult(error, feature) {
   const modelMissing = feature === "currency" && error?.status === 500 &&
     error.body?.service_result?.warnings?.some(warning => warning.code === "currency_model_unavailable");
   const responseLanguage = error?.body?.language?.response;
-  const currencyAdvice = (currencyRecovery[responseLanguage] ?? currencyRecovery.en)[disabled ? 0 : 1];
+  const messageLanguage = responseLanguage ?? requestedLanguage;
+  const currencyAdvice = (currencyRecovery[messageLanguage] ?? currencyRecovery.en)[disabled ? 0 : 1];
   const [state, advice] = disabled || modelMissing
     ? ["unavailable", currencyAdvice]
     : invalidImage
     ? ["invalidImage", "Retake the photo and try again."]
     : recovery[error?.code] ?? ["unavailable", `${label} is unavailable. Try Retry Analysis later.`];
   const backendMessage = error?.body?.spoken_response ?? error?.body?.detail;
+  const recoveryText = disabled || modelMissing ? advice
+    : localizedRecovery[messageLanguage]?.[state] ?? advice;
+  const text = [backendMessage ?? (disabled ? "Currency recognition is unavailable." : null), recoveryText]
+    .filter(Boolean).join(" ");
   return {
     state,
-    text: [backendMessage ?? (disabled ? "Currency recognition is unavailable." : null), advice].filter(Boolean).join(" "),
-    spokenText: disabled || modelMissing ? undefined : error?.body?.spoken_response,
-    speechLocale: ({ en: "en-IN", hi: "hi-IN", ta: "ta-IN" })[responseLanguage],
+    text,
+    speechLocale: ({ en: "en-IN", hi: "hi-IN", ta: "ta-IN" })[messageLanguage],
     warnings: error?.body?.quality?.warnings,
     retryable: !invalidImage && !disabled,
     disarm: disabled || modelMissing
@@ -63,9 +81,9 @@ export function setupImageAnalysis({ selectedLanguage, narrate, onIdle, deferCap
 
   function publish(result, forceSpeech = false, visualOnly = false) {
     setAnalysisResult({ ...result, feature: activeFeature, managed: true, announce: false });
-    const spokenText = withImageWarnings(result.spokenText || result.text, result.warnings);
-    const played = !visualOnly && narrate(spokenText, result.speechLocale, forceSpeech, result.speechSegments);
-    if (!played) announceAnalysisResult();
+    const presented = getActiveAnalysisResult();
+    const played = !visualOnly && narrate(presented, forceSpeech);
+    if (!played) announceAnalysisResult(presented);
   }
 
   function cancel({ announce = false, disarm = false } = {}) {
@@ -118,10 +136,13 @@ export function setupImageAnalysis({ selectedLanguage, narrate, onIdle, deferCap
         image, mode: feature, language, ocrLanguages: documentProfile, signal: controller.signal,
         submitCurrency: feature === "currency"
       });
-      outcome = workflows[feature].parse(response);
+      const { body, speechLocale } = response;
+      outcome = body.status === "clarification_required"
+        ? { state: "clarification", text: body.spoken_response, speechLocale, warnings: body.quality?.warnings ?? [] }
+        : workflows[feature].parse(response);
     } catch (error) {
       if (controller.signal.aborted) return;
-      outcome = failedResult(error, feature);
+      outcome = failedResult(error, feature, language);
     }
     if (active !== request) return;
     active = null;

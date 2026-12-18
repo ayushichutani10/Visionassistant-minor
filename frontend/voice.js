@@ -137,7 +137,7 @@ function updateLanguageSettings() {
   voiceAvailability.textContent = !synthesis || !Utterance
     ? "Speech playback is unavailable in this browser."
     : !matchingVoice(locale)
-      ? `No matching ${locale} voice is listed. The browser may use its default voice or skip playback.`
+      ? `No matching ${locale} voice is listed. The result will remain available on screen.`
       : language.value === "hinglish" ? "Hinglish responses use an English voice and pronunciation may vary." : "";
 }
 
@@ -195,12 +195,19 @@ export function stopSpeaking(kind) {
 }
 
 export function speakText(text, {
-  lang = playbackLocale(outputMode()), kind = "response", onFinished, segments, requireVoice = false
+  lang = playbackLocale(outputMode()), kind = "response", onFinished, segments, requireVoice = true
 } = {}) {
   if (!synthesis || !Utterance || session || leaving || document.hidden) return false;
-  const parts = (segments ?? [{ text, lang }]).filter(part => part.text.trim());
+  const parts = (segments ?? [{ text, lang }]).flatMap(part => {
+    if (!part.text.trim()) return [];
+    // Bound the individual utterances for long OCR passages, while leaving
+    // the original document text unchanged in the shared result.
+    const chunks = part.document && part.text.length > 280
+      ? part.text.match(/.{1,280}(?:\s+|$)|\S+\s*/gsu) : [part.text];
+    return chunks.filter(chunk => chunk.trim()).map(chunk => ({ ...part, text: chunk }));
+  });
   if (!parts.length) return false;
-  const voices = parts.map(part => part.lang ? matchingVoice(part.lang) : null);
+  const voices = parts.map(part => part.lang ? matchingVoice(part.lang) : part.document ? null : matchingVoice(lang));
   if (parts.some((part, index) => (part.document || requireVoice) && !voices[index])) {
     speechStatus.textContent = "A matching voice is unavailable. The result is in Results.";
     return false;
@@ -216,6 +223,10 @@ export function speakText(text, {
     clearTimeout(speechDeadline);
     utterance = null;
     speechStatus.textContent = reason === "end" ? "Speech off." : "Speech playback unavailable.";
+    if (reason === "error") synthesis.cancel();
+    if (reason === "error" && hands.active) {
+      endListening("Speech playback failed. Start a new hands-free session to continue.");
+    }
     onFinished?.(reason);
     scheduleRestart();
   }
@@ -223,28 +234,35 @@ export function speakText(text, {
   function play(index) {
     if (utterance !== job) return false;
     const part = parts[index];
+    const segment = {};
+    job.segment = segment;
+    const isCurrent = () => utterance === job && job.segment === segment;
     const next = new Utterance(part.text.trim());
     next.lang = part.lang ?? lang;
     next.rate = Number(rate.value);
     next.voice = voices[index];
     next.onstart = () => {
-      if (utterance === job) speechStatus.textContent = "Speaking.";
+      if (isCurrent()) speechStatus.textContent = "Speaking.";
     };
     next.onend = () => {
-      if (utterance !== job) return;
+      if (!isCurrent()) return;
       clearTimeout(speechDeadline);
+      job.segment = null;
       if (index + 1 === parts.length) finish("end");
       else play(index + 1);
     };
-    next.onerror = () => finish("error");
+    next.onerror = () => { if (isCurrent()) finish("error"); };
+    job.startDeadline = () => {
+      if (!isCurrent()) return;
+      clearTimeout(speechDeadline);
+      speechDeadline = setTimeout(() => {
+        if (!isCurrent()) return;
+        if (hands.active) endListening("Speech playback did not finish. Start a new hands-free session to continue.");
+        finish("error");
+      }, Math.max(15000, part.text.length * 135));
+    };
     try {
-      if (hands.active) {
-        speechDeadline = setTimeout(() => {
-          if (utterance !== job) return;
-          endListening("Speech playback did not finish. Start a new hands-free session to continue.");
-          stopSpeaking();
-        }, Math.max(15000, part.text.length * 135));
-      }
+      job.startDeadline();
       synthesis.speak(next);
       return true;
     } catch {
@@ -267,12 +285,14 @@ const onboarding = setupOnboarding({
   pause() {
     if (utterance?.kind !== "tutorial" || !synthesis?.speaking || typeof synthesis.pause !== "function") return false;
     synthesis.pause();
+    clearTimeout(speechDeadline);
     speechStatus.textContent = "Speech paused.";
     return true;
   },
   resume() {
     if (utterance?.kind !== "tutorial" || !synthesis?.paused) return false;
     synthesis.resume();
+    utterance?.startDeadline?.();
     speechStatus.textContent = "Speaking.";
     return true;
   }
@@ -296,18 +316,42 @@ function resultSpeech(label, message, feature, mode) {
     : `${label.trim()}. ${message.trim()}`;
 }
 
+const automaticallyPresented = new WeakMap();
+
+function playAnalysisResult(result, { documentOnly = false, automaticRequest = false } = {}) {
+  if (!result || result !== getActiveAnalysisResult() || result.state === "processing") return false;
+  if (automaticRequest) {
+    if (automaticallyPresented.has(result)) return automaticallyPresented.get(result);
+    automaticallyPresented.set(result, false);
+  }
+  const text = documentOnly ? result.documentText : withImageWarnings(result.spokenText || result.text, result.warnings);
+  const played = narrateResult(text, {
+    lang: result.speechLocale ?? playbackLocale(outputMode()), kind: "analysis-result",
+    segments: documentOnly ? result.documentSegments : result.speechSegments,
+    onFinished: reason => {
+      if (reason !== "error" || result !== getActiveAnalysisResult()) return;
+      if (documentOnly) setResultAnnouncement("Playback failed. The recognized text is in Results.");
+      else announceAnalysisResult(result);
+    }
+  });
+  if (automaticRequest) automaticallyPresented.set(result, played);
+  if (!played && documentOnly) {
+    setResultAnnouncement(session ? "Stop listening before reading the document aloud."
+      : "Document speech is unavailable. The recognized text is in Results.");
+  }
+  return played;
+}
+
 function repeatResult(mode = outputMode()) {
-  const label = document.querySelector("#result-feature").textContent;
-  const message = document.querySelector("#result-message").textContent;
-  const feature = document.querySelector('[data-feature][aria-pressed="true"]')?.dataset.feature;
   const result = getActiveAnalysisResult();
-  const text = result?.managed ? withImageWarnings(result.spokenText || result.text, result.warnings)
-    : resultSpeech(label, message, feature, mode);
-  if (!narrateResult(text, {
-    lang: result?.speechLocale ?? playbackLocale(mode),
-    kind: result?.managed ? "analysis-result" : "response",
-    segments: result?.speechSegments, requireVoice: result?.feature === "expiry" && Boolean(result.speechLocale)
-  })) {
+  if (result?.state === "processing") return;
+  const played = result ? playAnalysisResult(result) : narrateResult(resultSpeech(
+    document.querySelector("#result-feature").textContent,
+    document.querySelector("#result-message").textContent,
+    document.querySelector('[data-feature][aria-pressed="true"]')?.dataset.feature,
+    mode
+  ), { lang: playbackLocale(mode), kind: "analysis-result" });
+  if (!played) {
     setVoiceStatus(session
       ? "Microphone active. Stop listening before playing the result."
       : "Microphone off. Speech playback is unavailable. The current result is in the Results panel.");
@@ -387,9 +431,13 @@ export async function runVoiceCommand(command, mode = outputMode()) {
     if (response === null) return false;
     if (response) {
       const message = outputMode();
-      if (!document.querySelector("#settings-dialog").open) setVoiceStatus(`Microphone off. ${response}`);
-      else document.querySelector("#settings-status").textContent = response;
-      speakText(response, { lang: playbackLocale(message) });
+      const announce = () => {
+        if (!document.querySelector("#settings-dialog").open) setVoiceStatus(`Microphone off. ${response}`);
+        else document.querySelector("#settings-status").textContent = response;
+      };
+      if (!speakText(response, {
+        lang: playbackLocale(message), onFinished: reason => { if (reason === "error") announce(); }
+      })) announce();
     }
     return true;
   }
@@ -416,7 +464,7 @@ export async function runVoiceCommand(command, mode = outputMode()) {
   const hasFeatureIntent = intents.some(intent => features.has(intent));
   const hasAnalysisIntent = intents.some(isAnalysisFeature);
   narratingAnalysisCapture = hasAnalysisIntent || (!hasFeatureIntent && imageAnalysis.armed);
-  setOperation("Carrying out command.");
+  if (!hasAnalysisIntent) setOperation("Carrying out command.");
   try {
     for (const intent of intents) {
       if (workflow.signal.aborted) {
@@ -458,7 +506,12 @@ export async function runVoiceCommand(command, mode = outputMode()) {
       const pending = imageAnalysis.start({ forceSpeech: true, locale: mode });
       if (pending) await pending;
     } else {
-      speakText(spoken.join(" "), { lang: playbackLocale(mode) });
+      const text = spoken.join(" ");
+      if (text && !speakText(text, {
+        lang: playbackLocale(mode), onFinished: reason => {
+          if (reason === "error") setVoiceStatus(`Microphone off. ${text}`);
+        }
+      })) setVoiceStatus(`Microphone off. ${text}`);
     }
     return true;
   } catch {
@@ -563,6 +616,10 @@ function beginListening(automatic = false) {
 
 function startRecognition(automatic) {
   if (session || leaving || document.hidden || (automatic && !hands.active)) return;
+  if (cameraCommand || imageAnalysis.busy) {
+    updateVoiceControls();
+    return;
+  }
   if (utterance || synthesis?.speaking || synthesis?.pending) {
     endListening("Wait for speech playback to stop, then start listening again.");
     return;
@@ -677,21 +734,7 @@ for (const id of ["#speech-repeat", "#result-repeat"]) {
 }
 document.querySelector("#ocr-read").addEventListener("click", () => {
   const result = getActiveAnalysisResult();
-  if (!result?.documentText?.trim()) return;
-  if (!speakText(result.documentText, {
-    kind: "analysis-result", segments: result.documentSegments,
-    onFinished: reason => {
-      if (reason === "error" && getActiveAnalysisResult() === result) {
-        resultAnnouncement.lang = "en";
-        resultAnnouncement.textContent = "Playback failed. The recognized text is in Results.";
-      }
-    }
-  })) {
-    resultAnnouncement.lang = "en";
-    resultAnnouncement.textContent = session
-      ? "Stop listening before reading the document aloud."
-      : "Document speech is unavailable. The recognized text is in Results.";
-  }
+  if (result?.documentText?.trim()) playAnalysisResult(result, { documentOnly: true });
 });
 for (const id of ["#speech-stop", "#result-stop", "#settings-speech-stop"]) {
   document.querySelector(id).addEventListener("click", () => {
@@ -784,18 +827,30 @@ document.addEventListener("visionassistant:camera", event => {
     const mode = outputMode();
     const guidance = code === "captured" && automatic.getAttribute("aria-pressed") === "true"
       ? takeQualityNarration(mode) : "";
-    automaticSpeech([cameraResponse(event.detail, mode), guidance].filter(Boolean).join(" "));
-  }
+    const announcement = document.querySelector("#camera-announcement");
+    const visualText = [event.detail.message, code === "captured" && !guidanceStatus.hidden
+      ? guidanceStatus.textContent : ""].filter(Boolean).join(" ");
+    const announce = () => {
+      if (cameraOutcome === event.detail) announcement.textContent = visualText;
+    };
+    if (automatic.getAttribute("aria-pressed") === "true" &&
+        speakText([cameraResponse(event.detail, mode), guidance].filter(Boolean).join(" "), {
+          onFinished: reason => { if (reason === "error") announce(); }
+        })) {
+      announcement.textContent = "";
+    } else announce();
+  } else document.querySelector("#camera-announcement").textContent = "";
 });
 document.addEventListener("visionassistant:result", event => {
-  const { state, text, managed } = event.detail;
+  const { state, managed } = event.detail;
   if (state === "processing") {
     cue("processing");
     if (managed) updateVoiceControls();
   }
   else if (["success", "noResult", "lowConfidence"].includes(state)) cue("success");
   else if (!["noImage", "cancelled"].includes(state)) cue("error");
-  if (!managed) automaticSpeech(text);
+  if (!managed && automatic.getAttribute("aria-pressed") === "true" &&
+      playAnalysisResult(event.detail, { automaticRequest: true })) event.preventDefault();
 });
 document.addEventListener("visionassistant:tutorial", () => {
   if (hands.active || session || pendingStart) endListening();
@@ -832,17 +887,9 @@ const imageAnalysis = setupImageAnalysis({
     updateVoiceControls();
     scheduleRestart();
   },
-  narrate(text, locale, force, segments) {
+  narrate(result, force) {
     if (!force && automatic.getAttribute("aria-pressed") !== "true") return false;
-    return narrateResult(text, {
-      lang: locale ?? playbackLocale(outputMode()), kind: "analysis-result", segments,
-      requireVoice: getActiveAnalysisResult()?.feature === "expiry" && Boolean(locale),
-      onFinished: reason => {
-        if (reason === "error" && getActiveAnalysisResult()?.managed) {
-          announceAnalysisResult();
-        }
-      }
-    });
+    return playAnalysisResult(result, { automaticRequest: true });
   }
 });
 resetMicrophoneStatus();

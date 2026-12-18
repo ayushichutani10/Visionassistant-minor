@@ -93,6 +93,8 @@ function setCameraState(phase, label, message, code = phase) {
     cameraMessage.textContent = message;
     if (phase !== "opening" && phase !== "previewing") {
       document.dispatchEvent(new CustomEvent("visionassistant:camera", { detail: cameraOutcome }));
+    } else {
+      document.querySelector("#camera-announcement").textContent = message;
     }
   }
   document.dispatchEvent(new CustomEvent("visionassistant:camera-progress", { detail: phase }));
@@ -331,6 +333,7 @@ async function showCapturedImage() {
   updateCameraControls();
   cameraState.textContent = "Capturing image";
   cameraMessage.textContent = "Capturing image.";
+  document.querySelector("#camera-announcement").textContent = cameraMessage.textContent;
   document.dispatchEvent(new CustomEvent("visionassistant:camera-progress", { detail: "capturing" }));
 
   try {

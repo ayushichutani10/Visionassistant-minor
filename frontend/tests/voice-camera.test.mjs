@@ -1615,3 +1615,231 @@ test("a routing clarification keeps the photo available for an explicit choice o
   assert.equal(h.jpeg(), jpeg);
   assert.equal(h.node("#object-count").textContent, "3 objects detected");
 });
+
+test("result actions suppress repeated requests and automatic narration but allow explicit repeat", async () => {
+  let resolve;
+  let calls = 0;
+  const h = await dashboard({ fetchImpl() {
+    calls++;
+    return new Promise(done => { resolve = done; });
+  } });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  h.node("#speech-automatic").click();
+  h.finishSpeech();
+  const tool = h.node('[data-feature="object"]');
+  tool.click(); tool.click();
+  assert.equal(h.node("#result-repeat").getAttribute("aria-disabled"), "true");
+  h.node("#result-repeat").click();
+  assert.equal(calls, 1);
+  resolve(detectionReply());
+  await settle();
+  assert.equal(h.spoken.length, 2);
+  assert.equal(h.node("#result-announcement").textContent, "");
+  const details = h.node("#object-list").children;
+  h.finishSpeech();
+  h.node("#result-repeat").click();
+  assert.equal(h.spoken.length, 3);
+  assert.equal(h.spoken[2].text, h.spoken[1].text);
+  assert.equal(h.node("#object-list").children, details);
+});
+
+test("long OCR narration is interruptible and repeated or obsolete segment callbacks cannot advance a newer job", async () => {
+  const long = "Library information and printed words. ".repeat(40);
+  const h = await dashboard({ fetchImpl: () => ocrReply({ text: long, profile: ["en"] }) });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  await h.run("ocr");
+  assert.ok(h.spoken[0].text.length < long.length);
+  const first = h.spoken[0];
+  h.finishSpeech();
+  assert.equal(h.spoken.length, 2);
+  first.onend();
+  first.onerror();
+  assert.equal(h.spoken.length, 2);
+  const second = h.spoken[1];
+  h.node("#result-stop").click();
+  second.onend();
+  assert.equal(h.spoken.length, 2);
+  assert.equal(h.engine.speaking, false);
+  assert.equal(h.node("#ocr-text").children.map(part => part.textContent).join(""), long);
+  h.node("#ocr-read").click();
+  assert.equal(h.spoken.length, 3);
+  assert.equal(h.spoken[2].text, first.text);
+});
+
+test("retake and switching tools stop result playback and obsolete speech errors cannot announce the new result", async () => {
+  const h = await dashboard({ fetchImpl: (_, {body}) => body.get("mode") === "ocr"
+    ? ocrReply({ text: "Sample page." }) : detectionReply() });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  await h.run("object");
+  const old = h.spoken.at(-1);
+  h.node('[data-feature="ocr"]').click();
+  await settle();
+  assert.equal(h.engine.speaking, false);
+  const announcement = h.node("#result-announcement").textContent;
+  old.onerror();
+  assert.equal(h.node("#result-announcement").textContent, announcement);
+  h.node("#ocr-read").click();
+  const read = h.spoken.at(-1);
+  assert.equal(h.engine.speaking, true);
+  h.node("#camera-retake").click();
+  assert.equal(h.engine.speaking, false);
+  read.onend(); read.onerror();
+  await settle();
+  assert.equal(h.node("#ocr-document").hidden, true);
+  assert.equal(h.node("#result-announcement").textContent, "");
+});
+
+test("failed result speech restores accessible fallback and stops automatic hands-free restart", async () => {
+  const h = await dashboard({ fetchImpl: () => detectionReply() });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  h.node("#hands-free").checked = true;
+  h.node("#hands-free").dispatchEvent(new Event("change"));
+  const s = h.listen();
+  s.onresult(finalResult("Identify objects"));
+  s.onend();
+  await settle();
+  h.spoken.at(-1).onerror();
+  assert.equal(h.engine.speaking, false);
+  assert.match(h.node("#result-announcement").textContent, /Backend object response/);
+  assert.equal(h.hasTimer(140), false);
+  assert.match(h.status(), /Speech playback failed/);
+  h.node("#result-repeat").click();
+  assert.equal(h.spoken.length, 2);
+});
+
+test("ending hands-free during a response blocks old speech and restart callbacks", async () => {
+  const h = await dashboard({ fetchImpl: () => detectionReply() });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  h.node("#hands-free").checked = true;
+  h.node("#hands-free").dispatchEvent(new Event("change"));
+  const s = h.listen();
+  s.onresult(finalResult("Identify objects"));
+  s.onend();
+  await settle();
+  h.node("#voice-stop").click();
+  h.finishSpeech();
+  assert.equal(h.hasTimer(140), false);
+  assert.equal(h.recognizers.length, 1);
+});
+
+test("late device voices update visible availability and explicit repeat uses a same-language voice", async () => {
+  const voices = ["en-US"];
+  const h = await dashboard({ voices, fetchImpl: () => detectionReply({ language: "hi", spoken: "नमस्ते" }) });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  h.change("#speech-output", "hi-IN");
+  await h.run("object");
+  assert.equal(h.spoken.length, 0);
+  assert.match(h.node("#result-announcement").textContent, /नमस्ते/);
+  assert.match(h.node("#speech-voice-availability").textContent, /No matching/);
+  voices.push("hi");
+  h.engine.dispatchEvent(new Event("voiceschanged"));
+  assert.equal(h.node("#speech-voice-availability").textContent, "");
+  h.node("#result-repeat").click();
+  assert.equal(h.spoken[0].voice.lang, "hi");
+  assert.equal(h.spoken[0].lang, "hi-IN");
+});
+
+test("unified result actions preserve keyboard focus until the focused action is removed", async () => {
+  const h = await dashboard({ fetchImpl: () => ocrReply({ text: "Sample page" }) });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  const select = h.node('[data-feature="ocr"]');
+  select.focus();
+  select.click();
+  await settle();
+  assert.equal(h.document.activeElement, select);
+  const read = h.node("#ocr-read");
+  read.focus();
+  h.node("#camera-retake").click();
+  assert.equal(h.document.activeElement, h.node("#results-title"));
+  h.node("#result-another-tool").click();
+  assert.equal(h.document.activeElement, h.node("#features-title"));
+  assert.equal(h.node("#result-content").getAttribute("aria-busy"), "false");
+});
+
+test("expired session callbacks and pending restart callbacks cannot operate a replacement hands-free session", async () => {
+  const { createHandsFreeSession } = await import("../hands-free.mjs");
+  const savedSet = globalThis.setTimeout;
+  const savedClear = globalThis.clearTimeout;
+  const timers = [];
+  let timedOut = 0, restarted = 0;
+  try {
+    globalThis.setTimeout = fn => { timers.push(fn); return timers.length; };
+    globalThis.clearTimeout = () => {};
+    const hands = createHandsFreeSession({ onTimeout: () => timedOut++, restart: () => restarted++ });
+    hands.start(30000);
+    hands.schedule();
+    hands.end();
+    hands.start(30000);
+    timers[0](); timers[1]();
+    assert.equal(timedOut, 0);
+    assert.equal(restarted, 0);
+    timers[2]();
+    assert.equal(timedOut, 1);
+  } finally {
+    globalThis.setTimeout = savedSet;
+    globalThis.clearTimeout = savedClear;
+  }
+});
+
+test("the shared result adapter chooses speech or a live announcement for independent result providers", async () => {
+  const h = await dashboard();
+  h.node("#speech-automatic").click();
+  h.finishSpeech();
+  h.result({ state: "success", text: "Visible result", spokenText: "Spoken result", speechLocale: "en-IN" });
+  assert.equal(h.spoken.at(-1).text, "Spoken result");
+  assert.equal(h.node("#result-announcement").textContent, "");
+  h.spoken.at(-1).onerror();
+  assert.equal(h.node("#result-announcement").textContent, "Visible result");
+  h.node("#result-repeat").click();
+  assert.equal(h.spoken.at(-1).text, "Spoken result");
+});
+
+test("paused onboarding can be resumed without expiring its playback deadline", async () => {
+  const h = await dashboard();
+  h.node("#onboarding-start").click();
+  h.node("#tutorial-play").click();
+  const intro = h.spoken.at(-1).text;
+  assert.match(intro, /Currency recognition is currently unavailable/);
+  const deadline = Math.max(15000, intro.length * 135);
+  assert.equal(h.hasTimer(deadline), true);
+  h.node("#tutorial-pause").click();
+  assert.equal(h.hasTimer(deadline), false);
+  h.node("#tutorial-resume").click();
+  assert.equal(h.hasTimer(deadline), true);
+  h.finishSpeech();
+  assert.equal(h.hasTimer(deadline), false);
+});
+
+test("every analysis tool presents a routing clarification consistently and retains the image", async () => {
+  const size = { width: 640, height: 480 };
+  const text = "Please choose a more specific analysis tool.";
+  let calls = 0;
+  const h = await dashboard({ fetchImpl: (_, { body }) => {
+    calls++;
+    return Response.json({
+      status: "clarification_required", mode: body.get("mode"), image: { ...size, format: "JPEG" }, processed_size: size,
+      message: text, spoken_response: text, language: { response: "en" },
+      quality: { laplacian_variance: 10, mean_brightness: 90, warnings: [] }, service_result: null,
+      clarification: { status: "clarification_required", reason: "conflicting_intents", spoken_response: text }
+    });
+  } });
+  await startDashboardCamera(h);
+  await captureDashboardPhoto(h);
+  const jpeg = h.jpeg();
+  for (const tool of ["object", "ocr", "currency", "expiry"]) {
+    h.node(`[data-feature="${tool}"]`).click();
+    await settle();
+    assert.equal(h.node("#result-state").textContent, "Clarification required");
+    assert.equal(h.node("#result-announcement").textContent, text);
+    assert.equal(h.node("#result-retry").hidden, true);
+    assert.equal(h.jpeg(), jpeg);
+  }
+  assert.equal(calls, 4);
+});
