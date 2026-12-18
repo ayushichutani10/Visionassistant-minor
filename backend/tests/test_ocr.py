@@ -1,7 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from io import BytesIO
-from threading import Barrier
+from threading import Barrier, Event
 from unittest.mock import Mock
 
 import pytest
@@ -181,3 +181,259 @@ async def test_ocr_inference_failure_preserves_error_contract(client, image, moc
     assert body["service_result"]["result"] is None
     assert body["service_result"]["warnings"][0]["code"] == "service_error"
     assert "engine failure" not in response.text
+
+
+def test_bounded_cache_reuses_alternating_and_ordered_profiles(image, mock_ocr):
+    readers = {}
+
+    def make_reader(settings):
+        reader = Mock(name=f"reader-{settings.languages}")
+        readers[settings.languages] = reader
+        return reader
+
+    mock_ocr.loader.side_effect = make_reader
+
+    for profile in [("en",), ("hi",), ("ta",), ("en", "hi")]:
+        ocr.recognize_text(image, languages=profile)
+    assert mock_ocr.loader.call_count == 4
+    assert ocr.is_loaded() is True
+    assert ocr.cached_profiles() == (("en",), ("hi",), ("ta",), ("en", "hi"))
+
+    # Alternating retained profiles hits cache without reloading.
+    for profile in [("ta",), ("en",), ("en", "hi"), ("hi",)]:
+        ocr.recognize_text(image, languages=profile)
+    assert mock_ocr.loader.call_count == 4
+
+    # Reversed language order ("hi", "en") is a distinct key and evicts LRU ("ta",).
+    ocr.recognize_text(image, languages=("hi", "en"))
+    assert mock_ocr.loader.call_count == 5
+    assert len(ocr.cached_profiles()) == ocr.MAX_CACHED_READERS
+    assert ("ta",) not in ocr.cached_profiles()
+    assert ("hi", "en") in ocr.cached_profiles()
+    readers[("ta",)].End.assert_called_once()
+    for kept in (("en",), ("en", "hi"), ("hi",), ("hi", "en")):
+        readers[kept].End.assert_not_called()
+
+
+def test_cache_key_normalizes_model_dir_and_shares_across_confidence(image, mock_ocr, monkeypatch):
+    unresolved = mock_ocr.settings.model_dir / "." / "nested" / ".."
+    alt_settings = OCRSettings(unresolved, ("en", "hi"), 0.80)
+
+    ocr.recognize_text(image)
+    monkeypatch.setattr(ocr, "load_ocr_settings", lambda: alt_settings)
+    ocr.recognize_text(image)
+
+    mock_ocr.loader.assert_called_once()
+
+
+def test_failed_reader_init_preserves_existing_cache_entries(image, mock_ocr):
+    en_reader = Mock(name="en")
+    mock_ocr.loader.side_effect = [en_reader, RuntimeError("bad tamil model")]
+
+    ocr.recognize_text(image, languages=("en",))
+    with pytest.raises(RuntimeError, match="bad tamil model"):
+        ocr.recognize_text(image, languages=("ta",))
+
+    assert ocr.cached_profiles() == (("en",),)
+    en_reader.End.assert_not_called()
+    # Subsequent call still reuses cached English reader.
+    ocr.recognize_text(image, languages=("en",))
+    assert mock_ocr.loader.call_count == 2
+
+
+def test_close_readers_is_idempotent_and_defers_end_during_active_inference(image, mock_ocr):
+    started, release = Event(), Event()
+    active_reader = Mock(name="active")
+    idle_reader = Mock(name="idle")
+    mock_ocr.loader.side_effect = [active_reader, idle_reader]
+
+    def slow_read(reader, img):
+        if reader is active_reader:
+            started.set()
+            assert release.wait(5)
+        return []
+
+    ocr.recognize_text(image, languages=("en",))
+    ocr.recognize_text(image, languages=("hi",))
+    mock_ocr.read_lines.side_effect = slow_read
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(ocr.recognize_text, image, languages=("en",))
+        assert started.wait(5)
+
+        # Calling close_readers() repeatedly while ("en",) is mid-inference:
+        # idle ("hi",) ends immediately; active ("en",) waits until lease release.
+        ocr.close_readers()
+        ocr.close_readers()
+        idle_reader.End.assert_called_once()
+        active_reader.End.assert_not_called()
+        assert ocr.is_loaded() is False
+        assert ocr.is_warmed() is False
+
+        release.set()
+        future.result(timeout=5)
+
+    active_reader.End.assert_called_once()
+    # Repeated cleanup after completion does not call End() again.
+    ocr.close_readers()
+    active_reader.End.assert_called_once()
+    idle_reader.End.assert_called_once()
+
+
+def test_concurrent_multi_profile_access_is_thread_safe(image, mock_ocr):
+    mock_ocr.loader.side_effect = lambda settings: Mock(name=f"reader-{settings.languages}")
+    profiles = [("en",), ("hi",), ("ta",), ("en", "hi")]
+    barrier = Barrier(len(profiles), timeout=5)
+
+    def run(profile):
+        barrier.wait()
+        return ocr.recognize_text(image, languages=profile)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = [future.result() for future in [pool.submit(run, p) for p in profiles]]
+
+    assert [r.languages for r in results] == profiles
+    assert mock_ocr.loader.call_count == 4
+    assert len(ocr.cached_profiles()) == 4
+
+
+def test_ocr_warmup_loads_only_default_profile_and_handles_failure(mock_ocr, caplog):
+    assert ocr.is_loaded() is False
+    assert ocr.is_warmed() is False
+
+    assert ocr.warmup() is True
+    assert ocr.is_loaded() is True
+    assert ocr.is_warmed() is True
+    assert ocr.cached_profiles() == (("en", "hi"),)
+    mock_ocr.loader.assert_called_once_with(mock_ocr.settings)
+
+    # Idempotent repeat does not reload.
+    assert ocr.warmup() is True
+    mock_ocr.loader.assert_called_once()
+
+    # Failure does not leak local path and marks warmed False.
+    ocr.close_readers()
+    mock_ocr.loader.side_effect = ocr.MissingOCRWeights("/private/ocr/hin.traineddata")
+    with caplog.at_level("WARNING"):
+        assert ocr.warmup() is False
+    assert ocr.is_loaded() is False
+    assert ocr.is_warmed() is False
+    assert "/private/ocr" not in caplog.text
+
+
+def test_total_live_native_readers_strictly_bounded_under_active_retirement(image, mock_ocr):
+    created = []
+    started = [Event() for _ in range(ocr.MAX_LIVE_READERS)]
+    release = Event()
+
+    def make_reader(settings):
+        reader = Mock(name=f"live-{len(created)}")
+        created.append(reader)
+        return reader
+
+    def hold_read(reader, img):
+        idx = created.index(reader)
+        started[idx].set()
+        assert release.wait(5)
+        return []
+
+    mock_ocr.loader.side_effect = make_reader
+    mock_ocr.read_lines.side_effect = hold_read
+
+    profiles = [
+        ("en",), ("hi",), ("ta",), ("en", "hi"),
+        ("hi", "en"), ("en", "ta"), ("ta", "en"),
+    ]
+    assert len(profiles) == ocr.MAX_LIVE_READERS + 1
+
+    with ThreadPoolExecutor(max_workers=ocr.MAX_LIVE_READERS) as pool:
+        futures = []
+        for idx in range(ocr.MAX_LIVE_READERS):
+            futures.append(pool.submit(ocr.recognize_text, image, languages=profiles[idx]))
+            assert started[idx].wait(5)
+
+        assert ocr.live_reader_count() == ocr.MAX_LIVE_READERS
+        assert len(ocr.cached_profiles()) == ocr.MAX_CACHED_READERS
+        assert ocr.retired_reader_count() == ocr.MAX_LIVE_READERS - ocr.MAX_CACHED_READERS
+        # None of the actively running retired readers have ended yet.
+        assert all(reader.End.call_count == 0 for reader in created)
+
+        # 7th distinct profile fails fast without deadlock or exceeding MAX_LIVE_READERS.
+        with pytest.raises(ocr.OCRReaderCapacityError):
+            ocr.recognize_text(image, languages=profiles[-1])
+        assert ocr.live_reader_count() == ocr.MAX_LIVE_READERS
+
+        # Release all active inferences: retired readers end automatically once leases finish.
+        release.set()
+        for f in futures:
+            f.result(timeout=5)
+
+    assert ocr.retired_reader_count() == 0
+    assert ocr.live_reader_count() == ocr.MAX_CACHED_READERS
+    for retired_reader in created[: ocr.MAX_LIVE_READERS - ocr.MAX_CACHED_READERS]:
+        retired_reader.End.assert_called_once()
+    for retained_reader in created[ocr.MAX_LIVE_READERS - ocr.MAX_CACHED_READERS :]:
+        retained_reader.End.assert_not_called()
+
+    ocr.close_readers()
+    ocr.close_readers()
+    assert ocr.live_reader_count() == 0
+    assert all(reader.End.call_count == 1 for reader in created)
+
+
+def test_live_reader_capacity_not_released_before_end_completes(image, mock_ocr):
+    end_started, release_end = Event(), Event()
+    read_started = [Event() for _ in range(ocr.MAX_LIVE_READERS - 1)]
+    release_reads = Event()
+    created = []
+
+    def make_reader(settings):
+        reader = Mock(name=f"closing-{len(created)}")
+        idx = len(created)
+        if idx == 0:
+            def slow_end():
+                end_started.set()
+                assert release_end.wait(5)
+            reader.End.side_effect = slow_end
+        created.append(reader)
+        return reader
+
+    def hold_read(reader, img):
+        idx = created.index(reader)
+        if idx > 0:
+            read_started[idx - 1].set()
+            assert release_reads.wait(5)
+        return []
+
+    mock_ocr.loader.side_effect = make_reader
+    mock_ocr.read_lines.side_effect = hold_read
+
+    profiles = [("en",), ("hi",), ("ta",), ("en", "hi"), ("hi", "en"), ("en", "ta"), ("ta", "en")]
+    # Reader 0 is idle in cache; then close_readers() blocks inside reader 0's End().
+    ocr.recognize_text(image, languages=profiles[0])
+    with ThreadPoolExecutor(max_workers=ocr.MAX_LIVE_READERS) as pool:
+        close_future = pool.submit(ocr.close_readers)
+        assert end_started.wait(5)
+        assert ocr.live_reader_count() == 1  # Capacity still held while End() is running.
+
+        # Fill remaining 5 live slots with active inferences -> 6 total (5 active + 1 closing).
+        active_futs = []
+        for idx in range(ocr.MAX_LIVE_READERS - 1):
+            active_futs.append(pool.submit(ocr.recognize_text, image, languages=profiles[idx + 1]))
+            assert read_started[idx].wait(5)
+
+        assert ocr.live_reader_count() == ocr.MAX_LIVE_READERS
+        # 7th reader MUST fail while reader 0 is still inside End().
+        with pytest.raises(ocr.OCRReaderCapacityError):
+            ocr.recognize_text(image, languages=profiles[-1])
+
+        release_end.set()
+        close_future.result(timeout=5)
+        assert ocr.live_reader_count() == ocr.MAX_LIVE_READERS - 1
+        release_reads.set()
+        for f in active_futs:
+            f.result(timeout=5)
+
+    ocr.close_readers()
+    assert ocr.live_reader_count() == 0
+    assert all(reader.End.call_count == 1 for reader in created)

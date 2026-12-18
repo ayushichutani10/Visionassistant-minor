@@ -22,6 +22,7 @@ from .graph import TURN_SECONDS, _run_agent
 from .images import SessionImage
 from .responses import Response, Segment, compose
 from .schemas import ClarificationCode, Goal, PlannerContext, SessionError, StrictModel
+from .workers import WorkerPool
 
 _STEPS = TypeAdapter(tuple[StepExecution, ...])
 _PREVIOUS = {"en": "From the earlier photo.", "hi": "पिछली तस्वीर से।", "ta": "முந்தைய படத்திலிருந்து."}
@@ -115,11 +116,13 @@ class MemorySessions:
 
     def __init__(self, settings: AgentSettings = AgentSettings(), limits: Limits = Limits(),
                  *, clock: Callable[[], float] = monotonic,
-                 on_remove: Callable[[str], None] | None = None):
+                 on_remove: Callable[[str], None] | None = None,
+                 workers: WorkerPool | None = None):
         self._loop = asyncio.get_running_loop()
         self._clock = clock  # retention clock only, never replaces the real execution deadline
         self._limits = Limits.model_validate(limits.model_dump())
         self._settings = AgentSettings(enabled=settings.enabled, max_plan_steps=settings.max_plan_steps)
+        self._workers = workers
         self._entries: dict[str, _Entry] = {}
         self._active = 0
         self._timer = None
@@ -301,7 +304,8 @@ class MemorySessions:
         elif action in {"clarify", "retake"}:
             response = compose(req.language, "clarification_required", clarification="ambiguous_query")
         else:
-            response = await _run_agent(req, image, settings=self._settings, deadline=end, saved=saved)
+            response = await _run_agent(req, image, settings=self._settings, deadline=end,
+                                        saved=saved, workers=self._workers)
         reused = bool(saved and response.observations)
         if reused and response.status not in {"error", "timeout", "cancelled", "unavailable"}:
             prefix = _PREVIOUS[req.language]

@@ -23,13 +23,14 @@ from .providers.base import PlannerProvider, validate_proposal
 from .responses import Evidence, Quality, Response, Status, aggregate, compose
 from .schemas import AgentPlan, ClarificationCode, Goal, PlannerContext, PlanResult
 from .tools.registry import EXECUTABLE_TOOLS
+from .workers import WorkerPool
 
 TURN_SECONDS = 15.0
 
 
 def loaded_models() -> dict[str, bool]:
     """Advisory cache snapshot only. No model loading or worker health probe."""
-    return {"ocr_reader": ocr._reader is not None, "yolo": detection._model is not None}
+    return {"ocr_reader": ocr.is_loaded(), "yolo": detection.is_loaded()}
 
 
 @dataclass(frozen=True, repr=False)
@@ -44,6 +45,7 @@ class Turn:
     # for the terminal metadata even if LangGraph discards the node's return.
     progress: list[StepExecution]
     saved: tuple[StepExecution, ...]
+    workers: WorkerPool | None = None
 
 
 class State(TypedDict, total=False):
@@ -131,7 +133,8 @@ async def _authorize(state: State, runtime: Runtime[Turn]):
 
 async def _execute(state: State, runtime: Runtime[Turn]):
     turn = runtime.context
-    execution = await ExecutionEngine(turn.settings)._execute_claimed(
+    engine = ExecutionEngine(turn.settings, workers=turn.workers) if turn.workers is not None else ExecutionEngine(turn.settings)
+    execution = await engine._execute_claimed(
         state["plan"], turn.image, deadline=turn.deadline, on_step=turn.progress.append, saved=turn.saved)
     return {"execution": execution}
 
@@ -188,14 +191,16 @@ _GRAPH = _build()
 
 async def run_agent(request: PlannerContext, image: TrustedImageContext | None = None, *,
                     settings: AgentSettings | None = None, provider: PlannerProvider | None = None,
-                    deadline: float | None = None) -> Response:
+                    deadline: float | None = None, workers: WorkerPool | None = None) -> Response:
     """Consume a trusted image once. Only trusted application code supplies settings and adapters."""
-    return await _run_agent(request, image, settings=settings, provider=provider, deadline=deadline)
+    return await _run_agent(request, image, settings=settings, provider=provider,
+                            deadline=deadline, workers=workers)
 
 
 async def _run_agent(request: PlannerContext, image: TrustedImageContext | None, *,
                      settings: AgentSettings | None, deadline: float | None,
-                     provider: PlannerProvider | None = None, saved: tuple[StepExecution, ...] = ()) -> Response:
+                     provider: PlannerProvider | None = None, saved: tuple[StepExecution, ...] = (),
+                     workers: WorkerPool | None = None) -> Response:
     """Only the authorized session boundary supplies previously validated evidence."""
     started = monotonic()
     end = started + TURN_SECONDS
@@ -235,7 +240,7 @@ async def _run_agent(request: PlannerContext, image: TrustedImageContext | None,
         remaining = end - monotonic()
         if remaining <= 0:
             return fail("timeout", "turn_timeout")
-        turn = Turn(request, owned, settings, provider, end, route, progress, saved)
+        turn = Turn(request, owned, settings, provider, end, route, progress, saved, workers)
         with tracing_context(enabled=False):
             async with asyncio.timeout(remaining):
                 output = await _GRAPH.ainvoke({"language": language}, context=turn,

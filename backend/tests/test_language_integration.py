@@ -98,7 +98,7 @@ async def test_explicit_response_priority_and_ocr_profile_cache(client, mock_ocr
 @pytest.mark.anyio
 async def test_missing_tamil_weights_are_localized(client, monkeypatch, tmp_path, upload):
     monkeypatch.setattr(ocr, "load_ocr_settings", lambda: OCRSettings(tmp_path, ("en", "hi"), 0.5))
-    monkeypatch.setattr(ocr, "_reader", None)
+    ocr.close_readers()
     response = await client.post("/api/v1/analyze", files=upload,
                                  data={"mode": "ocr", "language": "ta", "ocr_languages": "ta"})
     assert response.status_code == 500

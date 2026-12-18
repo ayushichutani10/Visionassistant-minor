@@ -68,6 +68,7 @@ class Capabilities(StrictModel):
     detection_weights_available: bool
     ocr_reader_loaded: bool
     detector_loaded: bool
+    detector_warmed: bool = False
     expiry_configured: bool
     currency: Literal[False] = False
     cloud_planning: Literal[False] = False

@@ -10,9 +10,10 @@ import httpx
 import pytest
 from PIL import Image
 
-from backend.app.agent import sessions
+from backend.app.agent import graph, sessions
 from backend.app.agent.api_models import Result
 from backend.app.agent.images import SessionImage
+from backend.app.agent.workers import SHARED_WORKERS
 from backend.app.main import create_app
 from backend.tests.agent.test_graph import ON, native
 
@@ -715,3 +716,152 @@ async def test_lost_response_recovery_and_conflicts(api, session, native):
     stale = await send(api, session, original, photo())
     assert stale.status_code == 409 and stale.json()["revision"] == 2
     native[0].assert_called_once()
+
+
+async def test_readiness_and_capabilities_reflect_agent_and_warmup_states(mock_detector, mock_ocr, monkeypatch):
+    monkeypatch.delenv("MODEL_WARMUP", raising=False)
+    enabled_app = create_app(ON)
+    async with enabled_app.router.lifespan_context(enabled_app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=enabled_app), base_url="http://test") as client:
+            ready = await client.get("/health/ready")
+            assert ready.status_code == 200
+            assert ready.json()["agent_enabled"] is True
+            assert ready.json()["warmup_status"] == "skipped"
+            assert ready.json()["detector_loaded"] is False
+            assert ready.json()["detector_warmed"] is False
+
+            caps = await client.get(BASE + "/capabilities")
+            assert caps.status_code == 200
+            body = caps.json()
+            assert {
+                "enabled", "languages", "ocr_languages_available", "detection_weights_available",
+                "ocr_reader_loaded", "detector_loaded", "detector_warmed", "expiry_configured",
+                "currency", "cloud_planning", "max_upload_bytes",
+            }.issubset(body)
+            assert body["enabled"] is True
+            assert body["currency"] is False
+            assert body["cloud_planning"] is False
+            assert body["detector_loaded"] is False
+            assert body["detector_warmed"] is False
+            mock_detector.loader.assert_not_called()
+
+    monkeypatch.setenv("MODEL_WARMUP", "true")
+    warmed_app = create_app(ON)
+    async with warmed_app.router.lifespan_context(warmed_app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=warmed_app), base_url="http://test") as client:
+            caps = (await client.get(BASE + "/capabilities")).json()
+            assert caps["detector_loaded"] is True
+            assert caps["detector_warmed"] is True
+            assert caps["ocr_reader_loaded"] is True
+            ready = await client.get("/health/ready")
+            assert ready.status_code == 200
+            assert ready.json()["agent_enabled"] is True
+            assert ready.json()["detector_warmed"] is True
+            assert ready.json()["ocr_reader_loaded"] is True
+            assert ready.json()["ocr_reader_warmed"] is True
+
+
+async def test_app_owned_worker_pool_propagates_and_supports_repeated_lifespans(native, monkeypatch):
+    seen_pools = []
+    real_engine = graph.ExecutionEngine
+
+    def spy_engine(settings, **kwargs):
+        seen_pools.append(kwargs.get("workers"))
+        return real_engine(settings, **kwargs)
+
+    monkeypatch.setattr(graph, "ExecutionEngine", spy_engine)
+    for _ in range(2):
+        application = create_app(ON)
+        async with application.router.lifespan_context(application):
+            runtime = application.state.agent
+            assert runtime.workers is not SHARED_WORKERS
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=application), base_url="http://test" + BASE + "/"
+            ) as client:
+                s = await create(client)
+                r = await send(client, s, fields(s), photo())
+                assert r.status_code == 200
+            assert seen_pools[-1] is runtime.workers
+        assert runtime.workers.closed is True
+        assert runtime.workers.wait_drained(5) is True
+        assert runtime.workers.drained is True
+    assert len(seen_pools) == 2 and seen_pools[0] is not seen_pools[1]
+    assert SHARED_WORKERS.closed is False
+
+
+async def test_simultaneous_apps_isolate_worker_shutdown(native):
+    app_a = create_app(ON)
+    app_b = create_app(ON)
+    async with app_a.router.lifespan_context(app_a), app_b.router.lifespan_context(app_b):
+        runtime_a, runtime_b = app_a.state.agent, app_b.state.agent
+        assert runtime_a.workers is not runtime_b.workers
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app_b), base_url="http://test" + BASE + "/"
+        ) as client_b:
+            s_b = await create(client_b)
+            # Closing app_a must not affect app_b's worker pool or turns.
+            runtime_a.close()
+            assert runtime_a.workers.closed is True
+            assert runtime_b.workers.closed is False
+            r = await send(client_b, s_b, fields(s_b), photo())
+            assert r.status_code == 200
+
+
+async def test_shutdown_during_active_http_inference_preserves_lease_and_discards_stale(native):
+    started, release = Event(), Event()
+    loop = asyncio.get_running_loop()
+    started_async = asyncio.Event()
+
+    def slow_read(reader, im):
+        loop.call_soon_threadsafe(started_async.set)
+        started.set()
+        assert release.wait(5)
+        im.getpixel((0, 0))  # Buffer must remain open until native call finishes.
+        return [("late stale text", .99, (10, 10, 350, 40))]
+
+    native[0].side_effect = slow_read
+    application = create_app(ON)
+    async with application.router.lifespan_context(application):
+        runtime = application.state.agent
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=application), base_url="http://test" + BASE + "/"
+        ) as client:
+            s = await create(client)
+            task = asyncio.create_task(send(client, s, fields(s), photo()))
+            await asyncio.wait_for(started_async.wait(), 2)
+            assert runtime.workers.outstanding == 1
+            runtime.close()
+            assert runtime.workers.closed is True
+            assert runtime.workers.drained is False
+            release.set()
+            resp = await asyncio.wait_for(task, 5)
+            # Session was closed before publication -> stale context rejected.
+            assert resp.status_code == 401
+            assert "late stale text" not in resp.text
+            assert runtime.workers.wait_drained(5) is True
+            assert runtime.workers.drained is True
+
+
+async def test_app_recovers_after_slow_native_inference_completes(api, server, session, native):
+    loop = asyncio.get_running_loop()
+    started = asyncio.Event()
+    release = Event()
+    calls = 0
+
+    def slow_then_fast(reader, im):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            loop.call_soon_threadsafe(started.set)
+            assert release.wait(5)
+        return [("EXP 31 Dec 2030", .96, (10, 10, 350, 40))]
+
+    native[0].side_effect = slow_then_fast
+    first = asyncio.create_task(send(api, session, fields(session), photo()))
+    await asyncio.wait_for(started.wait(), 2)
+    assert server.state.agent.workers.outstanding == 1
+    release.set()
+    r1 = await asyncio.wait_for(first, 5)
+    assert r1.status_code == 200 and server.state.agent.workers.outstanding == 0
+    r2 = await send(api, session, fields(session, rev=r1.json()["revision"]), photo())
+    assert r2.status_code == 200

@@ -92,6 +92,8 @@ def invoke(handler, image, arguments, recognized) -> ToolOutcome:
     try:
         result = handler(image, arguments, recognized)
         return ToolOutcome.model_validate(result.model_dump(warnings=False), strict=True, extra="forbid")
+    except ocr.OCRReaderCapacityError:
+        return ToolOutcome(status="unavailable", error_code="execution_busy")
     except ocr.MissingOCRWeights:
         return ToolOutcome(status="unavailable", error_code="ocr_resources_unavailable")
     except FileNotFoundError:

@@ -6,6 +6,8 @@ from threading import Lock
 from time import perf_counter
 from typing import Literal
 
+from PIL import Image
+
 from ..config import load_detection_settings
 from ..schemas import BoundingBox, DetectedObject, DetectionResult, ImageDimensions, ServiceResult, ServiceWarning
 from .preprocessing import PreprocessedImage
@@ -13,6 +15,8 @@ from .preprocessing import PreprocessedImage
 logger = logging.getLogger(__name__)
 _model_lock = Lock()
 _model = None
+_model_warmed = False
+WARMUP_IMAGE_SIZE = (640, 640)
 
 _POSITION_PHRASES = {"left": "on your left", "center": "in the center", "right": "on your right"}
 _COUNT_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
@@ -74,8 +78,45 @@ def _describe(objects: list[DetectedObject]) -> str:
     return " ".join(sentences)
 
 
+def is_loaded() -> bool:
+    return _model is not None
+
+
+def is_warmed() -> bool:
+    return _model is not None and _model_warmed
+
+
+def warmup() -> bool:
+    """Load local YOLO weights and run one synthetic RGB inference under the model lock."""
+    global _model, _model_warmed
+    with _model_lock:
+        if _model is not None and _model_warmed:
+            return True
+        if _model is None:
+            _model_warmed = False
+        try:
+            settings = load_detection_settings()
+            if _model is None:
+                _model = _load_model(settings.model_path)
+            with Image.new("RGB", WARMUP_IMAGE_SIZE, (128, 128, 128)) as synthetic:
+                _model.predict(
+                    source=synthetic,
+                    device=_prediction_device(settings.device),
+                    conf=settings.confidence,
+                    max_det=settings.max_detections,
+                    save=False,
+                    verbose=False,
+                )
+            _model_warmed = True
+            return True
+        except Exception as exc:
+            _model_warmed = False
+            logger.warning("YOLO warm-up failed (%s)", type(exc).__name__)
+            return False
+
+
 def analyze(image: PreprocessedImage, query: str | None = None) -> ServiceResult:
-    global _model
+    global _model, _model_warmed
     started = perf_counter()
     if not isinstance(image, PreprocessedImage) or (query is not None and not isinstance(query, str)):
         return ServiceResult(
@@ -92,6 +133,7 @@ def analyze(image: PreprocessedImage, query: str | None = None) -> ServiceResult
     with _model_lock:
         settings = load_detection_settings()
         if _model is None:
+            _model_warmed = False
             _model = _load_model(settings.model_path)
         prediction = _model.predict(
             source=image.resized,
@@ -101,6 +143,7 @@ def analyze(image: PreprocessedImage, query: str | None = None) -> ServiceResult
             save=False,
             verbose=False,
         )[0]
+        _model_warmed = True
         boxes = prediction.boxes
         rows = list(zip(boxes.xyxy.tolist(), boxes.conf.tolist(), boxes.cls.tolist(), strict=True))
         names = prediction.names

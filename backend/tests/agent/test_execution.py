@@ -1,10 +1,11 @@
 """B3 deterministic tests: native model loading/inference is mocked throughout."""
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import json
 from datetime import date
 from io import BytesIO
-from threading import Event
+from threading import Barrier, Event
 from time import monotonic
 from unittest.mock import Mock
 
@@ -600,3 +601,84 @@ async def test_existing_api_contract_remains_registered(client):
     paths = response.json()["paths"]
     assert "/api/v1/analyze" in paths
     assert not any("agent" in path for path in paths)
+
+
+@pytest.mark.anyio
+async def test_worker_pool_idempotent_shutdown_and_post_shutdown_rejection(contexts, services):
+    pool = WorkerPool(1)
+    assert pool.closed is False and pool.outstanding == 0 and pool.drained is False
+    assert pool.shutdown(wait=True) is True
+    assert pool.shutdown(wait=False) is True  # Idempotent.
+    assert pool.closed is True and pool.drained is True and pool.outstanding == 0
+
+    engine = ExecutionEngine(AgentSettings(enabled=True), workers=pool)
+    ctx = contexts()
+    result = await engine.execute(make_plan(), ctx)
+    assert result.status == "unavailable" and result.error_code == "agent_disabled"
+    assert ctx.closed and pool.outstanding == 0
+
+
+def test_worker_pool_concurrent_submit_and_shutdown_has_no_race(contexts, services):
+    pool = WorkerPool(2)
+    barrier = Barrier(5, timeout=5)
+    ctxs = [contexts() for _ in range(4)]
+    for ctx in ctxs:
+        ctx.claim()
+
+    def submitter(ctx):
+        barrier.wait()
+        handle = pool.submit(ctx, vision.read_text, TOOL_REGISTRY["read_text"].argument_schema(), None)
+        if handle is None:
+            ctx.close()
+
+    def closer():
+        barrier.wait()
+        pool.shutdown(wait=False, cancel_futures=True)
+
+    with ThreadPoolExecutor(max_workers=5) as runners:
+        futs = [runners.submit(submitter, c) for c in ctxs] + [runners.submit(closer)]
+        for f in futs:
+            f.result(timeout=5)
+
+    for ctx in ctxs:
+        ctx.close()
+    assert pool.wait_drained(5) is True
+    assert pool.closed is True and pool.outstanding == 0 and pool.drained is True
+    assert all(ctx.closed for ctx in ctxs)
+
+
+def test_worker_pool_cancelled_pending_future_releases_lease(contexts, services):
+    started, release = Event(), Event()
+    pool = WorkerPool(2)
+    # Replace internal executor with 1-thread executor so 2nd slot queues before running.
+    pool._executor.shutdown(wait=True)
+    pool._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="agent-ml-test")
+
+    def slow(*args):
+        started.set()
+        assert release.wait(5)
+        return []
+
+    services[0].read_lines.side_effect = slow
+    ctx1, ctx2 = contexts(), contexts()
+    ctx1.claim()
+    ctx2.claim()
+    args = TOOL_REGISTRY["read_text"].argument_schema()
+    try:
+        h1 = pool.submit(ctx1, vision.read_text, args, None)
+        assert h1 is not None and started.wait(5)
+        h2 = pool.submit(ctx2, vision.read_text, args, None)
+        assert h2 is not None and pool.outstanding == 2
+
+        # Shutdown cancels queued h2 before it runs; h2's lease must release immediately.
+        assert pool.shutdown(wait=False, cancel_futures=True) is False
+        assert h2.future.cancelled()
+        ctx2.close()
+        assert ctx2.closed
+        assert pool.closed is True and pool.outstanding == 1 and pool.drained is False
+        assert not ctx1.closed
+    finally:
+        release.set()
+        ctx1.close()
+    assert pool.wait_drained(5) is True
+    assert pool.drained is True and pool.outstanding == 0 and ctx1.closed

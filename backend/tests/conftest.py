@@ -1,3 +1,4 @@
+from collections import OrderedDict
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -27,6 +28,7 @@ def mock_detector(monkeypatch, tmp_path):
     model = Mock()
     loader = Mock(return_value=model)
     monkeypatch.setattr(detection, "_model", None)
+    monkeypatch.setattr(detection, "_model_warmed", False)
     monkeypatch.setattr(detection, "_load_model", loader)
     monkeypatch.setattr(detection, "load_detection_settings", lambda: settings)
 
@@ -50,7 +52,11 @@ def mock_ocr(monkeypatch, tmp_path):
     reader = Mock()
     loader = Mock(return_value=reader)
     read_lines = Mock(return_value=[])
-    monkeypatch.setattr(ocr, "_reader", None)
+    monkeypatch.setattr(ocr, "_readers", OrderedDict())
+    monkeypatch.setattr(ocr, "_retired", [])
+    monkeypatch.setattr(ocr, "_live_readers", 0)
+    monkeypatch.setattr(ocr, "_has_loaded_readers", False)
+    monkeypatch.setattr(ocr, "_ocr_warmed", False)
     monkeypatch.setattr(ocr, "_load_reader", loader)
     monkeypatch.setattr(ocr, "_read_lines", read_lines)
     monkeypatch.setattr(ocr, "load_ocr_settings", lambda: settings)

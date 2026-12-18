@@ -9,14 +9,17 @@ from time import monotonic
 from .api_models import Created
 from .images import SessionImage
 from .sessions import Limits, MemorySessions, Owner, SessionError
+from .workers import WorkerPool
 
 
 class Runtime:
-    def __init__(self, settings, *, clock=monotonic):
+    def __init__(self, settings, *, clock=monotonic, workers: WorkerPool | None = None):
         self.credentials = {}
         self.limits = Limits()
+        self.workers = workers if workers is not None else WorkerPool()
         self.sessions = MemorySessions(settings, self.limits, clock=clock,
-                                       on_remove=lambda sid: self.credentials.pop(sid, None))
+                                       on_remove=lambda sid: self.credentials.pop(sid, None),
+                                       workers=self.workers)
         self.active = set()
         self.ingress = 0
         self.preparing = 0
@@ -25,6 +28,7 @@ class Runtime:
     def close(self):
         self.sessions.close()
         self.pool.shutdown(wait=False, cancel_futures=True)
+        self.workers.shutdown(wait=False, cancel_futures=True)
 
     def create(self):
         token = token_urlsafe(32)

@@ -141,7 +141,8 @@ class ExecutionEngine:
                             raise TimeoutError
                         handle = self.workers.submit(worker_input, tool.handler, arguments, recognized)
                         if handle is None:
-                            outcome = ToolOutcome(status="unavailable", error_code="execution_busy")
+                            code = "agent_disabled" if self.workers.closed else "execution_busy"
+                            outcome = ToolOutcome(status="unavailable", error_code=code)
                         else:
                             outcome = await handle.wait(max(0.0, step_end - monotonic()))
                             # A ready future may win the event loop timeout race.

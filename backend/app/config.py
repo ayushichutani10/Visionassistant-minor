@@ -39,6 +39,7 @@ class Settings:
     log_level: str
     max_upload_bytes: int
     preprocessing: PreprocessingSettings
+    model_warmup: bool = False
 
 
 @dataclass(frozen=True)
@@ -147,6 +148,15 @@ def load_expiry_settings() -> ExpirySettings:
     )
 
 
+def _parse_bool(name: str, default: str) -> bool:
+    value = getenv(name, default).strip().lower()
+    if value in {"true", "1", "yes", "on"}:
+        return True
+    if value in {"false", "0", "no", "off"}:
+        return False
+    raise ValueError(f"{name} must be a boolean")
+
+
 def load_settings() -> Settings:
     load_dotenv()
     origins = getenv("CORS_ORIGINS", DEFAULT_CORS_ORIGINS)
@@ -164,4 +174,5 @@ def load_settings() -> Settings:
             dark_threshold=float(getenv("IMAGE_DARK_THRESHOLD", "45")),
             bright_threshold=float(getenv("IMAGE_BRIGHT_THRESHOLD", "215")),
         ),
+        model_warmup=_parse_bool("MODEL_WARMUP", "false"),
     )

@@ -1,13 +1,36 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
+from typing import Literal
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
 
 from .agent.api import AgentQueryGuard, router as agent_router
 from .agent.config import AgentSettings, load_agent_settings
 from .analyze import router as analyze_router
-from .config import load_settings
+from .config import Settings, load_settings
+from .services import detection, ocr
+
+
+class ReadinessResponse(BaseModel):
+    status: Literal["ready", "not_ready"]
+    ready: bool
+    warmup_enabled: bool
+    warmup_status: Literal["skipped", "warming", "ready", "failed"]
+    detector_loaded: bool
+    detector_warmed: bool
+    ocr_reader_loaded: bool
+    ocr_reader_warmed: bool
+    agent_enabled: bool
+    version: str
+
+
+def _warmup_models() -> tuple[bool, bool]:
+    detector_ok = detection.warmup()
+    ocr_ok = ocr.warmup()
+    return detector_ok, ocr_ok
 
 settings = load_settings()
 logging.basicConfig(level=settings.log_level)
@@ -18,6 +41,17 @@ logger.setLevel(settings.log_level)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("Starting %s %s", app.title, app.version)
+    if app.state.settings.model_warmup:
+        app.state.model_warmup_status = "warming"
+        detector_ok, ocr_ok = await asyncio.to_thread(_warmup_models)
+        warmed = detector_ok and ocr_ok
+        app.state.model_warmup_status = "ready" if warmed else "failed"
+        if warmed:
+            logger.info("Startup model warm-up completed")
+        else:
+            logger.warning("Startup model warm-up incomplete (detector=%s, ocr=%s)", detector_ok, ocr_ok)
+    else:
+        app.state.model_warmup_status = "skipped"
     if app.state.agent_settings.enabled:
         from .agent.http_runtime import Runtime
         app.state.agent = Runtime(app.state.agent_settings)
@@ -29,7 +63,12 @@ async def lifespan(app: FastAPI):
             app.state.agent = None
 
 
-def create_app(agent_settings: AgentSettings | None = None) -> FastAPI:
+def create_app(
+    agent_settings: AgentSettings | None = None,
+    *,
+    app_settings: Settings | None = None,
+) -> FastAPI:
+    runtime_settings = app_settings if app_settings is not None else load_settings()
     config = agent_settings or load_agent_settings()
     application = FastAPI(
         title="Visionassistant-minor",
@@ -37,12 +76,13 @@ def create_app(agent_settings: AgentSettings | None = None) -> FastAPI:
         version="0.1.0",
         lifespan=lifespan,
     )
-    application.state.settings = settings
+    application.state.settings = runtime_settings
+    application.state.model_warmup_status = "skipped"
     application.state.agent_settings = AgentSettings(enabled=config.enabled, max_plan_steps=config.max_plan_steps)
     application.state.agent = None
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=[origin for origin in settings.cors_origins if "*" not in origin],
+        allow_origins=[origin for origin in runtime_settings.cors_origins if "*" not in origin],
         allow_methods=["GET", "POST", "DELETE"],
         allow_headers=["Authorization", "Content-Type", "X-Expected-Revision"],
     )
@@ -57,6 +97,38 @@ def create_app(agent_settings: AgentSettings | None = None) -> FastAPI:
     @application.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok", "version": application.version}
+
+    @application.get(
+        "/health/ready",
+        response_model=ReadinessResponse,
+        responses={503: {"model": ReadinessResponse}},
+    )
+    def readiness(response: Response) -> ReadinessResponse:
+        warmup_enabled = bool(application.state.settings.model_warmup)
+        warmup_status = application.state.model_warmup_status
+        detector_loaded = detection.is_loaded()
+        detector_warmed = detection.is_warmed()
+        ocr_reader_loaded = ocr.is_loaded()
+        ocr_reader_warmed = ocr.is_warmed()
+        ready = (
+            warmup_status == "ready" and detector_warmed and ocr_reader_warmed
+            if warmup_enabled
+            else True
+        )
+        if not ready:
+            response.status_code = 503
+        return ReadinessResponse(
+            status="ready" if ready else "not_ready",
+            ready=ready,
+            warmup_enabled=warmup_enabled,
+            warmup_status=warmup_status,
+            detector_loaded=detector_loaded,
+            detector_warmed=detector_warmed,
+            ocr_reader_loaded=ocr_reader_loaded,
+            ocr_reader_warmed=ocr_reader_warmed,
+            agent_enabled=application.state.agent is not None,
+            version=application.version,
+        )
 
     return application
 

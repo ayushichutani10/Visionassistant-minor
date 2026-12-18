@@ -12,14 +12,20 @@ from .schemas import (
     AnalysisMode, AnalyzeError, AnalyzeResponse, Clarification, ImageDimensions, ImageMetadata,
     LanguageMetadata, QueryGuidanceResponse,
 )
+from .services.admission import NATIVE_ADMISSION, NativeResource
 from .services.image_validation import ImageValidationError, validate_image
 from .services import ocr
 from .services.localized_responses import localize_quality, localize_service
 from .services.preprocessing import preprocess_image
 from .services.query_intents import plan_route
-from .services.router import clarify_route, execute_route
+from .services.router import clarify_route, execute_route, service_enabled
 
 MULTIPART_OVERHEAD_BYTES = 2 * 1024 * 1024 + 16 * 1024
+_NATIVE_SERVICE_RESOURCE: dict[str, NativeResource] = {
+    "ocr": "ocr",
+    "expiry": "ocr",
+    "detection": "detection",
+}
 _ERROR_KEYS = {
     "image: Field required": "missing_image",
     "Image is empty": "empty_image",
@@ -28,8 +34,9 @@ _ERROR_KEYS = {
     "invalid_language": "invalid_language",
     "invalid_ocr_languages": "invalid_ocr_languages",
     "unsupported_ocr_selection": "unsupported_ocr_selection",
+    "service_busy": "service_busy",
 }
-_LANGUAGE_ERRORS = {"invalid_language", "invalid_ocr_languages", "unsupported_ocr_selection"}
+_LANGUAGE_ERRORS = {"invalid_language", "invalid_ocr_languages", "unsupported_ocr_selection", "service_busy"}
 
 
 def _error_detail(detail: str, status: int, language: Language) -> str:
@@ -98,7 +105,7 @@ ROUTING_STATUS_CODES = {"ok": 200, "clarification_required": 200, "not_implement
     "/analyze",
     form_limits={"max_files": 1, "max_fields": 4},
     responses={
-        **{code: {"model": AnalyzeError} for code in (400, 413, 415, 422)},
+        **{code: {"model": AnalyzeError} for code in (400, 413, 415, 422, 503)},
         500: {"model": AnalyzeResponse, "description": "Recognition service failed"},
         501: {"model": AnalyzeResponse, "description": "Recognition service is not implemented"},
     },
@@ -140,12 +147,28 @@ def analyze(
     settings = request.app.state.settings
     info = validate_image(image.file, settings.max_upload_bytes)
     processed = preprocess_image(image.file, settings.preprocessing)
-    outcome = execute_route(
-        routing, processed, query, source=image.file, language=response_language, ocr_languages=ocr_profile
+    resource = (
+        _NATIVE_SERVICE_RESOURCE.get(routing.selected_service)
+        if routing.selected_service and service_enabled(routing.selected_service)
+        else None
     )
+    permit = None
+    if resource is not None:
+        permit = NATIVE_ADMISSION.acquire_bounded(resource, source="legacy")
+        if permit is None:
+            raise HTTPException(503, "service_busy")
+    try:
+        outcome = execute_route(
+            routing, processed, query, source=image.file, language=response_language, ocr_languages=ocr_profile
+        )
+    finally:
+        if permit is not None:
+            permit.release()
     quality = localize_quality(processed.quality, response_language)
-    response.status_code = ROUTING_STATUS_CODES[outcome.status]
     clarification = isinstance(outcome, Clarification)
+    if not clarification and outcome.status == "error" and any(w.code == "service_busy" for w in outcome.warnings):
+        raise HTTPException(503, "service_busy")
+    response.status_code = ROUTING_STATUS_CODES[outcome.status]
     if not clarification:
         outcome = localize_service(outcome, quality, response_language)
         if routing.selected_service in {"ocr", "expiry"} and outcome.status == "ok":

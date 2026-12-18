@@ -1,5 +1,7 @@
+import asyncio
 from dataclasses import replace
 from io import BytesIO
+from threading import Event
 
 import pytest
 from PIL import Image
@@ -8,6 +10,8 @@ from starlette.datastructures import State
 
 from backend.app.analyze import MULTIPART_OVERHEAD_BYTES
 from backend.app.main import app
+from backend.app.services import ocr
+from backend.app.services.admission import NATIVE_ADMISSION
 from backend.app.services.router import SERVICE_REGISTRY
 
 pytestmark = pytest.mark.anyio
@@ -192,3 +196,71 @@ async def test_cors_preflight(client, origin, status):
 
     assert response.status_code == status
     assert response.headers.get("access-control-allow-origin") == (origin if status == 200 else None)
+
+
+@pytest.mark.parametrize(("language", "expected"), [
+    ("en", "The service is busy. Try again later."),
+    ("hi", "सेवा व्यस्त है। बाद में प्रयास करें।"),
+    ("ta", "சேவை தற்போது பிஸியாக உள்ளது. பின்னர் முயலுங்கள்."),
+])
+async def test_legacy_saturation_returns_localized_503(client, mock_ocr, language, expected):
+    release = Event()
+    loop = asyncio.get_running_loop()
+    started_async = asyncio.Event()
+
+    def slow_read(reader, img):
+        loop.call_soon_threadsafe(started_async.set)
+        assert release.wait(5)
+        return [("EXP 31 Dec 2030", 0.96, (2, 2, 14, 10))]
+
+    mock_ocr.read_lines.side_effect = slow_read
+    payload = image_bytes()
+    first = asyncio.create_task(
+        client.post(URL, files={"image": ("label.png", payload)}, data={"mode": "ocr"})
+    )
+    try:
+        await asyncio.wait_for(started_async.wait(), 2)
+        second = await client.post(
+            URL,
+            files={"image": ("label.png", payload)},
+            data={"mode": "ocr", "language": language},
+        )
+        assert second.status_code == 503
+        assert second.json() == {"status": "error", "detail": expected}
+    finally:
+        release.set()
+        first_resp = await asyncio.wait_for(first, 5)
+    assert first_resp.status_code == 200
+    assert NATIVE_ADMISSION.snapshot()["ocr"]["active"] == 0
+
+
+async def test_legacy_expiry_does_not_double_count_and_releases_on_exception(client, mock_ocr):
+    mock_ocr.read_lines.return_value = [("EXP 31 Dec 2030", 0.96, (2, 2, 14, 10))]
+    payload = image_bytes()
+    ok = await client.post(URL, files={"image": ("label.png", payload)}, data={"mode": "expiry"})
+    assert ok.status_code == 200
+    assert NATIVE_ADMISSION.snapshot()["ocr"]["active"] == 0
+
+    mock_ocr.read_lines.side_effect = RuntimeError("/private/secret/crash")
+    err = await client.post(URL, files={"image": ("label.png", payload)}, data={"mode": "ocr"})
+    assert err.status_code == 500
+    assert "/private/secret" not in err.text
+    assert NATIVE_ADMISSION.snapshot()["ocr"]["active"] == 0
+
+
+@pytest.mark.parametrize(("language", "expected"), [
+    ("en", "The service is busy. Try again later."),
+    ("hi", "सेवा व्यस्त है। बाद में प्रयास करें।"),
+    ("ta", "சேவை தற்போது பிஸியாக உள்ளது. பின்னர் முயலுங்கள்."),
+])
+async def test_legacy_ocr_reader_capacity_error_returns_503(client, mock_ocr, language, expected):
+    mock_ocr.loader.side_effect = ocr.OCRReaderCapacityError("internal capacity detail")
+    response = await client.post(
+        URL,
+        files={"image": ("label.png", image_bytes())},
+        data={"mode": "ocr", "language": language},
+    )
+    assert response.status_code == 503
+    assert response.json() == {"status": "error", "detail": expected}
+    assert "internal capacity detail" not in response.text
+    assert NATIVE_ADMISSION.snapshot()["ocr"]["active"] == 0

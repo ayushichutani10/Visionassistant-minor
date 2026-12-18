@@ -166,3 +166,75 @@ async def test_detection_endpoint_returns_oriented_boxes(client, mock_detector, 
         }],
     }
     assert body["message"] == body["spoken_response"] == result["spoken_response"]
+
+
+def test_warmup_runs_synthetic_rgb_with_production_config_and_is_idempotent(mock_detector):
+    assert not detection.is_loaded()
+    assert not detection.is_warmed()
+
+    assert detection.warmup() is True
+    assert detection.is_loaded() is True
+    assert detection.is_warmed() is True
+    mock_detector.loader.assert_called_once_with(mock_detector.settings.model_path)
+    mock_detector.model.predict.assert_called_once()
+    kwargs = mock_detector.model.predict.call_args.kwargs
+    assert kwargs["source"].mode == "RGB"
+    assert kwargs["source"].size == detection.WARMUP_IMAGE_SIZE
+    assert kwargs["device"] == "cpu"
+    assert kwargs["conf"] == 0.35
+    assert kwargs["max_det"] == 20
+    assert kwargs["save"] is False
+    assert kwargs["verbose"] is False
+
+    # Repeated warm-up is a no-op.
+    assert detection.warmup() is True
+    mock_detector.loader.assert_called_once()
+    mock_detector.model.predict.assert_called_once()
+
+
+def test_warmup_is_thread_safe_under_concurrency(mock_detector):
+    barrier = Barrier(4, timeout=5)
+
+    def call_warmup():
+        barrier.wait()
+        return detection.warmup()
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = [future.result() for future in [pool.submit(call_warmup) for _ in range(4)]]
+
+    assert results == [True, True, True, True]
+    mock_detector.loader.assert_called_once_with(mock_detector.settings.model_path)
+    mock_detector.model.predict.assert_called_once()
+
+
+def test_warmup_distinguishes_loaded_from_warmed_on_predict_failure(mock_detector, caplog):
+    mock_detector.model.predict.side_effect = [RuntimeError("/secret/local/path failure"), mock_detector.model.predict.return_value]
+
+    with caplog.at_level("WARNING"):
+        assert detection.warmup() is False
+
+    assert detection.is_loaded() is True
+    assert detection.is_warmed() is False
+    assert "/secret/local/path" not in caplog.text
+
+    # Retrying warm-up reuses the loaded model without reloading weights.
+    assert detection.warmup() is True
+    assert detection.is_loaded() is True
+    assert detection.is_warmed() is True
+    mock_detector.loader.assert_called_once()
+    assert mock_detector.model.predict.call_count == 2
+
+
+def test_warmup_handles_missing_weights_safely(monkeypatch, tmp_path, caplog):
+    missing = tmp_path / "missing_yolo11n.pt"
+    monkeypatch.setattr(detection, "_model", None)
+    monkeypatch.setattr(detection, "_model_warmed", False)
+    monkeypatch.setattr(detection, "load_detection_settings", lambda: detection.load_detection_settings.__wrapped__())
+    monkeypatch.setenv("YOLO_MODEL_PATH", str(missing))
+
+    with caplog.at_level("WARNING"):
+        assert detection.warmup() is False
+
+    assert detection.is_loaded() is False
+    assert detection.is_warmed() is False
+    assert str(missing) not in caplog.text

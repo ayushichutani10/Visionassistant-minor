@@ -47,8 +47,10 @@ def localize_service(result: ServiceResult, quality: ImageQuality, language: Lan
     spoken = result.spoken_response
     if result.status == "error":
         codes = {warning.code for warning in result.warnings}
-        key = next((code for code in ("ocr_weights_unavailable", "currency_model_unavailable") if code in codes),
-                   "recognition_failed")
+        key = next(
+            (code for code in ("ocr_weights_unavailable", "currency_model_unavailable", "service_busy") if code in codes),
+            "recognition_failed",
+        )
         if language != "en":
             spoken = message(language, key)
     elif result.status == "not_implemented":

@@ -175,7 +175,9 @@ async def capabilities(request: Request) -> Capabilities:
         pass
     return Capabilities(enabled=request.app.state.agent is not None, languages=["en", "hi", "ta"],
                         ocr_languages_available=available, detection_weights_available=weights,
-                        ocr_reader_loaded=ocr._reader is not None, detector_loaded=detection._model is not None,
+                        ocr_reader_loaded=ocr.is_loaded(),
+                        detector_loaded=detection.is_loaded(),
+                        detector_warmed=detection.is_warmed(),
                         expiry_configured=configured, max_upload_bytes=min(10*MIB, request.app.state.settings.max_upload_bytes))
 
 

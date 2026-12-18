@@ -50,6 +50,12 @@ G2.1 selected [Option C](AGENT_SEMANTIC_PLANNING.md) for further evaluation. G2.
 
 Future steps require external human holdout collection and local SHA-256 freeze under the G2.5.3 protocol before any separately authorized hosted pilot (G2.6) and comparison (G2.7). All Experiment E production-readiness blockers and human review gates remain in force. These research phases leave B7 and B8 intact.
 
+### Engineering Readiness — Phase E1 (Complete) and E2 (Next)
+
+[Phase E1 (`E1.1`–`E1.7`)](AGENT_ENGINEERING_E1.md) completed **ENG-1** (configurable `MODEL_WARMUP` off-event-loop YOLO + default OCR startup warm-up, passive `GET /health/ready` and `detector_warmed` capability reporting, and lifespan-owned `WorkerPool` shutdown/lease retirement) and **ENG-4** (bounded LRU multi-profile OCR cache with `MAX_CACHED_READERS=4` / `MAX_LIVE_READERS=6` and post-`End()` capacity release, plus process-wide `NATIVE_ADMISSION` cross-route limits of `2` OCR / `1` legacy OCR and `1` detection with a bounded `50 ms` / `<= 4`-waiter legacy grace window) within single-process scope. Full offline regression passed **1,097 backend and agent tests in 8.58s** (`1,055` baseline + `42` new E1 tests, `0` warnings) and `.venv` separately passed **247 overlapping core tests in 2.22s**. Real offline HTTP acceptance (`MODEL_WARMUP=true`, `AGENT_ENABLED=true`) measured `7,604.36 ms` startup, `48.40 ms` HTTP (`39.06 ms` turn) first agent detection, `567.22 MiB` peak RSS, `0` timeouts/overloads/network attempts, and clean worker drain. Currency recognition, hosted HTTP planning, G2.5.3 external human holdout collection, G2.6 hosted evaluation, and B7 frontend integration remain deferred or incomplete.
+
+**Next engineering phase:** **Phase E2** (reproducible dependency constraints lockfile, `AGENT_ENABLED=true` startup guard, disabled-currency spoken-guidance & error localization fixes, and single-pass image validation/preprocessing).
+
 ### Planned phases and acceptance criteria
 
 | Phase | Scope and dependencies | Evidence required for completion |

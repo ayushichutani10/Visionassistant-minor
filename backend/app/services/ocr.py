@@ -1,7 +1,11 @@
+import logging
+from collections import OrderedDict
+from dataclasses import dataclass, field, replace
 from math import isfinite
-from dataclasses import replace
+from pathlib import Path
 from threading import Lock
 from time import perf_counter
+from typing import Any
 
 from PIL import Image
 
@@ -10,16 +14,39 @@ from ..language import LANGUAGE_CODES, Language
 from ..schemas import BoundingBox, ImageDimensions, OCRResult, ServiceResult, ServiceWarning, TextRegion
 from .preprocessing import PreprocessedImage
 
+logger = logging.getLogger(__name__)
 EMPTY_RESPONSE = "No readable text was detected. Try moving closer or improving the lighting."
 UNCERTAIN_RESPONSE = "Some text may be missing or inaccurate."
 UNCERTAINTY_THRESHOLD = 0.75
-_reader_lock = Lock()
-_reader = None
-_reader_settings = None
+MAX_CACHED_READERS = 4
+MAX_LIVE_READERS = 6
+
+CacheKey = tuple[Path, tuple[Language, ...]]
+
+
+@dataclass
+class _ReaderEntry:
+    reader: Any
+    infer_lock: Lock = field(default_factory=Lock)
+    in_use: int = 0
+    retired: bool = False
+    ended: bool = False
+
+
+_cache_lock = Lock()
+_readers: OrderedDict[CacheKey, _ReaderEntry] = OrderedDict()
+_retired: list[_ReaderEntry] = []
+_live_readers = 0
+_has_loaded_readers = False
+_ocr_warmed = False
 
 
 class MissingOCRWeights(FileNotFoundError):
     pass
+
+
+class OCRReaderCapacityError(RuntimeError):
+    """Raised when total live native OCR readers (cached + retired-in-use) hit MAX_LIVE_READERS."""
 
 
 def _load_reader(settings: OCRSettings):
@@ -59,17 +86,188 @@ def _read_lines(reader, image: Image.Image):
         reader.Clear()
 
 
+def _cache_key(settings: OCRSettings) -> CacheKey:
+    return (settings.model_dir.expanduser().resolve(), tuple(settings.languages))
+
+
+def _safe_end(entry: _ReaderEntry) -> None:
+    end = getattr(entry.reader, "End", None)
+    if callable(end):
+        try:
+            end()
+        except Exception as exc:
+            logger.warning("OCR reader cleanup failed (%s)", type(exc).__name__)
+
+
+def _finish_ending(entries: list[_ReaderEntry]) -> None:
+    """Invoke End() outside _cache_lock and release live-reader capacity only after End() completes."""
+    global _live_readers
+    for entry in entries:
+        try:
+            _safe_end(entry)
+        finally:
+            with _cache_lock:
+                _live_readers -= 1
+
+
+def _retire_entry_locked(entry: _ReaderEntry, to_end: list[_ReaderEntry]) -> None:
+    entry.retired = True
+    if entry.in_use == 0 and not entry.ended:
+        entry.ended = True
+        to_end.append(entry)
+    elif entry.in_use > 0 and entry not in _retired:
+        _retired.append(entry)
+
+
+def _pop_idle_for_capacity_locked() -> _ReaderEntry:
+    global _has_loaded_readers
+    idle_key = next((key for key, item in _readers.items() if item.in_use == 0), None)
+    if idle_key is None:
+        raise OCRReaderCapacityError("OCR native reader capacity reached")
+    victim = _readers.pop(idle_key)
+    victim.retired = True
+    victim.ended = True
+    _has_loaded_readers = bool(_readers)
+    return victim
+
+
+def _evict_if_needed_locked(to_end: list[_ReaderEntry]) -> None:
+    global _has_loaded_readers
+    while len(_readers) > MAX_CACHED_READERS:
+        victim_key = next(
+            (key for key, item in _readers.items() if item.in_use == 0),
+            next(iter(_readers)),
+        )
+        victim = _readers.pop(victim_key)
+        _retire_entry_locked(victim, to_end)
+    _has_loaded_readers = bool(_readers)
+
+
+def _acquire_entry(settings: OCRSettings) -> tuple[_ReaderEntry, list[_ReaderEntry]]:
+    global _has_loaded_readers, _live_readers
+    key = _cache_key(settings)
+    while True:
+        victim = None
+        to_end: list[_ReaderEntry] = []
+        with _cache_lock:
+            entry = _readers.get(key)
+            if entry is not None:
+                _readers.move_to_end(key)
+                entry.in_use += 1
+                return entry, []
+            if _live_readers >= MAX_LIVE_READERS:
+                victim = _pop_idle_for_capacity_locked()
+            else:
+                reader = _load_reader(settings)
+                _live_readers += 1
+                entry = _ReaderEntry(reader=reader, in_use=1)
+                _readers[key] = entry
+                _evict_if_needed_locked(to_end)
+                return entry, to_end
+        # End the evicted idle reader before decrementing _live_readers and retrying.
+        _finish_ending([victim])
+
+
+def _release_entry(entry: _ReaderEntry) -> None:
+    should_end = False
+    with _cache_lock:
+        entry.in_use -= 1
+        if entry.retired and entry.in_use == 0 and not entry.ended:
+            entry.ended = True
+            if entry in _retired:
+                _retired.remove(entry)
+            should_end = True
+    if should_end:
+        _finish_ending([entry])
+
+
+def is_loaded() -> bool:
+    """Passive, lock-free snapshot indicating whether any OCR reader is cached."""
+    return _has_loaded_readers
+
+
+def is_warmed() -> bool:
+    """Passive, lock-free snapshot indicating whether OCR startup warm-up succeeded."""
+    return _has_loaded_readers and _ocr_warmed
+
+
+def cached_profiles() -> tuple[tuple[Language, ...], ...]:
+    with _cache_lock:
+        return tuple(languages for _, languages in _readers)
+
+
+def live_reader_count() -> int:
+    """Total live native OCR readers (cached, retired-in-use, and currently closing)."""
+    with _cache_lock:
+        return _live_readers
+
+
+def retired_reader_count() -> int:
+    """Retired OCR readers still awaiting active inference lease release."""
+    with _cache_lock:
+        return len(_retired)
+
+
+def warmup() -> bool:
+    """Initialize the default configured OCR profile into the bounded cache."""
+    global _has_loaded_readers, _ocr_warmed, _live_readers
+    try:
+        settings = load_ocr_settings()
+        key = _cache_key(settings)
+        while True:
+            victim = None
+            to_end: list[_ReaderEntry] = []
+            with _cache_lock:
+                existing = _readers.get(key)
+                if existing is not None:
+                    _readers.move_to_end(key)
+                    _has_loaded_readers = True
+                    _ocr_warmed = True
+                    return True
+                if _live_readers >= MAX_LIVE_READERS:
+                    victim = _pop_idle_for_capacity_locked()
+                else:
+                    reader = _load_reader(settings)
+                    _live_readers += 1
+                    _readers[key] = _ReaderEntry(reader=reader)
+                    _evict_if_needed_locked(to_end)
+                    _ocr_warmed = True
+                    break
+            _finish_ending([victim])
+        _finish_ending(to_end)
+        return True
+    except Exception as exc:
+        with _cache_lock:
+            _ocr_warmed = False
+        logger.warning("OCR warm-up failed (%s)", type(exc).__name__)
+        return False
+
+
+def close_readers() -> None:
+    """Idempotently retire all cached readers; active inferences end on lease release."""
+    global _has_loaded_readers, _ocr_warmed
+    to_end: list[_ReaderEntry] = []
+    with _cache_lock:
+        while _readers:
+            _, entry = _readers.popitem(last=False)
+            _retire_entry_locked(entry, to_end)
+        _has_loaded_readers = False
+        _ocr_warmed = False
+    _finish_ending(to_end)
+
+
 def recognize_text(image: PreprocessedImage, *, languages: tuple[Language, ...] | None = None) -> OCRResult:
     """Recognize ordered text regions on a validated, preprocessed image."""
-    global _reader, _reader_settings
-    with _reader_lock:
-        settings = load_ocr_settings()
-        if languages is not None:
-            settings = replace(settings, languages=languages)
-        if _reader is None or settings != _reader_settings:
-            _reader = _load_reader(settings)
-            _reader_settings = settings
-        lines = _read_lines(_reader, image.resized)
+    settings = load_ocr_settings()
+    if languages is not None:
+        settings = replace(settings, languages=languages)
+    entry, evicted = _acquire_entry(settings)
+    try:
+        _finish_ending(evicted)
+        with entry.infer_lock:
+            lines = _read_lines(entry.reader, image.resized)
+    finally:
+        _release_entry(entry)
 
     width, height = image.original.size
     scale_x = width / image.resized.width
