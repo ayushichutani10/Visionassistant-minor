@@ -1,0 +1,29 @@
+{
+  "schema_version": "1.0",
+  "dataset_version": "",
+  "scope_tier": "",
+  "freeze_timestamp_utc": "",
+  "base_git_commit": "",
+  "holdout_file_name": "",
+  "raw_file_sha256": "",
+  "canonical_sha256": "",
+  "primary_provenance_only": true,
+  "total_records": 0,
+  "counts_by_language": {},
+  "counts_by_provenance": {},
+  "counts_by_category": {},
+  "author_count_by_language": {},
+  "reviewer_count_by_language": {},
+  "agreement": {
+    "exact_matches": 0,
+    "denominator": 0,
+    "exact_rate": null,
+    "cohens_kappa": null,
+    "kappa_status": ""
+  },
+  "contamination_checked_against": [],
+  "exact_collisions_excluded": 0,
+  "near_duplicates_reviewed": 0,
+  "exclusions_summary": {},
+  "limitations": []
+}

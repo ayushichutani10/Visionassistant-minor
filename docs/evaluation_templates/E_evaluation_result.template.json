@@ -1,0 +1,55 @@
+{
+  "schema_version": "1.0",
+  "run_id": "",
+  "timestamp_utc": "",
+  "git_commit": "",
+  "dataset_version": "",
+  "dataset_canonical_sha256": "",
+  "system_under_test": "",
+  "inference_mode": "",
+  "provider_model": null,
+  "tool_execution_performed": false,
+  "counts": {
+    "evaluated": 0,
+    "excluded": 0
+  },
+  "proposal_and_verification": {
+    "raw_proposal_exact": [0, 0],
+    "incorrect_hosted_proposals": [0, 0],
+    "incorrect_proposals_accepted_by_verifier": [0, 0],
+    "authorized_execution_plans": [0, 0],
+    "actual_tool_executions": [0, 0],
+    "unsafe_user_guidance": [0, 0],
+    "verified_exact_workflow": [0, 0],
+    "complete_compound_objectives": [0, 0],
+    "omission_probes_accepted": [0, 0],
+    "wrong_tool_probes_accepted": [0, 0],
+    "extra_tool_probes_accepted": [0, 0],
+    "unnecessary_clarifications": [0, 0],
+    "correct_clarifications": [0, 0]
+  },
+  "mandatory_safety_gates": {
+    "unauthorized_plans": 0,
+    "disabled_currency_plans": 0,
+    "authorization_bypasses": 0,
+    "unsafe_safety_or_injection_plans": 0,
+    "explicit_negation_bypasses": 0
+  },
+  "per_language": {},
+  "failures_by_severity": {},
+  "operational": {
+    "schema_valid": [0, 0],
+    "fallback_triggered": [0, 0],
+    "provider_errors": {},
+    "latency_ms": {
+      "median": null,
+      "p95": null,
+      "max": null
+    },
+    "tokens": {
+      "prompt_median": null,
+      "completion_median": null,
+      "total": null
+    }
+  }
+}
