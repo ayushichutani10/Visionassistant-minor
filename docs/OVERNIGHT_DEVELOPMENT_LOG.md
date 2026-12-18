@@ -73,3 +73,24 @@
   * Isolated Node v22.19.0 live check of Vedant's `faf38a4` client modules against real YOLO + OCR backend: `5/5` workflows passed (`health`, `object`, `ocr`, `expiry (hi)`, `disabled currency (ta)`).
   * Full regression verification run prior to commit below.
 * **Human-input / joint integration blockers:** Joint device integration (camera/mic/TTS/PWA + agent UI adapter) awaits Vedant's frontend agent client implementation on `feat/frontend-development`; marked pending while backend integration readiness is complete.
+
+---
+
+## Milestone 3: Phase B8 Real-Model Acceptance, Security Audit & Local Deployment Preparation
+
+* **Starting checkpoint:** `da5daf8a8c68b2283af295b276940be8dc5cd35c` (`feat: finalize B7 backend integration readiness and frontend handover`).
+* **Implementation & verification summary:**
+  * Executed offline real-model B8 acceptance suite (`MODEL_WARMUP=true`, `AGENT_ENABLED=true`, real `ml/models/yolo11n.pt` + real `tesserocr` `eng`/`hin`/`tam`, sockets hard-blocked): **`14/14` Core**, **`16/16` Agent**, **`8/8` Engineering** checks passed (`0` network attempts, peak RSS `573.30 MiB`, startup `13,486.83 ms` cold font cache, warm agent detection `62.31–65.64 ms` HTTP / `52.84–56.02 ms` turn, evidence-based follow-up `5.48 ms` HTTP with `0` extra OCR calls).
+  * Found and fixed Pillow 13 `PngImageFile._fp` stream-closure regression in `backend/app/services/image_validation.py` caught while running `ml/scripts/evaluate_currency_camera.py --synthetic`; added 3 format-parametrized regression tests (`JPEG`, `PNG`, `WEBP`) in `backend/tests/test_preprocessing.py` and re-verified `evaluate_currency_camera.py --synthetic` (`PASS`).
+  * Corrected B7 example `Result` JSON schema in `docs/B7_FRONTEND_INTEGRATION_HANDOVER.md` to match `api_models.py` verbatim.
+  * Completed security/privacy review (zero secrets, zero leaked private images, verified SHA-256 for `ml/models/yolo11n.pt` and OCR weights, zero diff across frozen G2/figures/frontend/ml protected paths).
+  * Created local deployment guide (`docs/DEPLOYMENT_LOCAL.md`), single-process loopback startup script (`scripts/run_backend_local.sh`), and full acceptance report (`docs/B8_BACKEND_ACCEPTANCE_REPORT.md`).
+* **Files changed:**
+  * `backend/app/services/image_validation.py`
+  * `backend/tests/test_preprocessing.py`
+  * `docs/B7_FRONTEND_INTEGRATION_HANDOVER.md`
+  * `docs/B8_BACKEND_ACCEPTANCE_REPORT.md` (new)
+  * `docs/DEPLOYMENT_LOCAL.md` (new)
+  * `scripts/run_backend_local.sh` (new)
+  * `docs/OVERNIGHT_DEVELOPMENT_LOG.md`
+* **Human-input blockers:** Joint B7/B8 device integration awaits Vedant's frontend agent adapter; currency dataset sorting/capture and G2.5.3 human holdout collection remain deferred pending human work.

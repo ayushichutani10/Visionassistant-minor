@@ -5,7 +5,7 @@ import pytest
 from PIL import Image, ImageDraw, ImageFilter
 
 from backend.app.config import PreprocessingSettings, load_settings
-from backend.app.services.image_validation import ImageValidationError, validate_and_load_image
+from backend.app.services.image_validation import ImageValidationError, validate_and_load_image, validate_image
 from backend.app.services.preprocessing import preprocess_image
 
 SETTINGS = PreprocessingSettings(
@@ -200,3 +200,20 @@ def test_trusted_image_context_preserves_lease_protection_after_single_pass():
     assert held.original.getpixel((0, 0)) == (120, 120, 120)
     ctx.release_image()
     assert ctx.closed
+
+
+@pytest.mark.parametrize("fmt", ["JPEG", "PNG", "WEBP"])
+def test_validate_image_preserves_open_caller_stream_for_subsequent_preprocess(fmt):
+    buf = BytesIO()
+    Image.new("RGB", (64, 48), (100, 120, 140)).save(buf, format=fmt)
+    buf.seek(0)
+
+    info = validate_image(buf, 1024 * 1024)
+    assert info.format == fmt
+    assert not buf.closed
+    assert buf.tell() == 0
+
+    prepared = preprocess_image(buf, SETTINGS)
+    assert not buf.closed
+    assert prepared.original.size == (64, 48)
+    prepared.original.close()

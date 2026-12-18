@@ -114,21 +114,26 @@ When `MODEL_WARMUP=true` and warm-up is still running (`"warming"`) or failed (`
 * Response (`200`, or `500`/`503`/`504` with full `Result` envelope):
 ```json
 {
-  "session_id": "ses_...",
+  "schema_version": "1",
   "request_id": "550e8400-e29b-41d4-a716-446655440000",
+  "session_id": "ses_...",
   "revision": 1,
-  "language": "en",
+  "image_revision": 1,
   "status": "completed",
-  "goal": "read_text",
+  "language": "en",
   "response_text": "Text detected.\nEXP 31 DECEMBER 2030",
   "speech_segments": [
-    {"kind": "guidance", "language": "en", "text": "Text detected."},
+    {"kind": "observation", "language": "en", "text": "Text detected."},
     {"kind": "source", "language": null, "text": "EXP 31 DECEMBER 2030"}
+  ],
+  "observations": [
+    {"tool": "read_text", "assessment": "observed", "confidence": 0.96, "text": "EXP 31 DECEMBER 2030", "objects": null, "date": null, "precision": null, "date_status": null}
   ],
   "warnings": [],
   "clarification": null,
   "recapture": null,
-  "error_code": null,
+  "earlier_photo": false,
+  "replayed": false,
   "processing_time_ms": 42.1
 }
 ```

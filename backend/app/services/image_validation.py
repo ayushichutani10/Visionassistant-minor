@@ -23,6 +23,14 @@ class ImageValidationError(Exception):
         self.status_code = status_code
 
 
+def _detach_stream(image: Image.Image, file: BinaryIO) -> None:
+    """Ensure Pillow never closes a caller-owned upload stream on Image.close()."""
+    if getattr(image, "fp", None) is file:
+        image.fp = None
+    if getattr(image, "_fp", None) is file:
+        image._fp = None
+
+
 def validate_and_load_image(file: BinaryIO, max_upload_bytes: int) -> tuple[ImageInfo, Image.Image]:
     """Validate upload size, format, dimensions and structure, returning one decoded image."""
     size = file.seek(0, SEEK_END)
@@ -48,25 +56,21 @@ def validate_and_load_image(file: BinaryIO, max_upload_bytes: int) -> tuple[Imag
         file.seek(0)
         loaded = Image.open(file)
         loaded.load()
-        if getattr(loaded, "fp", None) is file:
-            loaded.fp = None
+        _detach_stream(loaded, file)
         return info, loaded
     except (Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
         if loaded is not None:
-            if getattr(loaded, "fp", None) is file:
-                loaded.fp = None
+            _detach_stream(loaded, file)
             loaded.close()
         raise ImageValidationError(422, "Image dimensions exceed the allowed limit") from exc
     except (OSError, SyntaxError, ValueError, EOFError) as exc:
         if loaded is not None:
-            if getattr(loaded, "fp", None) is file:
-                loaded.fp = None
+            _detach_stream(loaded, file)
             loaded.close()
         raise ImageValidationError(422, "Image content is invalid or corrupted") from exc
     except BaseException:
         if loaded is not None:
-            if getattr(loaded, "fp", None) is file:
-                loaded.fp = None
+            _detach_stream(loaded, file)
             loaded.close()
         raise
     finally:
