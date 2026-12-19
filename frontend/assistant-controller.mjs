@@ -107,6 +107,10 @@ export function createAssistantController({
   getLanguage = () => "en",
   getExplicitLanguage = () => null,
   getOcrProfile = () => "en,hi,ta",
+  getLiveVisionVerbosity = () => "changes",
+  isAutoCaptureEnabled = () => true,
+  isContinuousListeningEnabled = () => false,
+  startFollowupListening,
   isHapticsEnabled = () => true,
   onStateChange,
   onReply,
@@ -116,6 +120,25 @@ export function createAssistantController({
   let active = false;
   let turnController = null;
   let lastAnalyzedPhoto = null;
+  let wakeLock = null;
+  let followupListenCount = 0;
+
+  async function acquireWakeLock() {
+    if (wakeLock || typeof globalThis.navigator?.wakeLock?.request !== "function") return;
+    try {
+      wakeLock = await globalThis.navigator.wakeLock.request("screen");
+    } catch {
+      wakeLock = null;
+    }
+  }
+
+  function releaseWakeLock() {
+    const lock = wakeLock;
+    wakeLock = null;
+    if (lock) {
+      try { void lock.release(); } catch { /* ignore */ }
+    }
+  }
 
   function setState(nextState, detail = "") {
     state = nextState;
@@ -156,6 +179,7 @@ export function createAssistantController({
       });
     },
     getLanguage,
+    getVerbosity: getLiveVisionVerbosity,
     canObserve: () => active && state === ASSISTANT_STATES.OBSERVING && !speechService.isSpeaking() && !turnController,
     async analyzeFrame({ blob, language, signal }) {
       const response = await legacyClient.analyze({
@@ -191,8 +215,10 @@ export function createAssistantController({
     const locale = normalizeSpeechLocale(lang);
 
     active = true;
+    followupListenCount = 0;
     setState(ASSISTANT_STATES.STARTING, strings.started);
     vibratePattern(35, isHapticsEnabled());
+    void acquireWakeLock();
 
     let cameraReady = Boolean(isCameraLive?.());
     if (!cameraReady && typeof startCamera === "function") {
@@ -227,10 +253,12 @@ export function createAssistantController({
     const locale = normalizeSpeechLocale(lang);
 
     active = false;
+    followupListenCount = 0;
     turnController?.abort("stopped");
     turnController = null;
     liveVision.stop();
     speechService.cancel("stopped");
+    releaseWakeLock();
     try {
       stopCamera?.();
     } catch {
@@ -332,7 +360,7 @@ export function createAssistantController({
               setState(ASSISTANT_STATES.CAMERA_GUIDANCE, guidanceText("not_ready", lang));
               cameraReady = Boolean(await startCamera());
             }
-            if (cameraReady && !controller.signal.aborted) {
+            if (cameraReady && isAutoCaptureEnabled() && !controller.signal.aborted) {
               setState(ASSISTANT_STATES.CAPTURING, guidanceText("captured", lang));
               const capture = await autoCaptureFrame({
                 video: getVideoElement?.(),
@@ -383,7 +411,12 @@ export function createAssistantController({
       });
 
       if (!controller.signal.aborted) {
-        if (active && isCameraLive?.()) {
+        if (active && isContinuousListeningEnabled() && typeof startFollowupListening === "function" && followupListenCount < 2) {
+          followupListenCount += 1;
+          setState(ASSISTANT_STATES.FOLLOWUP_LISTENING, "Listening for follow-up.");
+          startFollowupListening();
+        } else if (active && isCameraLive?.()) {
+          followupListenCount = 0;
           setState(ASSISTANT_STATES.OBSERVING, "Observing");
           liveVision.resume();
         } else {

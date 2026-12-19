@@ -28,23 +28,42 @@ export const LIVE_VISION_DEFAULTS = {
 const SCENE_COPY = {
   en: {
     changedPrefix: "The scene has changed. ",
+    appeared: label => `${/^[aeiou]/i.test(label) ? "An" : "A"} ${label} is now visible.`,
+    disappeared: label => `The ${label} is no longer visible.`,
     single: label => `I can see ${/^[aeiou]/i.test(label) ? "an" : "a"} ${label}.`,
     pair: (a, b) => `I can see ${/^[aeiou]/i.test(a) ? "an" : "a"} ${a} and ${/^[aeiou]/i.test(b) ? "an" : "a"} ${b}.`,
     multi: (a, b) => `I can see ${/^[aeiou]/i.test(a) ? "an" : "a"} ${a}, ${/^[aeiou]/i.test(b) ? "an" : "a"} ${b}, and other objects.`
   },
   hi: {
     changedPrefix: "दृश्य बदल गया है। ",
+    appeared: label => `अब ${label} दिखाई दे रहा है।`,
+    disappeared: label => `${label} अब दिखाई नहीं दे रहा है।`,
     single: label => `मुझे ${label} दिखाई दे रहा है।`,
     pair: (a, b) => `मुझे ${a} और ${b} दिखाई दे रहे हैं।`,
     multi: (a, b) => `मुझे ${a}, ${b} और अन्य वस्तुएँ दिखाई दे रही हैं।`
   },
   ta: {
     changedPrefix: "காட்சி மாறியுள்ளது. ",
+    appeared: label => `இப்போது ${label} தெரிகிறது.`,
+    disappeared: label => `${label} இப்போது தெரியவில்லை.`,
     single: label => `${label} தெரிகிறது.`,
     pair: (a, b) => `${a} மற்றும் ${b} தெரிகிறது.`,
     multi: (a, b) => `${a}, ${b} மற்றும் பிற பொருட்கள் தெரிகின்றன.`
   }
 };
+
+export function diffSceneLabels(previousLabels = [], currentLabels = [], language = "en") {
+  const prevSet = new Set(previousLabels);
+  const currSet = new Set(currentLabels);
+  const appeared = currentLabels.filter(l => !prevSet.has(l));
+  const disappeared = previousLabels.filter(l => !currSet.has(l));
+  const lang = language.startsWith("hi") ? "hi" : language.startsWith("ta") ? "ta" : "en";
+  const copy = SCENE_COPY[lang] ?? SCENE_COPY.en;
+  const notes = [];
+  if (appeared.length) notes.push(copy.appeared(appeared[0]));
+  if (disappeared.length && !appeared.length) notes.push(copy.disappeared(disappeared[0]));
+  return { appeared, disappeared, text: notes.join(" ") };
+}
 
 export function summarizeLiveScene(objects, { language = "en", isChange = false, threshold = 0.65 } = {}) {
   const confident = (Array.isArray(objects) ? objects : [])
@@ -73,6 +92,7 @@ export function createLiveVision({
   sampleFrame,
   encodeFrame,
   getLanguage = () => "en",
+  getVerbosity = () => "changes", // "off" | "changes" | "detailed"
   canObserve = () => true,
   onAnnouncement,
   onObservation,
@@ -90,8 +110,10 @@ export function createLiveVision({
   let prevGray = null;
   let lastUploadedGray = null;
   let lastSignature = "";
+  let lastLabels = [];
   let lastAnnouncementAt = -Infinity;
   let unchangedStreak = 0;
+  let consecutiveErrors = 0;
 
   const metrics = {
     framesSampled: 0,
@@ -105,6 +127,9 @@ export function createLiveVision({
   };
 
   function nextIntervalMs() {
+    if (consecutiveErrors > 0) {
+      return Math.min(20_000, settings.baseIntervalMs * Math.pow(2, Math.min(consecutiveErrors, 3)));
+    }
     return unchangedStreak >= 2 ? settings.idleIntervalMs : settings.baseIntervalMs;
   }
 
@@ -177,38 +202,53 @@ export function createLiveVision({
       metrics.totalInferenceMs += elapsed;
 
       const objects = response?.objects ?? [];
+      consecutiveErrors = 0;
+      const verbosity = getVerbosity();
       const isChange = Boolean(lastSignature);
       const summary = summarizeLiveScene(objects, {
         language,
         isChange,
         threshold: settings.confidentObjectThreshold
       });
-      onObservation?.({ objects, summary, elapsedMs: elapsed });
+      const diff = diffSceneLabels(lastLabels, summary.labels ?? [], language);
+      onObservation?.({ objects, summary, diff, elapsedMs: elapsed });
 
       const currentTime = now();
-      const sceneChanged = Boolean(summary.signature) && summary.signature !== lastSignature;
+      const sceneChanged = summary.signature !== lastSignature && (Boolean(summary.signature) || lastLabels.length > 0);
       const cooldownElapsed = (currentTime - lastAnnouncementAt) >= settings.announcementCooldownMs;
 
-      if (sceneChanged && cooldownElapsed && canObserve() && !paused) {
+      if (verbosity !== "off" && sceneChanged && cooldownElapsed && canObserve() && !paused) {
+        const hadLabels = lastLabels.length > 0;
         lastSignature = summary.signature;
+        lastLabels = summary.labels ?? [];
         lastAnnouncementAt = currentTime;
         unchangedStreak = 0;
-        metrics.announcementsSpoken += 1;
-        // Prefer localized backend spoken text when scene is confident and concise;
-        // fall back to structured summary to avoid reading verbose disclaimers in ambient mode.
-        const spokenText = response?.spokenText && !response.uncertain ? response.spokenText : summary.text;
-        onAnnouncement?.({
-          text: spokenText,
-          language,
-          signature: summary.signature,
-          labels: summary.labels,
-          isChange
-        });
+        let spokenText = "";
+        if (!summary.signature && hadLabels && diff.text) {
+          spokenText = diff.text;
+        } else if (verbosity === "detailed" && response?.spokenText && !response.uncertain) {
+          spokenText = response.spokenText;
+        } else if (summary.text) {
+          spokenText = response?.spokenText && !response.uncertain ? response.spokenText : summary.text;
+        }
+        if (spokenText) {
+          metrics.announcementsSpoken += 1;
+          onAnnouncement?.({
+            text: spokenText,
+            language,
+            signature: summary.signature,
+            labels: lastLabels,
+            appeared: diff.appeared,
+            disappeared: diff.disappeared,
+            isChange
+          });
+        }
       } else {
         unchangedStreak += 1;
       }
     } catch {
-      // Transient inference errors should not crash Live Vision; retry on next adaptive tick.
+      consecutiveErrors += 1;
+      // Transient inference/network errors back off cleanly without crashing Live Vision.
     } finally {
       if (activeController === controller) activeController = null;
       inFlight = false;
@@ -224,7 +264,9 @@ export function createLiveVision({
       prevGray = null;
       lastUploadedGray = null;
       lastSignature = "";
+      lastLabels = [];
       unchangedStreak = 0;
+      consecutiveErrors = 0;
       void tick();
     },
 
@@ -252,6 +294,8 @@ export function createLiveVision({
       prevGray = null;
       lastUploadedGray = null;
       lastSignature = "";
+      lastLabels = [];
+      consecutiveErrors = 0;
     },
 
     triggerTickForTest: () => tick(),

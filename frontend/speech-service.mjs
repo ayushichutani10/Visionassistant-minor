@@ -31,6 +31,8 @@ export function createSpeechService({
   Utterance = globalThis.SpeechSynthesisUtterance,
   now = () => Date.now(),
   getRate = () => 1,
+  getVolume = () => 1,
+  getPreferredVoiceName = () => "",
   dedupeWindowMs = 4500,
   onBeforeSpeak,
   onAfterSpeak,
@@ -61,6 +63,11 @@ export function createSpeechService({
     if (!list.length) return null;
     const target = normalizeSpeechLocale(locale).toLowerCase();
     const base = target.split("-")[0];
+    const preferred = String(getPreferredVoiceName?.() ?? "").trim();
+    if (preferred) {
+      const exactPreferred = list.find(v => v.name === preferred && String(v.lang).toLowerCase().startsWith(base));
+      if (exactPreferred) return exactPreferred;
+    }
     return (
       list.find(v => String(v.lang).toLowerCase() === target) ??
       list.find(v => String(v.lang).toLowerCase().startsWith(`${base}-`) || String(v.lang).toLowerCase() === base) ??
@@ -210,6 +217,8 @@ export function createSpeechService({
         utter.lang = seg.lang;
         const rate = Number(getRate());
         utter.rate = Number.isFinite(rate) && rate >= 0.5 && rate <= 2 ? rate : 1;
+        const vol = Number(getVolume());
+        utter.volume = Number.isFinite(vol) && vol >= 0.1 && vol <= 1 ? vol : 1;
         const matched = selectVoice(seg.lang);
         if (matched) utter.voice = matched;
 
@@ -285,6 +294,7 @@ export function createSpeechService({
       onStatusChange?.(muted ? "muted" : "idle");
       return muted;
     },
+    listVoices: () => refreshVoices().map(v => ({ name: v.name, lang: v.lang })),
     getLastSpoken: () => (lastSpoken ? { text: lastSpoken.text, lang: lastSpoken.lang } : null),
     getVoiceSummary: (locale = "en-IN") => {
       const list = refreshVoices();

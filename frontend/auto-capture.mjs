@@ -21,28 +21,46 @@ export const AUTO_CAPTURE_DEFAULTS = {
 
 const GUIDANCE_COPY = {
   en: {
+    obstructed: "The camera lens may be covered or obstructed. Please check the lens.",
     too_dark: "The image is too dark. Please move towards better lighting.",
     too_bright: "The image is too bright. Please adjust the angle away from direct glare.",
     blurry: "The image looks blurry. Please hold your phone steady.",
     unstable: "Please hold your phone steady.",
     not_ready: "Waiting for the camera preview.",
-    captured: "Image captured. Analyzing."
+    captured: "Image captured. Analyzing.",
+    move_left: "Move the camera slightly left.",
+    move_right: "Move the camera slightly right.",
+    bring_closer: "Bring the object slightly closer.",
+    move_farther: "Move the object slightly farther away.",
+    centered: "The object is centered in the frame."
   },
   hi: {
+    obstructed: "कैमरे का लेंस ढका या अवरुद्ध हो सकता है। कृपया लेंस जाँचें।",
     too_dark: "तस्वीर बहुत अंधेरी है। कृपया बेहतर रोशनी की ओर जाएँ।",
     too_bright: "तस्वीर बहुत अधिक चमकदार है। कृपया कैमरा थोड़ा घुमाएँ।",
     blurry: "तस्वीर धुंधली लग रही है। कृपया फ़ोन स्थिर रखें।",
     unstable: "कृपया फ़ोन को स्थिर रखें।",
     not_ready: "कैमरा तैयार होने की प्रतीक्षा है।",
-    captured: "तस्वीर ले ली गई है। विश्लेषण हो रहा है।"
+    captured: "तस्वीर ले ली गई है। विश्लेषण हो रहा है।",
+    move_left: "कैमरा थोड़ा बाईं ओर करें।",
+    move_right: "कैमरा थोड़ा दाईं ओर करें।",
+    bring_closer: "वस्तु को थोड़ा पास लाएँ।",
+    move_farther: "वस्तु को थोड़ा दूर रखें।",
+    centered: "वस्तु फ्रेम के बीच में है।"
   },
   ta: {
+    obstructed: "கேமரா லென்ஸ் மூடப்பட்டிருக்கலாம். தயவுசெய்து லென்ஸைச் சரிபார்க்கவும்.",
     too_dark: "படம் மிகவும் இருட்டாக உள்ளது. நல்ல வெளிச்சத்திற்குச் செல்லவும்.",
     too_bright: "படம் அதிக வெளிச்சமாக உள்ளது. கோணத்தைச் சற்று மாற்றவும்.",
     blurry: "படம் மங்கலாக உள்ளது. தயவுசெய்து தொலைபேசியை அசையாமல் பிடிக்கவும்.",
     unstable: "தயவுசெய்து தொலைபேசியை அசையாமல் பிடிக்கவும்.",
     not_ready: "கேமரா தயாராகும் வரை காத்திருக்கிறோம்.",
-    captured: "படம் எடுக்கப்பட்டது. பகுப்பாய்வு செய்கிறேன்."
+    captured: "படம் எடுக்கப்பட்டது. பகுப்பாய்வு செய்கிறேன்.",
+    move_left: "கேமராவைச் சற்று இடதுபுறம் நகர்த்தவும்.",
+    move_right: "கேமராவைச் சற்று வலதுபுறம் நகர்த்தவும்.",
+    bring_closer: "பொருளைச் சற்று அருகில் கொண்டு வாருங்கள்.",
+    move_farther: "பொருளைச் சற்று தள்ளிப் பிடியுங்கள்.",
+    centered: "பொருள் படத்தின் நடுவில் உள்ளது."
   }
 };
 
@@ -95,11 +113,30 @@ export function computeFrameDelta(prevGray, nextGray) {
 }
 
 export function classifyFrameQuality({ brightness, sharpness, motionDelta = 0 }, config = AUTO_CAPTURE_DEFAULTS) {
+  if (brightness < 14 && sharpness < 5) return { ok: false, issue: "obstructed" };
   if (brightness < config.minBrightness) return { ok: false, issue: "too_dark" };
   if (brightness > config.maxBrightness) return { ok: false, issue: "too_bright" };
   if (Number.isFinite(motionDelta) && motionDelta > config.maxMotionDelta) return { ok: false, issue: "unstable" };
   if (sharpness < config.minSharpness) return { ok: false, issue: "blurry" };
   return { ok: true, issue: null };
+}
+
+/**
+ * Evidence-based directional camera positioning guidance derived strictly from
+ * observed bounding-box coordinates (never invents physical distance estimates).
+ */
+export function buildPositioningGuidance(bbox, imageSize, language = "en") {
+  if (!bbox || !imageSize || !imageSize.width || !imageSize.height) return null;
+  const centerX = (bbox.x_min + bbox.x_max) / 2;
+  const relX = centerX / imageSize.width;
+  const boxArea = Math.max(0, (bbox.x_max - bbox.x_min) * (bbox.y_max - bbox.y_min));
+  const areaRatio = boxArea / (imageSize.width * imageSize.height);
+
+  if (relX < 0.28) return { code: "move_left", message: guidanceText("move_left", language) };
+  if (relX > 0.72) return { code: "move_right", message: guidanceText("move_right", language) };
+  if (areaRatio < 0.04) return { code: "bring_closer", message: guidanceText("bring_closer", language) };
+  if (areaRatio > 0.88) return { code: "move_farther", message: guidanceText("move_farther", language) };
+  return { code: "centered", message: guidanceText("centered", language) };
 }
 
 function defaultSampleFrame(video, width, height) {

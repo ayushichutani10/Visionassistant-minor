@@ -8,6 +8,17 @@ import {
 import { createAssistantController, ASSISTANT_STATES } from "./assistant-controller.mjs";
 import { autoCaptureFrame, guidanceText } from "./auto-capture.mjs";
 import { createSpeechService, normalizeSpeechLocale } from "./speech-service.mjs";
+import { createForegroundWakeWord } from "./wake-word.mjs";
+
+const COMPANION_PREFS_KEY = "visionassistant.companion";
+const DEFAULT_COMPANION_PREFS = {
+  volume: 1,
+  preferredVoice: "",
+  liveVisionVerbosity: "changes",
+  autoCapture: true,
+  continuousConversation: false,
+  wakeWord: false
+};
 
 const LOCALIZED_VOICE_STATUS = {
   en: {
@@ -160,6 +171,47 @@ export function setupAssistant({
   const manualDisclosure = document.querySelector("#manual-tools-disclosure");
   const quickSetupLang = document.querySelector("#quick-setup-language");
   const quickSetupAudio = document.querySelector("#quick-setup-audio");
+  const speechVolumeSelect = document.querySelector("#speech-volume");
+  const speechVoiceSelect = document.querySelector("#speech-voice");
+  const liveVisionVerbositySelect = document.querySelector("#live-vision-verbosity");
+  const autoCaptureToggle = document.querySelector("#auto-capture-toggle");
+  const continuousToggle = document.querySelector("#continuous-conversation-toggle");
+  const wakeWordToggle = document.querySelector("#wake-word-toggle");
+  const wakeWordNote = document.querySelector("#wake-word-note");
+
+  let companionPrefs = { ...DEFAULT_COMPANION_PREFS };
+  try {
+    const saved = JSON.parse(globalThis.localStorage?.getItem?.(COMPANION_PREFS_KEY) ?? "null");
+    if (saved && typeof saved === "object") {
+      if ([0.5, 0.75, 1].includes(Number(saved.volume))) companionPrefs.volume = Number(saved.volume);
+      if (typeof saved.preferredVoice === "string") companionPrefs.preferredVoice = saved.preferredVoice;
+      if (["changes", "detailed", "off"].includes(saved.liveVisionVerbosity)) companionPrefs.liveVisionVerbosity = saved.liveVisionVerbosity;
+      if (typeof saved.autoCapture === "boolean") companionPrefs.autoCapture = saved.autoCapture;
+      if (typeof saved.continuousConversation === "boolean") companionPrefs.continuousConversation = saved.continuousConversation;
+      if (typeof saved.wakeWord === "boolean") companionPrefs.wakeWord = saved.wakeWord;
+    }
+  } catch {
+    // Keep defaults if localStorage is unavailable.
+  }
+
+  function applyCompanionPrefsToDOM() {
+    if (speechVolumeSelect) speechVolumeSelect.value = String(companionPrefs.volume);
+    if (speechVoiceSelect) speechVoiceSelect.value = companionPrefs.preferredVoice;
+    if (liveVisionVerbositySelect) liveVisionVerbositySelect.value = companionPrefs.liveVisionVerbosity;
+    if (autoCaptureToggle) autoCaptureToggle.checked = companionPrefs.autoCapture;
+    if (continuousToggle) continuousToggle.checked = companionPrefs.continuousConversation;
+    if (wakeWordToggle) wakeWordToggle.checked = companionPrefs.wakeWord;
+  }
+
+  function saveCompanionPrefs(changes) {
+    companionPrefs = { ...companionPrefs, ...changes };
+    applyCompanionPrefsToDOM();
+    try {
+      globalThis.localStorage?.setItem?.(COMPANION_PREFS_KEY, JSON.stringify(companionPrefs));
+    } catch {
+      // Non-fatal if storage is blocked.
+    }
+  }
 
   let busy = false;
   let agentAvailable = true;
@@ -169,12 +221,18 @@ export function setupAssistant({
 
   const speechService = createSpeechService({
     getRate: selectedSpeechRate,
+    getVolume: () => companionPrefs.volume,
+    getPreferredVoiceName: () => companionPrefs.preferredVoice,
     onBeforeSpeak: () => {
+      wakeWord.pause();
       // Prevent self-recognition echo by stopping active mic if listening.
       const stopMicBtn = document.querySelector("#voice-stop");
       if (stopMicBtn && stopMicBtn.getAttribute("aria-disabled") === "false") {
         stopMicBtn.click();
       }
+    },
+    onAfterSpeak: () => {
+      if (companionPrefs.wakeWord) wakeWord.resume();
     },
     onStatusChange: state => {
       if (!companionServiceNote) return;
@@ -182,6 +240,44 @@ export function setupAssistant({
       else if (state === "speaking") companionServiceNote.textContent = "Speaking";
       else if (state === "unavailable") companionServiceNote.textContent = "Screen-reader caption mode";
       else companionServiceNote.textContent = "Audio ready";
+    }
+  });
+
+  function populateVoiceChoices() {
+    if (!speechVoiceSelect) return;
+    const voices = speechService.listVoices();
+    const existing = new Set([""]);
+    const options = [Object.assign(document.createElement("option"), { value: "", textContent: "Automatic (match language)" })];
+    for (const v of voices) {
+      if (!v.name || existing.has(v.name)) continue;
+      if (!/^(?:en|hi|ta)\b/i.test(v.lang)) continue;
+      existing.add(v.name);
+      const opt = document.createElement("option");
+      opt.value = v.name;
+      opt.textContent = `${v.name} (${v.lang})`;
+      options.push(opt);
+    }
+    speechVoiceSelect.replaceChildren(...options);
+    if (existing.has(companionPrefs.preferredVoice)) speechVoiceSelect.value = companionPrefs.preferredVoice;
+  }
+  populateVoiceChoices();
+  globalThis.speechSynthesis?.addEventListener?.("voiceschanged", populateVoiceChoices);
+
+  const wakeWord = createForegroundWakeWord({
+    canListen: () => !busy && !speechService.isSpeaking() && !document.hidden,
+    getLocale: () => document.querySelector("#speech-language")?.value || "en-IN",
+    onWake: ({ remainder }) => {
+      if (remainder) {
+        void controller.askQuestion(remainder);
+      } else {
+        assistAskBtn?.click();
+      }
+    },
+    onStatus: st => {
+      if (!wakeWordNote) return;
+      if (st === "permission_blocked") wakeWordNote.textContent = "Microphone permission blocked. Wake-word listener turned off.";
+      else if (st === "listening_foreground") wakeWordNote.textContent = "Listening in foreground for “Hey Vision”.";
+      else if (st === "off") wakeWordNote.textContent = "Works only while this page is open in the foreground. For phone-level activation, use Siri Shortcuts or Back Tap.";
     }
   });
 
@@ -221,6 +317,13 @@ export function setupAssistant({
     getLanguage: () => selectedAcceptLanguage(),
     getExplicitLanguage: selectedExplicitLanguage,
     getOcrProfile: selectedOcrProfile,
+    getLiveVisionVerbosity: () => companionPrefs.liveVisionVerbosity,
+    isAutoCaptureEnabled: () => companionPrefs.autoCapture,
+    isContinuousListeningEnabled: () => companionPrefs.continuousConversation,
+    startFollowupListening: () => {
+      const micBtn = document.querySelector("#microphone");
+      if (micBtn && micBtn.getAttribute("aria-disabled") !== "true") micBtn.click();
+    },
     isHapticsEnabled: () => {
       const toggle = document.querySelector("#haptic-feedback");
       return toggle ? toggle.checked !== false : true;
@@ -971,6 +1074,33 @@ export function setupAssistant({
     syncDisclosureToMode();
   });
 
+  speechVolumeSelect?.addEventListener("change", () => saveCompanionPrefs({ volume: Number(speechVolumeSelect.value) || 1 }));
+  speechVoiceSelect?.addEventListener("change", () => saveCompanionPrefs({ preferredVoice: speechVoiceSelect.value }));
+  liveVisionVerbositySelect?.addEventListener("change", () => saveCompanionPrefs({ liveVisionVerbosity: liveVisionVerbositySelect.value }));
+  autoCaptureToggle?.addEventListener("change", () => saveCompanionPrefs({ autoCapture: autoCaptureToggle.checked }));
+  continuousToggle?.addEventListener("change", () => saveCompanionPrefs({ continuousConversation: continuousToggle.checked }));
+  wakeWordToggle?.addEventListener("change", () => {
+    const enabled = wakeWord.setEnabled(wakeWordToggle.checked);
+    saveCompanionPrefs({ wakeWord: enabled });
+  });
+
+  document.addEventListener("visionassistant:reset", () => {
+    wakeWord.setEnabled(false);
+    saveCompanionPrefs({ ...DEFAULT_COMPANION_PREFS });
+  });
+
+  // Emergency instant stop via Escape key when no modal dialog is open (Phase K28).
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    if (document.querySelector("#settings-dialog")?.open || document.querySelector("#onboarding-dialog")?.open) return;
+    if (controller.isActive() || speechService.isSpeaking() || busy) {
+      stopSpeaking();
+      client.cancel();
+      wakeWord.pause();
+      if (controller.isActive()) void controller.stopAssistance();
+    }
+  });
+
   document.addEventListener("visionassistant:image", event => {
     if (!event.detail || (lastAnalyzedPhoto && lastAnalyzedPhoto.blob !== event.detail)) {
       lastAnalyzedPhoto = null;
@@ -980,14 +1110,21 @@ export function setupAssistant({
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       stopSpeaking();
+      wakeWord.pause();
       if (controller.isActive()) controller.pauseObservation();
+    } else if (companionPrefs.wakeWord) {
+      wakeWord.resume();
     }
   });
   globalThis.addEventListener?.("pagehide", () => {
     stopSpeaking();
+    wakeWord.setEnabled(false);
     client.cancel();
     if (controller.isActive()) void controller.stopAssistance({ announce: false });
   });
+
+  applyCompanionPrefsToDOM();
+  if (companionPrefs.wakeWord) wakeWord.setEnabled(true);
 
   // Direct Voice First mobile shortcut launch (?launch=voice or ?launch=live)
   try {

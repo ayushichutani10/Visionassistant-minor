@@ -4,13 +4,15 @@ import test from "node:test";
 import { createSpeechService, normalizeSpeechLocale } from "../speech-service.mjs";
 import {
   autoCaptureFrame,
+  buildPositioningGuidance,
   classifyFrameQuality,
   computeFrameDelta,
   evaluateFramePixels,
   guidanceText
 } from "../auto-capture.mjs";
-import { createLiveVision, summarizeLiveScene } from "../live-vision.mjs";
+import { createLiveVision, diffSceneLabels, summarizeLiveScene } from "../live-vision.mjs";
 import { ASSISTANT_STATES, createAssistantController } from "../assistant-controller.mjs";
+import { matchesWakePhrase } from "../wake-word.mjs";
 
 const frontend = new URL("../", import.meta.url);
 const html = await readFile(new URL("index.html", frontend), "utf8");
@@ -283,4 +285,52 @@ test("AssistantController orchestrates Start Assistance, camera denial recovery,
   assert.equal(deniedStart.cameraReady, false);
   assert.equal(deniedController.getState(), ASSISTANT_STATES.RECOVERY);
   await deniedController.stopAssistance({ announce: false });
+});
+
+test("K2/K6/K7/K18: volume, preferred voice, obstruction, directional guidance, disappearance diff, and wake phrase", async () => {
+  // Speech volume and preferred voice selection
+  const spoken = [];
+  class FakeU { constructor(t) { this.text = t; } }
+  const speech = createSpeechService({
+    synthesis: {
+      getVoices: () => [
+        { name: "Default EN", lang: "en-IN" },
+        { name: "Clear EN", lang: "en-IN" }
+      ],
+      speak(u) { spoken.push({ text: u.text, vol: u.volume, voice: u.voice?.name }); queueMicrotask(() => u.onend?.()); },
+      cancel() {}
+    },
+    Utterance: FakeU,
+    getVolume: () => 0.75,
+    getPreferredVoiceName: () => "Clear EN"
+  });
+  await speech.speak("Testing volume and voice.", { lang: "en-IN" });
+  assert.equal(spoken[0].vol, 0.75);
+  assert.equal(spoken[0].voice, "Clear EN");
+
+  // Camera lens obstruction vs dark lighting
+  assert.equal(classifyFrameQuality({ brightness: 8, sharpness: 1, motionDelta: 0 }).issue, "obstructed");
+  assert.equal(classifyFrameQuality({ brightness: 28, sharpness: 15, motionDelta: 0 }).issue, "too_dark");
+
+  // Evidence-based bounding-box directional guidance (never invents distance)
+  assert.equal(buildPositioningGuidance({ x_min: 10, x_max: 80, y_min: 50, y_max: 200 }, { width: 640, height: 480 }).code, "move_left");
+  assert.equal(buildPositioningGuidance({ x_min: 520, x_max: 620, y_min: 50, y_max: 200 }, { width: 640, height: 480 }).code, "move_right");
+  assert.equal(buildPositioningGuidance({ x_min: 300, x_max: 340, y_min: 220, y_max: 260 }, { width: 640, height: 480 }).code, "bring_closer");
+  assert.equal(buildPositioningGuidance({ x_min: 160, x_max: 480, y_min: 100, y_max: 380 }, { width: 640, height: 480 }).code, "centered");
+
+  // Live Vision 2.0 appearance & disappearance diffing
+  const gone = diffSceneLabels(["chair"], [], "en");
+  assert.deepEqual(gone.disappeared, ["chair"]);
+  assert.match(gone.text, /chair is no longer visible/i);
+  const arrived = diffSceneLabels(["chair"], ["chair", "person"], "en");
+  assert.deepEqual(arrived.appeared, ["person"]);
+  assert.match(arrived.text, /person is now visible/i);
+
+  // Foreground wake-word matching (EN/HI/TA) without false positives
+  assert.deepEqual(matchesWakePhrase("Hey Vision what is in front of me"), {
+    matched: true, remainder: "what is in front of me"
+  });
+  assert.equal(matchesWakePhrase("हे विज़न यह क्या है").matched, true);
+  assert.equal(matchesWakePhrase("ஏய் விஷன்").matched, true);
+  assert.equal(matchesWakePhrase("Normal conversation about a television").matched, false);
 });
