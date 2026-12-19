@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en" data-mode="voice">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101827">
+  <title>VisionAssistant</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="manifest" href="manifest.json">
+  <script src="app.js" defer></script>
+  <script src="camera.js" defer></script>
+  <script src="voice.js" type="module"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a class="brand" id="home-link" href="#main"><span class="brand-mark" aria-hidden="true"><span></span></span>VisionAssistant</a>
+      <nav class="header-actions" aria-label="Main controls">
+        <a href="#microphone" class="secondary">Voice</a>
+        <button type="button" id="session-stop" class="secondary" hidden>Stop Listening</button>
+        <button type="button" id="settings-open" class="secondary" aria-haspopup="dialog">Settings</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <div class="intro">
+      <p id="mode-label" class="mode-label">Voice First</p>
+      <h1 id="home-heading" tabindex="-1">How can I help?</h1>
+      <p id="mode-description">Use your voice or choose a tool below.</p>
+    </div>
+    <div class="dashboard">
+      <section class="panel voice-control" aria-labelledby="voice-heading">
+        <h2 id="voice-heading">Voice assistant</h2>
+        <p id="voice-language-indicator">Recognition: English (India)</p>
+        <button type="button" id="microphone" aria-describedby="voice-note" aria-disabled="true"><span class="mic-icon" aria-hidden="true"></span><span id="microphone-label">Start Listening</span></button>
+        <p id="voice-note">Your microphone starts only when you select the listening button. Your browser may use an online speech service.</p>
+        <div class="voice-statuses">
+          <p id="voice-status" role="status" aria-atomic="true">Microphone off.</p>
+          <p id="speech-status">Speech off.</p>
+          <p id="operation-status" role="status" hidden></p>
+        </div>
+        <p id="voice-transcript-line" hidden><strong>Recognized speech:</strong> <span id="voice-transcript"></span></p>
+        <div class="voice-buttons" role="group" aria-label="Voice controls">
+          <button type="button" id="voice-stop" aria-disabled="true">Stop Listening</button>
+          <button type="button" id="speech-repeat">Repeat Result</button>
+          <button type="button" id="speech-stop">Stop Speaking</button>
+        </div>
+        <div class="panel-links">
+          <a href="#preview-title">Camera controls</a>
+          <a href="#voice-help" id="help-link">Command help</a>
+        </div>
+      </section>
+
+      <section class="panel features" id="feature-panel" aria-labelledby="features-title">
+        <h2 id="features-title" tabindex="-1">Quick actions</h2>
+        <div class="feature-list" role="group" aria-labelledby="features-title">
+          <button type="button" data-feature="object" aria-pressed="true"><span class="feature-icon" aria-hidden="true">◎</span><span>Object Detection</span><span class="selection" aria-hidden="true">✓</span></button>
+          <button type="button" data-feature="ocr" aria-pressed="false"><span class="feature-icon" aria-hidden="true">Aa</span><span>Read Text (OCR)</span><span class="selection" aria-hidden="true">✓</span></button>
+          <button type="button" data-feature="currency" aria-pressed="false"><span class="feature-icon" aria-hidden="true">¤</span><span>Currency Recognition</span><span class="selection" aria-hidden="true">✓</span></button>
+          <button type="button" data-feature="expiry" aria-pressed="false"><span class="feature-icon" aria-hidden="true">▦</span><span>Expiry Date Detection</span><span class="selection" aria-hidden="true">✓</span></button>
+        </div>
+        <label for="ocr-profile">Document languages for Read Text and Expiry Date Detection</label>
+        <select id="ocr-profile" aria-describedby="ocr-profile-note">
+          <option value="en,hi,ta">English, Hindi and Tamil</option>
+          <option value="en">English</option><option value="hi">Hindi</option><option value="ta">Tamil</option>
+          <option value="en,hi">English and Hindi</option><option value="en,ta">English and Tamil</option>
+          <option value="hi,ta">Hindi and Tamil</option>
+        </select>
+        <p id="ocr-profile-note">This controls which scripts the service reads. Speech output language is set separately.</p>
+      </section>
+
+      <section class="panel preview" id="camera-panel" aria-labelledby="preview-title">
+          <div class="panel-header">
+            <h2 id="preview-title" tabindex="-1">Camera preview</h2>
+            <span class="camera-state" id="camera-state">Camera off</span>
+          </div>
+          <div class="viewfinder" id="camera-placeholder">
+            <div class="preview-icon" aria-hidden="true"><span></span></div>
+            <p>The live preview will appear here.</p>
+          </div>
+          <video id="camera-video" class="camera-media" autoplay muted playsinline aria-label="Live camera preview" hidden></video>
+          <img id="camera-image" class="camera-media" alt="Captured camera frame" hidden>
+          <div class="camera-controls" role="group" aria-label="Camera controls">
+            <button type="button" id="camera-start">Start Camera</button>
+            <button type="button" id="camera-stop" aria-disabled="true">Stop Camera</button>
+            <button type="button" id="camera-switch" aria-disabled="true">Switch Camera</button>
+            <button type="button" id="camera-capture" aria-disabled="true">Capture Image</button>
+            <button type="button" id="camera-retake" aria-disabled="true">Retake Image</button>
+          </div>
+          <p id="camera-message"></p>
+          <p id="camera-guidance" hidden></p>
+          <p id="camera-announcement" class="visually-hidden" role="status" aria-atomic="true"></p>
+      </section>
+      <section class="panel results" aria-labelledby="results-title">
+        <h2 id="results-title" tabindex="-1">Results</h2>
+        <div id="result-content" aria-busy="false">
+          <p id="result-state">No image captured</p>
+          <p id="result-feature"><strong>Object Detection</strong></p>
+          <p id="result-message">Select Object Detection to analyze the current photo or the next capture.</p>
+          <div id="result-objects" hidden>
+            <p id="object-count"></p>
+            <p>Positions refer to the image frame.</p>
+            <ul id="object-list"></ul>
+          </div>
+          <section id="ocr-document" aria-labelledby="ocr-document-title" hidden>
+            <h3 id="ocr-document-title">Recognized document text</h3>
+            <p id="ocr-confidence" hidden></p>
+            <div id="ocr-text"></div>
+          </section>
+          <div id="currency-result" hidden>
+            <p id="currency-denomination"></p>
+            <p id="currency-confidence" hidden></p>
+          </div>
+          <section id="expiry-result" aria-labelledby="expiry-title" hidden>
+            <h3 id="expiry-title">Printed date comparison</h3>
+            <p id="expiry-status"></p>
+            <p id="expiry-reason"></p>
+            <p id="expiry-date" hidden></p>
+            <p id="expiry-assumption" hidden></p>
+            <div id="expiry-candidates" hidden>
+              <h4>Date candidates</h4>
+              <ul id="expiry-candidate-list"></ul>
+            </div>
+            <p>A printed date alone cannot establish whether a product is safe.</p>
+          </section>
+          <div id="result-quality" hidden>
+            <h3 id="result-warning-title">Image quality</h3>
+            <ul id="result-warning-list"></ul>
+          </div>
+          <p id="result-previous" hidden></p>
+        </div>
+        <p id="result-announcement" class="visually-hidden" role="status" aria-atomic="true"></p>
+        <div class="voice-buttons" role="group" aria-label="Result actions">
+          <button type="button" id="result-repeat" aria-describedby="result-state">Repeat Result</button>
+          <button type="button" id="ocr-read" hidden>Read Document Aloud</button>
+          <button type="button" id="ocr-copy" hidden>Copy Recognized Text</button>
+          <button type="button" id="result-stop">Stop Speaking</button>
+          <button type="button" id="result-cancel" hidden aria-disabled="true" aria-describedby="result-state">Cancel Analysis</button>
+          <button type="button" id="result-retry" hidden>Retry Analysis</button>
+          <button type="button" id="result-retake" aria-disabled="true">Retake Image</button>
+          <button type="button" id="result-another-tool">Select Another Tool</button>
+        </div>
+      </section>
+    </div>
+
+    <section class="panel first-run" id="onboarding-invitation" aria-labelledby="first-run-title" hidden>
+      <h2 id="first-run-title">New to VisionAssistant?</h2>
+      <p>Learn how to use voice, camera and accessibility controls.</p>
+      <div class="voice-buttons">
+        <button type="button" id="onboarding-start">Open Tutorial</button>
+        <button type="button" id="onboarding-dismiss">Skip Tutorial</button>
+      </div>
+    </section>
+    <details class="panel command-help" id="voice-help">
+      <summary id="help-summary">Voice command help</summary>
+      <p>Try “Take a photo and read the text”, “Photo kheecho aur text padho”, or <span lang="hi">“फोटो खींचो और नोट पहचानो”</span>.</p>
+      <div class="help-filters">
+        <label for="command-search">Search commands</label>
+        <input id="command-search" type="search" placeholder="For example, camera">
+        <label for="command-category">Command category</label>
+        <select id="command-category"><option value="">All categories</option></select>
+        <label for="command-language">Example language</label>
+        <select id="command-language"><option value="">All languages</option><option value="en">English</option><option value="hi">Hindi</option><option value="mixed">Hinglish</option></select>
+      </div>
+      <p id="command-match-count" role="status"></p>
+      <div id="voice-command-examples"></div>
+      <div class="voice-buttons"><button type="button" id="speech-help">Read Commands Aloud</button>
+        <button type="button" data-feature="voice" aria-pressed="false"><span class="feature-icon" aria-hidden="true">◖</span><span>Voice Assistant</span><span class="selection" aria-hidden="true">✓</span></button>
+      </div>
+    </details>
+    <div class="status-bar">
+      <span class="status-dot" aria-hidden="true"></span>
+      <span><strong>Status:</strong> <span id="status-message">Ready to explore.</span></span>
+    </div>
+    <noscript><p>Enable JavaScript to use the camera, voice and accessibility controls.</p></noscript>
+  </main>
+
+  <dialog id="settings-dialog" aria-labelledby="settings-heading">
+    <div class="dialog-inner">
+      <div class="panel-header">
+        <h2 id="settings-heading" tabindex="-1">Accessibility settings</h2>
+        <button type="button" class="secondary" id="settings-close">Close Settings</button>
+      </div>
+      <div class="voice-buttons" aria-label="Voice controls in settings" role="group">
+        <button type="button" id="settings-listen" aria-disabled="true">Start Listening</button>
+        <button type="button" id="settings-stop" aria-disabled="true">Stop Listening</button>
+        <button type="button" id="settings-speech-stop">Stop Speaking</button>
+      </div>
+      <p id="settings-microphone-status" role="status">Microphone off.</p>
+      <div class="settings-grid">
+        <fieldset class="settings-panel">
+          <legend>Interface</legend>
+          <label for="interface-mode">Interface mode</label>
+          <select id="interface-mode"><option value="voice">Voice First</option><option value="low-vision">Low Vision</option><option value="camera">Camera First</option></select>
+          <label for="theme">Theme</label>
+          <select id="theme"><option value="dark">Dark</option><option value="light">Light</option></select>
+          <button type="button" id="contrast" aria-pressed="false">High Contrast <span id="contrast-state" aria-hidden="true">Off</span></button>
+          <label for="text-size">Text size</label>
+          <select id="text-size">
+            <option value="standard">100%</option><option value="large">125%</option><option value="extra-large">150%</option><option value="175">175%</option><option value="200">200%</option>
+          </select>
+          <label class="check"><input id="reduce-motion" type="checkbox"> Reduce motion</label>
+        </fieldset>
+        <fieldset class="settings-panel">
+          <legend>Voice</legend>
+          <label for="speech-language">Recognition language</label>
+          <select id="speech-language" aria-describedby="speech-language-note">
+            <option value="en-IN">English (India)</option><option value="en-US">English (US)</option>
+            <option value="hi-IN" lang="hi">हिन्दी (Hindi)</option><option value="hinglish">Hinglish (Hindi + English)</option>
+          </select>
+          <div id="hinglish-settings" hidden>
+            <label for="hinglish-locale">Hinglish recognition base</label>
+            <select id="hinglish-locale" aria-describedby="speech-language-note"><option value="hi-IN">Hindi (India)</option><option value="en-IN">English (India)</option></select>
+          </div>
+          <p id="speech-language-note">Hinglish accepts mixed transcripts. Browsers recognize speech using one base language per command.</p>
+          <label for="speech-output">Speech output language</label>
+          <select id="speech-output">
+            <option value="follow">Match recognition language</option><option value="en-IN">English (India)</option><option value="en-US">English (US)</option>
+            <option value="hi-IN" lang="hi">हिन्दी (Hindi)</option><option value="hinglish">Hinglish</option>
+            <option value="ta-IN" lang="ta">தமிழ் (Tamil)</option>
+          </select>
+          <p id="speech-voice-availability"></p>
+          <p>Tamil is available for object detection and OCR responses. The speech recognition language stays separate.</p>
+          <label for="speech-rate">Speech rate</label>
+          <select id="speech-rate"><option value="0.75">Slow</option><option value="1" selected>Normal</option><option value="1.25">Fast</option></select>
+          <button type="button" id="speech-automatic" aria-pressed="false">Automatic Speech <span aria-hidden="true">Off</span></button>
+          <p>Leave automatic speech off if you prefer screen-reader announcements.</p>
+          <label class="check"><input id="hands-free" type="checkbox" aria-describedby="hands-description"> Offer hands-free sessions</label>
+          <p id="hands-description">With this enabled, Start Hands-Free Session can listen again after a reply while this page is visible. Stop Listening ends the session.</p>
+          <label for="hands-timeout">Hands-free inactivity timeout</label>
+          <select id="hands-timeout"><option value="15000">15 seconds</option><option value="30000" selected>30 seconds</option><option value="60000">60 seconds</option></select>
+        </fieldset>
+        <fieldset class="settings-panel">
+          <legend>Feedback</legend>
+          <label class="check"><input id="audio-cues" type="checkbox"> Audio cues</label>
+          <label class="check"><input id="haptic-feedback" type="checkbox"> Vibration feedback</label>
+          <label class="check"><input id="quality-guidance" type="checkbox"> Camera quality guidance</label>
+          <p id="feedback-support">Image quality estimates are approximate.</p>
+        </fieldset>
+        <fieldset class="settings-panel">
+          <legend>Help</legend>
+          <button type="button" id="onboarding-replay">Replay Tutorial</button>
+          <button type="button" id="settings-help">Browse Command Help</button>
+          <p>Use Tab to move between controls and Enter or Space to activate buttons. Escape closes this dialog.</p>
+          <button type="button" id="preferences-reset">Reset Preferences</button>
+        </fieldset>
+      </div>
+      <p id="settings-status" role="status"></p>
+    </div>
+  </dialog>
+
+  <dialog id="onboarding-dialog" aria-labelledby="tutorial-title">
+    <div class="dialog-inner">
+      <h2 id="tutorial-title" tabindex="-1">Get started with VisionAssistant</h2>
+      <label for="tutorial-language">Tutorial language</label>
+      <select id="tutorial-language"><option value="en">English</option><option value="hi">Hindi</option><option value="mixed">Hinglish</option></select>
+      <div id="tutorial-content"></div>
+      <p id="tutorial-status" role="status"></p>
+      <div class="voice-buttons">
+        <button type="button" id="tutorial-play">Play Instructions</button>
+        <button type="button" id="tutorial-pause" aria-disabled="true">Pause Instructions</button>
+        <button type="button" id="tutorial-resume" aria-disabled="true">Resume Instructions</button>
+        <button type="button" id="tutorial-done">Done</button>
+        <button type="button" id="tutorial-skip">Skip Tutorial</button>
+      </div>
+    </div>
+  </dialog>
+</body>
+</html>

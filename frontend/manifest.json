@@ -1,0 +1,11 @@
+{
+  "name": "VisionAssistant",
+  "short_name": "VisionAssistant",
+  "description": "An accessible assistance dashboard.",
+  "lang": "en",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#101827",
+  "theme_color": "#101827"
+}
