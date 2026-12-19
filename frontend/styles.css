@@ -446,3 +446,78 @@ label[for="tutorial-language"] { display: block; margin-block-start: .6rem; }
   :focus-visible { outline-color: Highlight; }
   [data-feature][aria-pressed="true"], #microphone, #camera-capture { border-color: Highlight; }
 }
+
+/* Conversational AI Assistant & Backend Readiness Integration */
+.assistant-panel {
+  margin-block-start: var(--space);
+  display: grid;
+  gap: .75rem;
+}
+.assistant-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: .2rem .65rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--inset);
+  color: var(--success);
+  font-size: .88rem;
+  font-weight: 700;
+}
+.assistant-input-group {
+  display: grid;
+  gap: .35rem;
+}
+.assistant-input-group textarea,
+#backend-url {
+  inline-size: 100%;
+  padding: .6rem .75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--inset);
+  color: var(--text);
+  font: inherit;
+  min-block-size: var(--target);
+}
+#assistant-output {
+  display: grid;
+  gap: .65rem;
+  padding: .85rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--inset);
+}
+#assistant-status {
+  color: var(--text);
+  font-weight: 700;
+}
+#assistant-status[data-error] {
+  color: var(--error);
+}
+#assistant-response {
+  display: grid;
+  gap: .5rem;
+  color: var(--text);
+}
+.assistant-source {
+  margin: 0;
+  padding: .6rem .75rem;
+  border-inline-start: 4px solid var(--active-border);
+  background: var(--surface);
+  border-radius: var(--radius-small);
+  white-space: pre-wrap;
+  color: var(--text);
+}
+.assistant-warning-seg {
+  color: var(--error);
+}
+#assistant-history {
+  margin: .5rem 0 0;
+  padding-inline-start: 1.25rem;
+  display: grid;
+  gap: .4rem;
+}
+.backend-status-pill {
+  margin-inline-start: auto;
+  color: var(--muted);
+}

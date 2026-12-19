@@ -11,6 +11,7 @@
   <script src="app.js" defer></script>
   <script src="camera.js" defer></script>
   <script src="voice.js" type="module"></script>
+  <script src="assistant.mjs" type="module"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
@@ -89,6 +90,8 @@
             <button type="button" id="camera-switch" aria-disabled="true">Switch Camera</button>
             <button type="button" id="camera-capture" aria-disabled="true">Capture Image</button>
             <button type="button" id="camera-retake" aria-disabled="true">Retake Image</button>
+            <button type="button" id="camera-upload-button">Upload Photo</button>
+            <input type="file" id="camera-upload" accept="image/jpeg,image/png,image/webp" class="visually-hidden" aria-label="Upload photo (JPEG, PNG, or WebP)">
           </div>
           <p id="camera-message"></p>
           <p id="camera-guidance" hidden></p>
@@ -146,6 +149,42 @@
       </section>
     </div>
 
+    <section class="panel assistant-panel" id="assistant-panel" aria-labelledby="assistant-title">
+      <div class="panel-header">
+        <h2 id="assistant-title" tabindex="-1">Conversational AI Assistant</h2>
+        <span class="assistant-badge" id="assistant-session-badge">No active session</span>
+      </div>
+      <p id="assistant-capability-note">Ask questions about the current photo and follow up naturally in English, Hindi, or Tamil.</p>
+      <div class="assistant-input-group">
+        <label for="assistant-query">Question or instruction</label>
+        <textarea id="assistant-query" rows="2" maxlength="2000" placeholder="e.g., Read this label and check the expiry date, or ask a follow-up question"></textarea>
+      </div>
+      <div class="voice-buttons" role="group" aria-label="AI Assistant actions">
+        <button type="button" id="assistant-send-photo">Ask About Photo</button>
+        <button type="button" id="assistant-send-followup">Send Follow-up</button>
+        <button type="button" id="assistant-use-voice">Use Voice Transcript</button>
+        <button type="button" id="assistant-speak" aria-disabled="true">Speak Reply</button>
+        <button type="button" id="assistant-stop-speech">Stop Speaking</button>
+        <button type="button" id="assistant-cancel" hidden>Cancel Request</button>
+        <button type="button" id="assistant-retry" hidden>Retry Last Request</button>
+        <button type="button" id="assistant-clear" aria-disabled="true">Clear Context</button>
+        <button type="button" id="assistant-new-session">New Session</button>
+      </div>
+      <div id="assistant-output" aria-busy="false">
+        <p id="assistant-status" role="status" aria-atomic="true">Ready. Capture or upload a photo, enter a question, and select Ask About Photo.</p>
+        <div id="assistant-response" hidden></div>
+        <div id="assistant-warnings-box" hidden>
+          <h3>Assistant notices</h3>
+          <ul id="assistant-warnings"></ul>
+        </div>
+        <details id="assistant-history-details" hidden>
+          <summary>Conversation turns (<span id="assistant-turn-count">0</span>)</summary>
+          <ol id="assistant-history"></ol>
+        </details>
+      </div>
+      <p id="assistant-announcement" class="visually-hidden" role="status" aria-atomic="true"></p>
+    </section>
+
     <section class="panel first-run" id="onboarding-invitation" aria-labelledby="first-run-title" hidden>
       <h2 id="first-run-title">New to VisionAssistant?</h2>
       <p>Learn how to use voice, camera and accessibility controls.</p>
@@ -174,6 +213,7 @@
     <div class="status-bar">
       <span class="status-dot" aria-hidden="true"></span>
       <span><strong>Status:</strong> <span id="status-message">Ready to explore.</span></span>
+      <span class="backend-status-pill"><strong>Backend:</strong> <span id="backend-badge">Checking connection…</span></span>
     </div>
     <noscript><p>Enable JavaScript to use the camera, voice and accessibility controls.</p></noscript>
   </main>
@@ -239,6 +279,16 @@
           <label class="check"><input id="haptic-feedback" type="checkbox"> Vibration feedback</label>
           <label class="check"><input id="quality-guidance" type="checkbox"> Camera quality guidance</label>
           <p id="feedback-support">Image quality estimates are approximate.</p>
+        </fieldset>
+        <fieldset class="settings-panel">
+          <legend>Backend connection</legend>
+          <label for="backend-url">Backend server URL</label>
+          <input id="backend-url" type="url" placeholder="http://127.0.0.1:8000" autocomplete="off">
+          <div class="voice-buttons">
+            <button type="button" id="backend-save">Save Backend URL</button>
+            <button type="button" id="backend-check">Check Readiness</button>
+          </div>
+          <p id="backend-readiness-status" role="status">Not checked yet.</p>
         </fieldset>
         <fieldset class="settings-panel">
           <legend>Help</legend>

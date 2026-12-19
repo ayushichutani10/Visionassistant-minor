@@ -1,0 +1,449 @@
+import { apiClient, validateBackendBaseUrl } from "./api-client.mjs";
+import {
+  agentClient,
+  AgentClientError,
+  BACKEND_URL_STORAGE_KEY,
+  resolveConfiguredBackendUrl
+} from "./agent-client.mjs";
+
+const synthesis = globalThis.speechSynthesis;
+const Utterance = globalThis.SpeechSynthesisUtterance;
+
+function selectedBackendLanguage() {
+  const output = document.querySelector("#speech-output")?.value;
+  const recognition = document.querySelector("#speech-language")?.value ?? "en-IN";
+  const chosen = !output || output === "follow" ? recognition : output;
+  if (chosen === "hi-IN" || chosen === "hinglish") return "hi";
+  if (chosen === "ta-IN") return "ta";
+  return "en";
+}
+
+function selectedSpeechRate() {
+  const value = Number.parseFloat(document.querySelector("#speech-rate")?.value ?? "1");
+  return Number.isFinite(value) && value >= 0.5 && value <= 2 ? value : 1;
+}
+
+function isAutomaticSpeechEnabled() {
+  return document.querySelector("#speech-automatic")?.getAttribute("aria-pressed") === "true";
+}
+
+function selectedOcrProfile() {
+  return document.querySelector("#ocr-profile")?.value || "en,hi,ta";
+}
+
+export function setupAssistant({
+  client = agentClient,
+  legacyClient = apiClient
+} = {}) {
+  const panel = document.querySelector("#assistant-panel");
+  if (!panel) return null;
+
+  const queryInput = document.querySelector("#assistant-query");
+  const sendPhotoBtn = document.querySelector("#assistant-send-photo");
+  const sendFollowupBtn = document.querySelector("#assistant-send-followup");
+  const useVoiceBtn = document.querySelector("#assistant-use-voice");
+  const speakBtn = document.querySelector("#assistant-speak");
+  const stopSpeechBtn = document.querySelector("#assistant-stop-speech");
+  const cancelBtn = document.querySelector("#assistant-cancel");
+  const retryBtn = document.querySelector("#assistant-retry");
+  const clearBtn = document.querySelector("#assistant-clear");
+  const newSessionBtn = document.querySelector("#assistant-new-session");
+  const sessionBadge = document.querySelector("#assistant-session-badge");
+  const capabilityNote = document.querySelector("#assistant-capability-note");
+  const outputBox = document.querySelector("#assistant-output");
+  const statusLine = document.querySelector("#assistant-status");
+  const responseBox = document.querySelector("#assistant-response");
+  const warningsBox = document.querySelector("#assistant-warnings-box");
+  const warningsList = document.querySelector("#assistant-warnings");
+  const historyDetails = document.querySelector("#assistant-history-details");
+  const historyList = document.querySelector("#assistant-history");
+  const turnCount = document.querySelector("#assistant-turn-count");
+  const announcement = document.querySelector("#assistant-announcement");
+  const backendBadge = document.querySelector("#backend-badge");
+  const backendUrlInput = document.querySelector("#backend-url");
+  const backendSaveBtn = document.querySelector("#backend-save");
+  const backendCheckBtn = document.querySelector("#backend-check");
+  const backendReadinessStatus = document.querySelector("#backend-readiness-status");
+
+  let busy = false;
+  let agentAvailable = true;
+  let lastReply = null; // { result, speechSegments, speechLocale }
+  let history = [];
+  let speechQueueToken = 0;
+
+  function applyBackendUrl(url, { persist = false } = {}) {
+    const validated = validateBackendBaseUrl(url);
+    legacyClient.setBaseUrl(validated);
+    client.setBaseUrl(validated);
+    if (backendUrlInput) backendUrlInput.value = validated;
+    if (persist) {
+      try {
+        globalThis.localStorage?.setItem(BACKEND_URL_STORAGE_KEY, validated);
+      } catch {
+        // Storage may be disabled; keep in-memory URL for this visit.
+      }
+    }
+    updateSessionUI();
+    return validated;
+  }
+
+  function stopSpeaking() {
+    speechQueueToken += 1;
+    try {
+      synthesis?.cancel?.();
+    } catch {
+      // Ignore browser synthesis errors.
+    }
+  }
+
+  function speakSegments(segments) {
+    if (!synthesis || !Utterance || !Array.isArray(segments) || !segments.length) return false;
+    stopSpeaking();
+    const token = speechQueueToken;
+    const rate = selectedSpeechRate();
+    const queue = segments.filter(seg => typeof seg?.text === "string" && seg.text.trim());
+    if (!queue.length) return false;
+
+    const speakAt = index => {
+      if (token !== speechQueueToken || index >= queue.length) return;
+      const item = queue[index];
+      const utterance = new Utterance(item.text);
+      if (item.lang) utterance.lang = item.lang;
+      utterance.rate = rate;
+      utterance.onend = () => speakAt(index + 1);
+      utterance.onerror = () => speakAt(index + 1);
+      synthesis.speak(utterance);
+    };
+    speakAt(0);
+    return true;
+  }
+
+  function setStatus(text, { error = false, announce = true } = {}) {
+    statusLine.textContent = text;
+    if (error) statusLine.setAttribute("data-error", "");
+    else statusLine.removeAttribute("data-error");
+    if (announce && announcement) announcement.textContent = text;
+  }
+
+  function updateSessionUI() {
+    const info = client.getSessionInfo();
+    sessionBadge.textContent = info.active
+      ? `Session active (rev ${info.revision})`
+      : "No active session";
+    outputBox.setAttribute("aria-busy", String(busy));
+    sendPhotoBtn.setAttribute("aria-disabled", String(busy || !agentAvailable));
+    sendFollowupBtn.setAttribute("aria-disabled", String(busy || !agentAvailable));
+    clearBtn.setAttribute("aria-disabled", String(busy || !info.active));
+    newSessionBtn.setAttribute("aria-disabled", String(busy || !agentAvailable));
+    speakBtn.setAttribute("aria-disabled", String(busy || !lastReply?.speechSegments?.length));
+    cancelBtn.hidden = !busy;
+    retryBtn.hidden = busy || !info.hasPendingRetry;
+  }
+
+  function renderHistory() {
+    turnCount.textContent = String(history.length);
+    historyDetails.hidden = !history.length;
+    historyList.replaceChildren(...history.map(entry => {
+      const li = document.createElement("li");
+      const strong = document.createElement("strong");
+      strong.textContent = `${entry.kind === "analyze" ? "Photo" : "Follow-up"}: `;
+      const qSpan = document.createElement("span");
+      qSpan.textContent = `${entry.query} — `;
+      const aSpan = document.createElement("span");
+      aSpan.textContent = entry.response;
+      li.append(strong, qSpan, aSpan);
+      return li;
+    }));
+  }
+
+  function renderReply(reply, queryText, kind) {
+    lastReply = reply;
+    const { result, speechSegments, speechLocale } = reply;
+    const statusLabels = {
+      completed: "Reply ready",
+      partial: "Partial result available",
+      clarification_required: "Clarification needed",
+      image_required: "Photo required",
+      unsupported: "Unsupported request",
+      unavailable: "Service temporarily unavailable",
+      timeout: "Request timed out",
+      error: "Assistant error"
+    };
+    const isErrorStatus = ["unavailable", "timeout", "error"].includes(result.status);
+    setStatus(
+      `${statusLabels[result.status] ?? "Reply ready"}${result.replayed ? " (replayed)" : ""}.`,
+      { error: isErrorStatus, announce: false }
+    );
+
+    responseBox.hidden = false;
+    responseBox.lang = speechLocale ?? "en-IN";
+    const nodes = [];
+    let currentSourceBlock = null;
+    for (const seg of speechSegments) {
+      if (seg.kind === "source") {
+        if (!currentSourceBlock) {
+          currentSourceBlock = document.createElement("blockquote");
+          currentSourceBlock.className = "assistant-source";
+          nodes.push(currentSourceBlock);
+        }
+        const span = document.createElement("span");
+        span.textContent = seg.text;
+        if (seg.lang) span.lang = seg.lang;
+        currentSourceBlock.append(span);
+      } else {
+        currentSourceBlock = null;
+        const p = document.createElement("p");
+        p.textContent = seg.text;
+        if (seg.lang) p.lang = seg.lang;
+        if (seg.kind === "warning") p.className = "assistant-warning-seg";
+        nodes.push(p);
+      }
+    }
+    responseBox.replaceChildren(...nodes);
+
+    const notices = [];
+    if (Array.isArray(result.warnings)) {
+      for (const w of result.warnings) {
+        if (typeof w === "string" && w.trim()) notices.push(w.trim());
+        else if (w?.message) notices.push(w.message);
+      }
+    }
+    if (result.recapture?.reason) notices.push(`Recapture advice: ${result.recapture.reason}`);
+    if (result.earlier_photo) notices.push("Answer uses the earlier photo from this session.");
+
+    warningsBox.hidden = !notices.length;
+    warningsList.replaceChildren(...notices.map(text => {
+      const li = document.createElement("li");
+      li.textContent = text;
+      return li;
+    }));
+
+    if (queryText) {
+      history.push({ kind, query: queryText, response: result.response_text });
+      if (history.length > 12) history = history.slice(-12);
+      renderHistory();
+    }
+
+    if (announcement) announcement.textContent = result.response_text;
+    if (isAutomaticSpeechEnabled() && !document.hidden) {
+      speakSegments(speechSegments);
+    }
+    updateSessionUI();
+  }
+
+  function handleError(error) {
+    if (error instanceof AgentClientError) {
+      if (error.code === "agent_disabled") {
+        agentAvailable = false;
+        capabilityNote.textContent =
+          "The conversational AI assistant is disabled on this server. Quick Actions above still work via /api/v1/analyze.";
+      }
+      setStatus(error.message, { error: error.code !== "cancelled" });
+    } else {
+      setStatus("An unexpected error occurred while contacting the assistant.", { error: true });
+    }
+    updateSessionUI();
+  }
+
+  async function probeBackend() {
+    const url = client.getBaseUrl();
+    if (backendBadge) backendBadge.textContent = `Checking ${url}…`;
+    if (backendReadinessStatus) backendReadinessStatus.textContent = `Checking ${url}…`;
+    try {
+      const [readyRes, caps] = await Promise.all([
+        client.ready(),
+        client.capabilities({ language: selectedBackendLanguage() })
+      ]);
+      agentAvailable = caps.enabled === true;
+      const readyText = readyRes.body.ready
+        ? "Ready"
+        : readyRes.body.warmup_status === "warming" ? "Warming up models" : "Not ready";
+      const currencyText = caps.currency ? "Currency enabled" : "Currency disabled";
+      const agentText = caps.enabled ? "AI Assistant enabled" : "AI Assistant disabled (Quick Actions available)";
+      const summary = `${readyText} · ${agentText} · ${currencyText}`;
+      if (backendBadge) backendBadge.textContent = summary;
+      if (backendReadinessStatus) {
+        backendReadinessStatus.textContent = `${url}: ${summary}. Max upload: ${Math.round((caps.max_upload_bytes || 10485760) / (1024 * 1024))} MB.`;
+      }
+      capabilityNote.textContent = caps.enabled
+        ? `Connected to ${url}. Supports English, Hindi, and Tamil OCR, object detection, expiry checking, and follow-ups. Currency recognition is currently disabled.`
+        : `Connected to ${url}, but AGENT_ENABLED is false. Use Quick Actions above for single-photo analysis.`;
+    } catch (error) {
+      const msg = error instanceof AgentClientError
+        ? `Offline (${error.message})`
+        : "Backend unreachable";
+      if (backendBadge) backendBadge.textContent = msg;
+      if (backendReadinessStatus) {
+        backendReadinessStatus.textContent = `Could not reach ${url}. Start the local backend server or update the URL above.`;
+      }
+    }
+    updateSessionUI();
+  }
+
+  async function runTurn(kind) {
+    if (busy || !agentAvailable) return;
+    const query = queryInput.value.trim();
+    if (!query) {
+      setStatus("Enter a question or instruction before sending.", { error: true });
+      queryInput.focus();
+      return;
+    }
+    const language = selectedBackendLanguage();
+    const ocrLanguages = selectedOcrProfile();
+    const image = typeof globalThis.getCapturedCameraImage === "function"
+      ? globalThis.getCapturedCameraImage()
+      : null;
+
+    if (kind === "analyze" && !image) {
+      setStatus("No photo is available yet. Use Start Camera or Upload Photo first.", { error: true });
+      return;
+    }
+
+    stopSpeaking();
+    busy = true;
+    setStatus(kind === "analyze" ? "Analyzing photo with AI assistant…" : "Sending follow-up question…");
+    updateSessionUI();
+    try {
+      const reply = kind === "analyze"
+        ? await client.analyze({ image, query, mode: "auto", language, ocrLanguages })
+        : await client.followup({ query, mode: "auto", language, ocrLanguages });
+      renderReply(reply, query, kind);
+    } catch (error) {
+      handleError(error);
+    } finally {
+      busy = false;
+      updateSessionUI();
+    }
+  }
+
+  sendPhotoBtn.addEventListener("click", () => void runTurn("analyze"));
+  sendFollowupBtn.addEventListener("click", () => void runTurn("followup"));
+
+  useVoiceBtn.addEventListener("click", () => {
+    const transcript = document.querySelector("#voice-transcript")?.textContent?.trim();
+    if (!transcript) {
+      setStatus("No voice transcript is available yet. Speak a command first or type your question.");
+      return;
+    }
+    queryInput.value = transcript;
+    queryInput.focus();
+    setStatus("Copied the last recognized voice transcript into the question box.");
+  });
+
+  speakBtn.addEventListener("click", () => {
+    if (!lastReply?.speechSegments?.length) return;
+    const started = speakSegments(lastReply.speechSegments);
+    if (!started) setStatus("Speech synthesis is unavailable in this browser.");
+  });
+
+  stopSpeechBtn.addEventListener("click", () => {
+    stopSpeaking();
+    setStatus("Speech stopped.", { announce: false });
+  });
+
+  cancelBtn.addEventListener("click", () => {
+    if (client.cancel()) {
+      setStatus("Assistant request cancelled. You can retry within 30 seconds or send a new question.");
+    }
+  });
+
+  retryBtn.addEventListener("click", async () => {
+    if (busy) return;
+    stopSpeaking();
+    busy = true;
+    setStatus("Retrying previous assistant request with the same request ID…");
+    updateSessionUI();
+    try {
+      const reply = await client.retryLast();
+      renderReply(reply, null, "retry");
+    } catch (error) {
+      handleError(error);
+    } finally {
+      busy = false;
+      updateSessionUI();
+    }
+  });
+
+  clearBtn.addEventListener("click", async () => {
+    if (busy || !client.getSessionInfo().active) return;
+    busy = true;
+    updateSessionUI();
+    try {
+      await client.clearSession({ language: selectedBackendLanguage() });
+      lastReply = null;
+      responseBox.hidden = true;
+      warningsBox.hidden = true;
+      setStatus("Visual context cleared for the current session. Upload or capture a new photo to continue.");
+    } catch (error) {
+      handleError(error);
+    } finally {
+      busy = false;
+      updateSessionUI();
+    }
+  });
+
+  newSessionBtn.addEventListener("click", async () => {
+    if (busy || !agentAvailable) return;
+    stopSpeaking();
+    busy = true;
+    updateSessionUI();
+    try {
+      if (client.getSessionInfo().active) {
+        try {
+          await client.deleteSession({ language: selectedBackendLanguage() });
+        } catch {
+          client.resetLocalSession();
+        }
+      }
+      await client.startSession({ language: selectedBackendLanguage() });
+      history = [];
+      lastReply = null;
+      responseBox.hidden = true;
+      warningsBox.hidden = true;
+      renderHistory();
+      setStatus("Started a new private assistant session.");
+    } catch (error) {
+      handleError(error);
+    } finally {
+      busy = false;
+      updateSessionUI();
+    }
+  });
+
+  backendSaveBtn?.addEventListener("click", () => {
+    try {
+      const saved = applyBackendUrl(backendUrlInput.value.trim(), { persist: true });
+      if (backendReadinessStatus) backendReadinessStatus.textContent = `Saved ${saved}. Checking readiness…`;
+      void probeBackend();
+    } catch (error) {
+      if (backendReadinessStatus) {
+        backendReadinessStatus.textContent = error?.message || "Invalid backend URL. Use http:// or https:// without credentials.";
+      }
+    }
+  });
+
+  backendCheckBtn?.addEventListener("click", () => void probeBackend());
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) stopSpeaking();
+  });
+  globalThis.addEventListener?.("pagehide", () => {
+    stopSpeaking();
+    client.cancel();
+  });
+
+  // Align both legacy Quick Actions and conversational AI Assistant to the configured backend URL.
+  const initialUrl = resolveConfiguredBackendUrl();
+  applyBackendUrl(initialUrl, { persist: false });
+  void probeBackend();
+
+  return {
+    probeBackend,
+    applyBackendUrl,
+    stopSpeaking
+  };
+}
+
+if (typeof document !== "undefined" && document.querySelector?.("#assistant-panel")) {
+  setupAssistant();
+}

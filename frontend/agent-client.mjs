@@ -1,0 +1,603 @@
+import { validateBackendBaseUrl } from "./api-client.mjs";
+import { documentSpeech } from "./ocr.mjs";
+
+export const DEFAULT_RUNTIME_API_BASE_URL = "http://127.0.0.1:8000";
+export const BACKEND_URL_STORAGE_KEY = "visionassistant.backendUrl";
+export const DEFAULT_AGENT_TIMEOUT_MS = 45_000;
+export const DEFAULT_READY_TIMEOUT_MS = 5_000;
+export const MAX_FALLBACK_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+const ALLOWED_MODES = new Set(["auto", "object", "ocr", "expiry"]);
+const ALLOWED_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const SPEECH_LOCALES = { en: "en-IN", hi: "hi-IN", ta: "ta-IN" };
+const RESULT_STATUSES = new Set([
+  "completed", "partial", "clarification_required", "image_required",
+  "unsupported", "unavailable", "error", "timeout"
+]);
+
+const ERROR_MESSAGES = {
+  invalid_request: "The assistant request has invalid options.",
+  no_session: "No assistant session is active.",
+  busy: "An assistant request is already in progress.",
+  cancelled: "The assistant request was cancelled.",
+  timeout: "The assistant request timed out. You can retry the last request within 30 seconds.",
+  network: "Could not reach the backend service. Check that the server is running and try again.",
+  malformed_response: "The backend returned an unexpected assistant response.",
+  session_expired: "Your assistant session expired. Starting a fresh session is required.",
+  revision_conflict: "The session context changed. Please review the latest response before trying again.",
+  retry_unavailable: "The previous request can no longer be retried. Please send a new request.",
+  agent_disabled: "The conversational assistant is disabled on this backend. Quick single-photo tools remain available.",
+  capacity: "The assistant is busy right now. Please wait a moment and try again.",
+  too_large: "The selected photo is too large. Choose an image under 10 MB.",
+  unsupported_image: "Only JPEG, PNG, and WebP images are supported.",
+  http: "The assistant backend rejected the request."
+};
+
+export class AgentClientError extends Error {
+  constructor(code, {
+    status = null,
+    body = null,
+    serverCode = null,
+    revision = null,
+    retryable = false,
+    message = null
+  } = {}) {
+    super(message || body?.message || ERROR_MESSAGES[code] || ERROR_MESSAGES.http);
+    this.name = "AgentClientError";
+    this.code = code;
+    this.status = status;
+    this.body = body;
+    this.serverCode = serverCode ?? (typeof body?.code === "string" ? body.code : null);
+    this.revision = Number.isInteger(revision) ? revision
+      : Number.isInteger(body?.revision) ? body.revision : null;
+    this.retryable = Boolean(retryable);
+  }
+}
+
+const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
+
+function normalizeLanguage(value) {
+  if (value == null || value === "") return null;
+  if (typeof value !== "string") {
+    throw new AgentClientError("invalid_request", { message: "Language must be a string." });
+  }
+  const trimmed = value.trim().toLowerCase();
+  if (trimmed === "hinglish") return "hi";
+  const match = /^(en|hi|ta)(?:[-_][a-z]{2})?$/i.exec(trimmed);
+  if (!match) {
+    throw new AgentClientError("invalid_request", { message: "Use en, hi, or ta (optionally with a region suffix)." });
+  }
+  return match[1].toLowerCase();
+}
+
+function acceptLanguageHeader(language) {
+  const normalized = normalizeLanguage(language);
+  if (!normalized) return null;
+  return SPEECH_LOCALES[normalized] ?? "en-IN";
+}
+
+function normalizeOcrLanguages(ocrLanguages) {
+  if (ocrLanguages == null || ocrLanguages === "") return null;
+  const values = typeof ocrLanguages === "string"
+    ? ocrLanguages.split(",")
+    : Array.isArray(ocrLanguages) ? [...ocrLanguages] : null;
+  if (!values || !values.length) {
+    throw new AgentClientError("invalid_request", { message: "OCR languages must be a non-empty list or comma-separated string." });
+  }
+  return [...new Set(values.map(item => normalizeLanguage(item)).filter(Boolean))].join(",");
+}
+
+function checkTimeout(timeoutMs) {
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647) {
+    throw new AgentClientError("invalid_request", { message: "Timeout must be a positive integer in milliseconds." });
+  }
+}
+
+function checkQuery(query) {
+  if (typeof query !== "string" || !query.trim() || query.includes("\0") || query.length > 2000) {
+    throw new AgentClientError("invalid_request", { message: "Enter a question or instruction (1 to 2000 characters)." });
+  }
+  return query.trim();
+}
+
+function generateUuidV4(uuidFn) {
+  if (typeof uuidFn === "function") return String(uuidFn()).toLowerCase();
+  if (typeof globalThis.crypto?.randomUUID === "function") {
+    return globalThis.crypto.randomUUID().toLowerCase();
+  }
+  const bytes = new Uint8Array(16);
+  if (typeof globalThis.crypto?.getRandomValues === "function") {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = [...bytes].map(b => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+export function resolveConfiguredBackendUrl({
+  search = globalThis.location?.search ?? "",
+  storage = globalThis.localStorage,
+  fallback = DEFAULT_RUNTIME_API_BASE_URL
+} = {}) {
+  try {
+    const params = new URLSearchParams(search);
+    const fromQuery = params.get("api");
+    if (fromQuery) return validateBackendBaseUrl(fromQuery);
+  } catch {
+    // Ignore invalid query override and fall back cleanly.
+  }
+  try {
+    const saved = storage?.getItem?.(BACKEND_URL_STORAGE_KEY);
+    if (saved) return validateBackendBaseUrl(saved);
+  } catch {
+    // Storage may be unavailable or hold an invalid value.
+  }
+  return validateBackendBaseUrl(fallback);
+}
+
+/**
+ * Converts backend typed `speech_segments` into browser TTS segments.
+ * Verbatim OCR segments (`kind === "source"`) are routed through `documentSpeech`
+ * so script pronunciation switches cleanly without altering or translating characters.
+ */
+export function buildAgentSpeechSegments(result, ocrLanguages = ["en", "hi", "ta"]) {
+  const defaultLocale = SPEECH_LOCALES[result?.language] ?? "en-IN";
+  const segments = Array.isArray(result?.speech_segments) ? result.speech_segments : [];
+  const profile = typeof ocrLanguages === "string"
+    ? ocrLanguages.split(",").map(s => s.trim()).filter(Boolean)
+    : Array.isArray(ocrLanguages) && ocrLanguages.length ? ocrLanguages : ["en", "hi", "ta"];
+
+  const out = [];
+  for (const segment of segments) {
+    if (!isObject(segment) || typeof segment.text !== "string" || !segment.text) continue;
+    if (segment.kind === "source") {
+      const runs = documentSpeech(segment.text, profile);
+      if (runs.length) {
+        out.push(...runs.map(run => ({ ...run, kind: "source" })));
+      } else {
+        out.push({ text: segment.text, lang: null, document: true, kind: "source" });
+      }
+    } else {
+      const lang = SPEECH_LOCALES[segment.language] ?? defaultLocale;
+      out.push({ text: segment.text, lang, document: false, kind: segment.kind ?? "guidance" });
+    }
+  }
+  if (!out.length && typeof result?.response_text === "string" && result.response_text.trim()) {
+    out.push({ text: result.response_text, lang: defaultLocale, document: false, kind: "guidance" });
+  }
+  return out;
+}
+
+function isResultEnvelope(body) {
+  return isObject(body) &&
+    body.schema_version === "1" &&
+    typeof body.request_id === "string" &&
+    typeof body.session_id === "string" &&
+    Number.isInteger(body.revision) &&
+    RESULT_STATUSES.has(body.status) &&
+    typeof body.response_text === "string" &&
+    Array.isArray(body.speech_segments);
+}
+
+function isPublicError(body) {
+  return isObject(body) && body.status === "error" && typeof body.code === "string" && typeof body.message === "string";
+}
+
+/**
+ * In-memory conversational agent client aligned with the B7/B8 backend contract.
+ * Session bearer tokens are kept strictly in closure memory (never persisted to storage or URLs).
+ */
+export function createAgentClient({
+  baseUrl = DEFAULT_RUNTIME_API_BASE_URL,
+  timeoutMs = DEFAULT_AGENT_TIMEOUT_MS,
+  readyTimeoutMs = DEFAULT_READY_TIMEOUT_MS,
+  fetchImpl = (...args) => globalThis.fetch(...args),
+  now = () => Date.now(),
+  uuid
+} = {}) {
+  let root = validateBackendBaseUrl(baseUrl);
+  checkTimeout(timeoutMs);
+  checkTimeout(readyTimeoutMs);
+
+  let session = null; // { id, token, revision, idleSeconds, lifetimeSeconds, evidenceSeconds, retrySeconds }
+  let maxUploadBytes = MAX_FALLBACK_UPLOAD_BYTES;
+  let activeController = null;
+  let lastTurn = null; // { kind: "analyze"|"followup", sessionId, requestId, expectedRevision, payload, createdAt }
+
+  function clearMemorySession() {
+    session = null;
+    lastTurn = null;
+  }
+
+  function updateRevision(nextRevision) {
+    if (session && Number.isInteger(nextRevision) && nextRevision >= session.revision) {
+      session.revision = nextRevision;
+    }
+  }
+
+  function canRetryTurn(turn = lastTurn) {
+    if (!turn || !session || turn.sessionId !== session.id) return false;
+    const ageMs = now() - turn.createdAt;
+    return ageMs >= 0 && ageMs < session.retrySeconds * 1000;
+  }
+
+  async function request(path, init, { signal, requestTimeoutMs, controller = new AbortController(), expectNoContent = false }) {
+    checkTimeout(requestTimeoutMs);
+    if (signal?.aborted) throw new AgentClientError("cancelled");
+
+    const cancel = () => controller.abort("cancelled");
+    let handleAbort;
+    const aborted = new Promise((_, reject) => {
+      handleAbort = () => {
+        const reason = controller.signal.reason === "timeout" ? "timeout" : "cancelled";
+        reject(new AgentClientError(reason, { retryable: reason === "timeout" || reason === "cancelled" }));
+      };
+      controller.signal.addEventListener("abort", handleAbort, { once: true });
+    });
+    signal?.addEventListener("abort", cancel, { once: true });
+
+    const timer = setTimeout(() => controller.abort("timeout"), requestTimeoutMs);
+    try {
+      const operation = async () => {
+        let response;
+        try {
+          response = await fetchImpl(`${root}${path}`, {
+            ...init,
+            credentials: "omit",
+            cache: "no-store",
+            redirect: "error",
+            signal: controller.signal
+          });
+        } catch {
+          throw new AgentClientError("network", { retryable: true });
+        }
+        if (controller.signal.aborted) {
+          const reason = controller.signal.reason === "timeout" ? "timeout" : "cancelled";
+          throw new AgentClientError(reason, { retryable: true });
+        }
+        if (expectNoContent && response.status === 204) {
+          return { response, body: null };
+        }
+        try {
+          return { response, body: await response.json() };
+        } catch (error) {
+          throw new AgentClientError(error?.name === "SyntaxError" ? "malformed_response" : "network", {
+            status: response.status,
+            retryable: error?.name !== "SyntaxError"
+          });
+        }
+      };
+      const result = await Promise.race([aborted, operation()]);
+      if (controller.signal.aborted) {
+        const reason = controller.signal.reason === "timeout" ? "timeout" : "cancelled";
+        throw new AgentClientError(reason, { retryable: true });
+      }
+      return result;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", cancel);
+      controller.signal.removeEventListener("abort", handleAbort);
+    }
+  }
+
+  function mapPublicError(status, body) {
+    const serverCode = isPublicError(body) ? body.code : null;
+    if (status === 401) {
+      clearMemorySession();
+      return new AgentClientError("session_expired", { status, body, serverCode });
+    }
+    if (status === 409) {
+      if (serverCode === "stale_revision" && Number.isInteger(body?.revision)) {
+        updateRevision(body.revision);
+        lastTurn = null;
+      } else if (serverCode === "request_conflict" || serverCode === "retry_unavailable") {
+        lastTurn = null;
+      }
+      return new AgentClientError(
+        serverCode === "busy" ? "busy"
+          : serverCode === "retry_unavailable" ? "retry_unavailable"
+          : "revision_conflict",
+        { status, body, serverCode, revision: body?.revision, retryable: serverCode === "busy" }
+      );
+    }
+    if (status === 413) return new AgentClientError("too_large", { status, body, serverCode });
+    if (status === 415) return new AgentClientError("unsupported_image", { status, body, serverCode });
+    if (status === 429) return new AgentClientError("capacity", { status, body, serverCode, retryable: true });
+    if (status === 503 && serverCode === "agent_disabled") {
+      clearMemorySession();
+      return new AgentClientError("agent_disabled", { status, body, serverCode });
+    }
+    if (status === 504) return new AgentClientError("timeout", { status, body, serverCode, retryable: true });
+    return new AgentClientError("http", { status, body, serverCode, retryable: status >= 500 });
+  }
+
+  async function executeTurn(turnRecord, { signal, requestTimeoutMs }) {
+    if (activeController) throw new AgentClientError("busy");
+    if (!session || session.id !== turnRecord.sessionId) {
+      throw new AgentClientError("no_session");
+    }
+
+    const controller = new AbortController();
+    activeController = controller;
+    lastTurn = turnRecord;
+
+    const headers = { Authorization: `Bearer ${session.token}` };
+    const acceptLang = acceptLanguageHeader(turnRecord.payload.language);
+    if (acceptLang) headers["Accept-Language"] = acceptLang;
+
+    let path;
+    let body;
+    if (turnRecord.kind === "analyze") {
+      path = "/api/v1/agent/analyze";
+      const form = new FormData();
+      const { image, query, mode, language, ocrLanguages } = turnRecord.payload;
+      const ext = image.type === "image/png" ? "png" : image.type === "image/webp" ? "webp" : "jpg";
+      form.append("image", image, image.name || `capture.${ext}`);
+      form.set("session_id", turnRecord.sessionId);
+      form.set("request_id", turnRecord.requestId);
+      form.set("expected_revision", String(turnRecord.expectedRevision));
+      form.set("query", query);
+      form.set("mode", mode);
+      if (language) form.set("language", language);
+      if (ocrLanguages) form.set("ocr_languages", ocrLanguages);
+      body = form;
+    } else {
+      path = "/api/v1/agent/followup";
+      headers["Content-Type"] = "application/json";
+      const jsonPayload = {
+        session_id: turnRecord.sessionId,
+        request_id: turnRecord.requestId,
+        expected_revision: turnRecord.expectedRevision,
+        query: turnRecord.payload.query,
+        mode: turnRecord.payload.mode
+      };
+      if (turnRecord.payload.language) jsonPayload.language = turnRecord.payload.language;
+      if (turnRecord.payload.ocrLanguages) jsonPayload.ocr_languages = turnRecord.payload.ocrLanguages;
+      body = JSON.stringify(jsonPayload);
+    }
+
+    try {
+      const { response, body: responseBody } = await request(
+        path,
+        { method: "POST", headers, body },
+        { signal, requestTimeoutMs, controller }
+      );
+
+      // Agent turn endpoints can return a full Result envelope on 200, 500, 503, or 504.
+      if ([200, 500, 503, 504].includes(response.status) && isResultEnvelope(responseBody)) {
+        updateRevision(responseBody.revision);
+        if (response.status === 200) {
+          lastTurn = null;
+        }
+        return {
+          status: response.status,
+          result: responseBody,
+          speechLocale: SPEECH_LOCALES[responseBody.language] ?? "en-IN",
+          speechSegments: buildAgentSpeechSegments(responseBody, turnRecord.payload.ocrLanguages)
+        };
+      }
+      if (!response.ok) {
+        throw mapPublicError(response.status, responseBody);
+      }
+      throw new AgentClientError("malformed_response", { status: response.status });
+    } finally {
+      if (activeController === controller) activeController = null;
+    }
+  }
+
+  return {
+    getBaseUrl() {
+      return root;
+    },
+
+    setBaseUrl(nextBaseUrl) {
+      const validated = validateBackendBaseUrl(nextBaseUrl);
+      if (validated !== root) {
+        root = validated;
+        clearMemorySession();
+      }
+      return root;
+    },
+
+    getSessionInfo() {
+      return {
+        active: Boolean(session),
+        sessionId: session?.id ?? null,
+        revision: session?.revision ?? null,
+        idleSeconds: session?.idleSeconds ?? null,
+        lifetimeSeconds: session?.lifetimeSeconds ?? null,
+        evidenceSeconds: session?.evidenceSeconds ?? null,
+        retrySeconds: session?.retrySeconds ?? null,
+        maxUploadBytes,
+        hasPendingRetry: canRetryTurn()
+      };
+    },
+
+    async ready({ signal, timeoutMs: requestTimeoutMs = readyTimeoutMs } = {}) {
+      const { response, body } = await request(
+        "/health/ready",
+        { method: "GET" },
+        { signal, requestTimeoutMs }
+      );
+      if (![200, 503].includes(response.status)) {
+        throw new AgentClientError("http", { status: response.status, body });
+      }
+      if (!isObject(body) || typeof body.ready !== "boolean" || typeof body.warmup_status !== "string") {
+        throw new AgentClientError("malformed_response", { status: response.status });
+      }
+      return { status: response.status, body };
+    },
+
+    async capabilities({ signal, timeoutMs: requestTimeoutMs = readyTimeoutMs, language } = {}) {
+      const headers = {};
+      const acceptLang = acceptLanguageHeader(language);
+      if (acceptLang) headers["Accept-Language"] = acceptLang;
+      const { response, body } = await request(
+        "/api/v1/agent/capabilities",
+        { method: "GET", headers },
+        { signal, requestTimeoutMs }
+      );
+      if (!response.ok) throw mapPublicError(response.status, body);
+      if (!isObject(body) || typeof body.enabled !== "boolean" || !Array.isArray(body.languages)) {
+        throw new AgentClientError("malformed_response", { status: response.status });
+      }
+      if (Number.isInteger(body.max_upload_bytes) && body.max_upload_bytes > 0) {
+        maxUploadBytes = body.max_upload_bytes;
+      }
+      return body;
+    },
+
+    async startSession({ signal, timeoutMs: requestTimeoutMs = readyTimeoutMs, language } = {}) {
+      const headers = {};
+      const acceptLang = acceptLanguageHeader(language);
+      if (acceptLang) headers["Accept-Language"] = acceptLang;
+      const { response, body } = await request(
+        "/api/v1/agent/sessions",
+        { method: "POST", headers },
+        { signal, requestTimeoutMs }
+      );
+      if (response.status !== 201) throw mapPublicError(response.status, body);
+      if (!isObject(body) || typeof body.session_id !== "string" || typeof body.token !== "string" || !Number.isInteger(body.revision)) {
+        throw new AgentClientError("malformed_response", { status: response.status });
+      }
+      session = {
+        id: body.session_id,
+        token: body.token,
+        revision: body.revision,
+        idleSeconds: body.idle_seconds ?? 900,
+        lifetimeSeconds: body.lifetime_seconds ?? 3600,
+        evidenceSeconds: body.evidence_seconds ?? 120,
+        retrySeconds: body.retry_seconds ?? 30
+      };
+      lastTurn = null;
+      return this.getSessionInfo();
+    },
+
+    async analyze({ image, query, mode = "auto", language, ocrLanguages, signal, timeoutMs: requestTimeoutMs = timeoutMs } = {}) {
+      if (!(image instanceof Blob) || image.size === 0) {
+        throw new AgentClientError("invalid_request", { message: "Capture or upload a photo before asking about it." });
+      }
+      if (image.type && !ALLOWED_MIME_TYPES.has(image.type)) {
+        throw new AgentClientError("unsupported_image");
+      }
+      if (image.size > maxUploadBytes) {
+        throw new AgentClientError("too_large");
+      }
+      if (!ALLOWED_MODES.has(mode)) {
+        throw new AgentClientError("invalid_request", { message: "Use auto, object, ocr, or expiry mode." });
+      }
+      const cleanQuery = checkQuery(query);
+      const cleanLang = normalizeLanguage(language);
+      const cleanOcr = normalizeOcrLanguages(ocrLanguages);
+      if (!session) {
+        await this.startSession({ signal, language: cleanLang });
+      }
+      const turnRecord = {
+        kind: "analyze",
+        sessionId: session.id,
+        requestId: generateUuidV4(uuid),
+        expectedRevision: session.revision,
+        payload: { image, query: cleanQuery, mode, language: cleanLang, ocrLanguages: cleanOcr },
+        createdAt: now()
+      };
+      return executeTurn(turnRecord, { signal, requestTimeoutMs });
+    },
+
+    async followup({ query, mode = "auto", language, ocrLanguages, signal, timeoutMs: requestTimeoutMs = timeoutMs } = {}) {
+      if (!ALLOWED_MODES.has(mode)) {
+        throw new AgentClientError("invalid_request", { message: "Use auto, object, ocr, or expiry mode." });
+      }
+      const cleanQuery = checkQuery(query);
+      const cleanLang = normalizeLanguage(language);
+      const cleanOcr = normalizeOcrLanguages(ocrLanguages);
+      if (!session) {
+        await this.startSession({ signal, language: cleanLang });
+      }
+      const turnRecord = {
+        kind: "followup",
+        sessionId: session.id,
+        requestId: generateUuidV4(uuid),
+        expectedRevision: session.revision,
+        payload: { query: cleanQuery, mode, language: cleanLang, ocrLanguages: cleanOcr },
+        createdAt: now()
+      };
+      return executeTurn(turnRecord, { signal, requestTimeoutMs });
+    },
+
+    async retryLast({ signal, timeoutMs: requestTimeoutMs = timeoutMs } = {}) {
+      if (!canRetryTurn()) {
+        lastTurn = null;
+        throw new AgentClientError("retry_unavailable");
+      }
+      return executeTurn(lastTurn, { signal, requestTimeoutMs });
+    },
+
+    async clearSession({ signal, timeoutMs: requestTimeoutMs = readyTimeoutMs, language } = {}) {
+      if (!session) throw new AgentClientError("no_session");
+      const headers = {
+        Authorization: `Bearer ${session.token}`,
+        "X-Expected-Revision": String(session.revision)
+      };
+      const acceptLang = acceptLanguageHeader(language);
+      if (acceptLang) headers["Accept-Language"] = acceptLang;
+      const { response, body } = await request(
+        `/api/v1/agent/sessions/${encodeURIComponent(session.id)}/clear`,
+        { method: "POST", headers },
+        { signal, requestTimeoutMs }
+      );
+      if (!response.ok) throw mapPublicError(response.status, body);
+      if (!isObject(body) || !Number.isInteger(body.revision)) {
+        throw new AgentClientError("malformed_response", { status: response.status });
+      }
+      updateRevision(body.revision);
+      lastTurn = null;
+      return this.getSessionInfo();
+    },
+
+    async deleteSession({ signal, timeoutMs: requestTimeoutMs = readyTimeoutMs, language } = {}) {
+      if (!session) return { deleted: false };
+      const currentSession = session;
+      const headers = {
+        Authorization: `Bearer ${currentSession.token}`,
+        "X-Expected-Revision": String(currentSession.revision)
+      };
+      const acceptLang = acceptLanguageHeader(language);
+      if (acceptLang) headers["Accept-Language"] = acceptLang;
+      try {
+        const { response, body } = await request(
+          `/api/v1/agent/sessions/${encodeURIComponent(currentSession.id)}`,
+          { method: "DELETE", headers },
+          { signal, requestTimeoutMs, expectNoContent: true }
+        );
+        if (response.status === 204) {
+          clearMemorySession();
+          return { deleted: true };
+        }
+        throw mapPublicError(response.status, body);
+      } catch (error) {
+        if (error instanceof AgentClientError && error.code === "session_expired") {
+          clearMemorySession();
+          return { deleted: true };
+        }
+        throw error;
+      }
+    },
+
+    cancel() {
+      if (!activeController) return false;
+      const controller = activeController;
+      activeController = null;
+      controller.abort("cancelled");
+      return true;
+    },
+
+    resetLocalSession() {
+      clearMemorySession();
+    }
+  };
+}
+
+export const agentClient = createAgentClient();

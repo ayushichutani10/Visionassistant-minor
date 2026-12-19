@@ -160,6 +160,10 @@ function parseAnalysis(body, response, mode, currencyEnabled) {
  * Only opt into currency when the backend deployment has confirmed support.
  * Cancellation ends the client request. Server inference may continue.
  */
+export function validateBackendBaseUrl(baseUrl) {
+  return endpointRoot(baseUrl);
+}
+
 export function createApiClient({
   baseUrl = DEFAULT_API_BASE_URL,
   analysisTimeoutMs = DEFAULT_ANALYSIS_TIMEOUT_MS,
@@ -167,7 +171,7 @@ export function createApiClient({
   currencyEnabled = false,
   fetchImpl = (...args) => globalThis.fetch(...args)
 } = {}) {
-  const root = endpointRoot(baseUrl);
+  let root = endpointRoot(baseUrl);
   checkTimeout(analysisTimeoutMs);
   checkTimeout(healthTimeoutMs);
   let activeAnalysis = null;
@@ -223,6 +227,15 @@ export function createApiClient({
   }
 
   return {
+    getBaseUrl() {
+      return root;
+    },
+
+    setBaseUrl(nextBaseUrl) {
+      root = endpointRoot(nextBaseUrl);
+      return root;
+    },
+
     async health({ signal, timeoutMs = healthTimeoutMs } = {}) {
       const { response, body } = await request("/health", { method: "GET" }, { signal, timeoutMs });
       if (signal?.aborted) throw new ApiClientError("cancelled");
@@ -233,6 +246,18 @@ export function createApiClient({
         throw new ApiClientError("malformed_response", { status: response.status });
       }
       return body;
+    },
+
+    async ready({ signal, timeoutMs = healthTimeoutMs } = {}) {
+      const { response, body } = await request("/health/ready", { method: "GET" }, { signal, timeoutMs });
+      if (signal?.aborted) throw new ApiClientError("cancelled");
+      if (![200, 503].includes(response.status)) {
+        throw new ApiClientError("http", { status: response.status, body });
+      }
+      if (!isObject(body) || typeof body.ready !== "boolean" || typeof body.warmup_status !== "string") {
+        throw new ApiClientError("malformed_response", { status: response.status });
+      }
+      return { status: response.status, body };
     },
 
     async analyze(options = {}) {

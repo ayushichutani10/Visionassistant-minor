@@ -156,3 +156,20 @@ Read-only inspection of Vedant's `origin/feat/frontend-development@faf38a4` and 
   4. Native-speaker review of Hindi/Tamil templates and real-device accessibility testing with visually impaired users remain open.
   5. Currency recognition and hosted semantic planning remain intentionally disabled pending human dataset/holdout completion.
 * **Future Improvements:** Complete Vedant's frontend agent adapter and joint device/screen-reader testing (B7/B8); complete human-verified banknote dataset, calibration, and independent camera holdout for currency recognition; execute G2.5.3 external human multilingual holdout collection before any G2.6 hosted pilot; evaluate process-isolated inference workers and HTTPS reverse-proxy deployment for field pilots.
+
+
+---
+
+## 11. Full-Stack Integration Checkpoint (`feat/full-integration`)
+
+To unify Ayushi's completed backend/agent branch (`feat/ai-agent-development@15f82d5`) with Vedant's accessible PWA frontend (`origin/feat/frontend-development@faf38a4`) without modifying either contributor's branch, an isolated integration branch (`feat/full-integration`) was created and verified:
+
+* **Frontend Agent Client (`frontend/agent-client.mjs`):** Implements `createAgentClient` with strictly in-memory bearer tokens, `/health/ready` and `/api/v1/agent/capabilities` probing, session lifecycle (`POST /sessions`, `POST /analyze`, `POST /followup`, `POST /sessions/{id}/clear`, `DELETE /sessions/{id}`), monotonic `revision` tracking, explicit 30-second idempotent `retryLast()`, `409` conflict reconciliation, `401` session reset, `Accept-Language` localization, `503 agent_disabled` fallback guidance, and script-preserving verbatim OCR routing via `documentSpeech()`.
+* **Accessible UI & Upload Integration (`frontend/index.html`, `frontend/camera.js`, `frontend/assistant.mjs`, `frontend/styles.css`, `frontend/api-client.mjs`):** Added an accessible **Upload Photo** fallback (`JPEG`/`PNG`/`WebP`, `<= 10 MiB`) for environments without camera permission, a live **Backend** readiness/capability status indicator and **Settings → Backend connection** configurator (defaulting to `http://127.0.0.1:8000` while preserving `DEFAULT_API_BASE_URL = "http://127.0.0.1:8001"` for Vedant's existing unit tests), and the **Conversational AI Assistant** panel (`#assistant-panel`).
+* **Local Launch Tooling (`scripts/serve_frontend.py`, `scripts/run_full_app_local.sh`, `docs/DEMO_GUIDE.md`):** Added a no-DNS-stall local static server with explicit `.mjs` MIME typing and a single-command full-stack launch script with clean `SIGINT`/`SIGTERM` shutdown.
+* **Verified Test & E2E Counts on `feat/full-integration`:**
+  * Backend + Agent full regression suite (`~/.venvs/visionassistant-agent`): **`1,164 passed, 0 failed`**
+  * Core backend suite (`.venv`): **`295 passed, 0 failed`**
+  * Frontend unit tests (`node --experimental-vm-modules --test frontend/tests/*.test.mjs`): **`94 passed, 0 failed`** (`84` Vedant baseline + `10` new agent integration tests)
+  * Live real-model integrated HTTP + CORS E2E (real YOLO11n + real Tesseract OCR, `MODEL_WARMUP=true`, `AGENT_ENABLED=true`): **`15/15 PASS`** (`1.54 s` warm startup, `40 ms` YOLO detection, `52 ms` OCR, `28 ms` compound agent analyze, `4 ms` evidence-based follow-up)
+  * Remaining manual verification: live browser webcam capture, live microphone Web Speech API recognition, and physical screen-reader (VoiceOver/NVDA) testing.

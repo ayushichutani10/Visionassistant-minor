@@ -9,6 +9,7 @@ import pytest
 
 from backend.app.agent.config import AgentSettings
 from backend.app.main import create_app
+from backend.tests.agent.test_graph import native  # noqa: F401
 
 pytestmark = pytest.mark.anyio
 
@@ -45,8 +46,7 @@ async def test_b7_cors_preflight_allows_accept_language_and_agent_headers(origin
                     assert header in allowed
 
 
-async def test_b7_full_agent_lifecycle_idempotency_conflict_clear_delete(mock_ocr, mock_detector):
-    mock_ocr.read_lines.return_value = [("EXP 31 Dec 2030", 0.96, (4, 4, 56, 20))]
+async def test_b7_full_agent_lifecycle_idempotency_conflict_clear_delete(native):
     app = create_app(AgentSettings(enabled=True))
     async with app.router.lifespan_context(app):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:

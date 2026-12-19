@@ -12,6 +12,10 @@ const cameraControls = {
   capture: document.querySelector("#camera-capture"),
   retake: document.querySelector("#camera-retake")
 };
+const cameraUploadButton = document.querySelector("#camera-upload-button");
+const cameraUploadInput = document.querySelector("#camera-upload");
+const ALLOWED_UPLOAD_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 const preferredCamera = { facingMode: { ideal: "environment" } };
 const cameraErrors = {
@@ -371,9 +375,52 @@ const cameraActions = {
   capture: showCapturedImage,
   retake: () => {
     releaseCapturedImage();
+    if (!cameraStream) {
+      setCameraState("off", "Camera off", "Photo cleared. Select Start Camera or Upload Photo to choose a new image.", "off");
+      return;
+    }
     return startCamera({ resuming: true });
   }
 };
+
+function loadUploadedPhoto(file) {
+  if (!file) return false;
+  if (file.type && !ALLOWED_UPLOAD_TYPES.has(file.type)) {
+    setCameraState(capturedImageBlob ? "review" : "off", "Unsupported image",
+      "Unsupported file format. Please upload a JPEG, PNG, or WebP photo.", "unsupportedUpload");
+    return false;
+  }
+  if (file.size === 0) {
+    setCameraState(capturedImageBlob ? "review" : "off", "Empty image",
+      "The selected file is empty. Please choose another photo.", "emptyUpload");
+    return false;
+  }
+  if (file.size > MAX_UPLOAD_BYTES) {
+    setCameraState(capturedImageBlob ? "review" : "off", "Image too large",
+      "The selected photo exceeds the 10 MB limit. Please choose a smaller image.", "oversizedUpload");
+    return false;
+  }
+  cameraRequest?.abort();
+  releaseCameraStream();
+  const imageUrl = URL.createObjectURL(file);
+  if (capturedImageUrl) URL.revokeObjectURL(capturedImageUrl);
+  capturedImageBlob = file;
+  capturedImageUrl = imageUrl;
+  cameraImage.src = imageUrl;
+  document.dispatchEvent(new CustomEvent("visionassistant:image", { detail: file }));
+  setCameraState("review", "Photo uploaded",
+    "Photo uploaded and ready for analysis. Choose a quick action or ask the AI assistant.", "captured");
+  return true;
+}
+
+if (cameraUploadButton && cameraUploadInput) {
+  cameraUploadButton.addEventListener("click", () => cameraUploadInput.click());
+  cameraUploadInput.addEventListener("change", () => {
+    const file = cameraUploadInput.files?.[0];
+    cameraUploadInput.value = "";
+    if (file) loadUploadedPhoto(file);
+  });
+}
 async function runCameraControl(action) {
   if (cameraControls[action]?.getAttribute("aria-disabled") !== "false") {
     return false;
