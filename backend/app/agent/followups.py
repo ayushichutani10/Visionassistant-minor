@@ -10,10 +10,10 @@ CLEAR = {"forget the previous image", "forget this image", "पिछली त�
 RESET = {"start a new conversation", "नई बातचीत शुरू करो", "புதிய உரையாடலைத் தொடங்கு"}
 REPEAT = {"tell me again", "repeat", "say that again", "repeat that", "again", "फिर से बताओ",
           "दोबारा बताओ", "மீண்டும் சொல்லுங்கள்", "மீண்டும் சொல்"}
-LANGUAGES = {"say it in hindi": "hi", "हिंदी में बताओ": "hi", "हिन्दी में बताओ": "hi",
-             "say it in tamil": "ta", "தமிழில் சொல்லுங்கள்": "ta", "தமிழில் சொல்": "ta",
-             "say it in english": "en", "in english": "en"}
-READ = {"read it again", "what does it say", "read this label", "read it", "read this",
+LANGUAGES = {"say it in hindi": "hi", "tell me in hindi": "hi", "हिंदी में बताओ": "hi", "हिन्दी में बताओ": "hi",
+             "say it in tamil": "ta", "tell me in tamil": "ta", "தமிழில் சொல்லுங்கள்": "ta", "தமிழில் சொல்": "ta",
+             "say it in english": "en", "tell me in english": "en", "in english": "en"}
+READ = {"read it again", "read that again", "what does it say", "read this label", "read it", "read this",
         "read this sign", "read the text", "read that", "read text", "what does this say",
         "what does that say", "क्या लिखा है", "தமிழ் எழுத்தைப் படி",
         "read the previous image", "what does the previous image say", "फिर से पढ़ो", "इसे पढ़ो",

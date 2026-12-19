@@ -10,6 +10,7 @@ from ..language import COUNT_WORDS, ROUTER_GUIDANCE, Language, message
 from ..schemas import DetectionResult
 from ..services.detection import _describe
 from ..services.expiry import spoken_expiry
+from ..services.visual_intelligence import describe_scene_evidence, has_uncertain_objects
 from .execution_models import (
     DetectionObservation, ExpiryObservation, OCRObservation, StepExecution,
 )
@@ -85,7 +86,7 @@ def aggregate(steps: tuple[StepExecution, ...]) -> tuple[Evidence, ...]:
         elif step.status == "no_result":
             assessment = "empty"
         elif (step.status == "clarification_required" or obs.warnings or
-              isinstance(obs, DetectionObservation) and any(o.confidence < .5 for o in obs.data.objects)):
+              isinstance(obs, DetectionObservation) and has_uncertain_objects(obs.data.objects)):
             assessment = "uncertain"
         else:
             assessment = "observed"
@@ -96,6 +97,8 @@ def aggregate(steps: tuple[StepExecution, ...]) -> tuple[Evidence, ...]:
 def _objects(data: DetectionResult, lang: Language) -> str:
     if not data.objects:
         return message(lang, "objects_empty")
+    if has_uncertain_objects(data.objects):
+        return describe_scene_evidence(data.objects, lang)
     if lang == "en":
         return _describe(data.objects)
     groups = Counter((obj.label, obj.position) for obj in data.objects)
@@ -118,7 +121,7 @@ def compose(language: Language, status: Status, *, goal: Goal | None = None,
         obs = item.step.observation
         if obs:
             warnings.extend(w.code for w in obs.warnings)
-            if isinstance(obs, DetectionObservation) and any(o.confidence < .5 for o in obs.data.objects):
+            if isinstance(obs, DetectionObservation) and has_uncertain_objects(obs.data.objects):
                 warnings.append("objects_uncertain")
     recapture = None
 

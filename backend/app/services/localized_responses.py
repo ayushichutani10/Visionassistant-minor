@@ -7,6 +7,7 @@ from ..language import COMMON_MESSAGES, COUNT_WORDS, Language, message
 from ..schemas import CurrencyResult, ExpiryResult, ImageQuality, OCRResult, ServiceResult
 from .currency import spoken_currency
 from .expiry import spoken_expiry
+from .visual_intelligence import describe_scene_evidence, has_uncertain_objects
 
 
 def _local_warnings(warnings, language: Language):
@@ -24,6 +25,8 @@ def _objects(result: ServiceResult, language: Language) -> str:
     objects = result.result["objects"]
     if not objects:
         return message(language, "objects_empty")
+    if has_uncertain_objects(objects):
+        return describe_scene_evidence(objects, language)
     sentences = []
     if language == "en":
         sentences.append(result.spoken_response)
@@ -38,8 +41,6 @@ def _objects(result: ServiceResult, language: Language) -> str:
             ))
         if len(groups) > 4:
             sentences.append(message(language, "objects_more"))
-    if result.confidence is not None and result.confidence < 0.50:
-        sentences.insert(0, message(language, "objects_uncertain"))
     return " ".join(sentences)
 
 
