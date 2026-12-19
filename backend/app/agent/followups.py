@@ -36,7 +36,8 @@ def resolve(req: PlannerContext, preference, previous, fresh: bool, replaced: bo
     # Inspect the words independently. An explicit mode otherwise masks
     # currency, privacy commands and questions about the current scene.
     route = plan_route("auto", req.query)
-    language = req.language or preference or inferred_language(route.language)
+    inferred = inferred_language(route.language) if route.language in {"en", "hi", "ta", "hinglish", "tanglish"} else None
+    language = req.language or (inferred if fresh and inferred is not None else None) or preference or inferred_language(route.language)
     language = req.language or LANGUAGES.get(text) or language
     action = None
     query = req.query
@@ -75,7 +76,9 @@ def resolve(req: PlannerContext, preference, previous, fresh: bool, replaced: bo
     elif not fresh and route.selected_service == "detection":
         # A question about the current surroundings requires a fresh capture.
         action = "missing"
-    elif not fresh and (route.selected_service in {"ocr", "expiry"} and text not in READ
-                        or route.reason == "conflicting_intents"):
+    elif not fresh and (
+        route.reason == "conflicting_intents"
+        or (previous is not None and route.selected_service in {"ocr", "expiry"} and text not in READ)
+    ):
         action = "clarify"
     return req.model_copy(update={"language": language, "query": query}), action

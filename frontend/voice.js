@@ -53,6 +53,8 @@ let session = null;
 let utterance = null;
 let leaving = false;
 let cameraCommand = null;
+let naturalQuery = null;
+let lastAssistantSpeech = null;
 let narratingAnalysisCapture = false;
 let speechTimer;
 let speechDeadline;
@@ -80,7 +82,7 @@ function setOperation(message = "") {
 }
 
 function scheduleRestart() {
-  if (hands.active && !session && !pendingStart && !cameraCommand && !imageAnalysis.busy && !utterance &&
+  if (hands.active && !session && !pendingStart && !cameraCommand && !naturalQuery && !imageAnalysis.busy && !utterance &&
       !leaving && !document.hidden) hands.schedule();
 }
 
@@ -99,7 +101,7 @@ function setMicrophoneState(message, error = false) {
 }
 
 function updateVoiceControls() {
-  const busy = Boolean(session || pendingStart || hands.active || cameraCommand || imageAnalysis.busy);
+  const busy = Boolean(session || pendingStart || hands.active || cameraCommand || naturalQuery || imageAnalysis.busy);
   const disabled = String(leaving || !Recognition || !window.isSecureContext || busy);
   const stopDisabled = String((!session || session.stopping) && !hands.active && !pendingStart);
   startButton.setAttribute("aria-disabled", disabled);
@@ -343,6 +345,19 @@ function playAnalysisResult(result, { documentOnly = false, automaticRequest = f
 }
 
 function repeatResult(mode = outputMode()) {
+  if (lastAssistantSpeech) {
+    const played = narrateResult(lastAssistantSpeech.text, {
+      lang: lastAssistantSpeech.lang ?? playbackLocale(mode),
+      segments: lastAssistantSpeech.segments,
+      kind: "assistant-reply"
+    });
+    if (!played) {
+      setVoiceStatus(session
+        ? "Microphone active. Stop listening before playing the result."
+        : "Microphone off. Speech playback is unavailable. The current reply is in the AI Assistant panel.");
+    }
+    return;
+  }
   const result = getActiveAnalysisResult();
   if (result?.state === "processing") return;
   const played = result ? playAnalysisResult(result) : narrateResult(resultSpeech(
@@ -420,7 +435,7 @@ function runNavigation(intent, mode) {
 }
 
 export async function runVoiceCommand(command, mode = outputMode()) {
-  if (session || leaving || cameraCommand) {
+  if (session || leaving || cameraCommand || naturalQuery) {
     return false;
   }
   const intents = Array.isArray(command) ? command : [command];
@@ -546,6 +561,58 @@ function finishListening(current) {
       void runVoiceCommand(intents, mode).finally(scheduleRestart);
       return;
     }
+    const queryController = new AbortController();
+    const queryEvent = new CustomEvent("visionassistant:voice-query", {
+      cancelable: true,
+      detail: {
+        transcript: current.transcript,
+        normalized,
+        mode,
+        signal: queryController.signal,
+        setStatus(message, error = false) {
+          setVoiceStatus(`Microphone off. ${message}`, error);
+        },
+        setOperation(message = "") {
+          setOperation(message);
+        },
+        cue(type) {
+          cue(type);
+        },
+        speak(text, { lang, segments, onFinished } = {}) {
+          lastAssistantSpeech = { text, lang: lang ?? playbackLocale(mode), segments };
+          const hasVoiceList = (synthesis?.getVoices?.()?.length ?? 0) > 0;
+          return speakText(text, {
+            lang: lang ?? playbackLocale(mode),
+            segments,
+            kind: "assistant-reply",
+            requireVoice: hasVoiceList,
+            onFinished
+          });
+        },
+        async capturePhoto() {
+          if (queryController.signal.aborted) return { code: "aborted", message: "Capture cancelled." };
+          return runVoiceCameraAction("capture", queryController.signal);
+        },
+        accept(promise) {
+          naturalQuery = queryController;
+          hands.commandReceived();
+          cue("recognized");
+          updateVoiceControls();
+          Promise.resolve(promise).finally(() => {
+            if (naturalQuery === queryController) {
+              naturalQuery = null;
+              setOperation();
+              updateVoiceControls();
+              scheduleRestart();
+            }
+          });
+        }
+      }
+    });
+    document.dispatchEvent(queryEvent);
+    if (queryEvent.defaultPrevented) {
+      return;
+    }
     hands.commandReceived();
     cue("error");
     setMicrophoneState("Microphone off. Command not recognized. Try again or open Voice command help.", true);
@@ -594,7 +661,7 @@ function endListening(message = "Listening stopped.", { immediate = false } = {}
 }
 
 function beginListening(automatic = false) {
-  if (session || cameraCommand || imageAnalysis.busy || pendingStart || !Recognition || !window.isSecureContext ||
+  if (session || cameraCommand || naturalQuery || imageAnalysis.busy || pendingStart || !Recognition || !window.isSecureContext ||
       leaving || document.hidden || (automatic && !hands.active)) return;
   if (automatic && (utterance || synthesis?.speaking || synthesis?.pending)) {
     if (!utterance) endListening("Speech playback is still active. Start Hands-Free Session manually to continue.");
@@ -616,7 +683,7 @@ function beginListening(automatic = false) {
 
 function startRecognition(automatic) {
   if (session || leaving || document.hidden || (automatic && !hands.active)) return;
-  if (cameraCommand || imageAnalysis.busy) {
+  if (cameraCommand || naturalQuery || imageAnalysis.busy) {
     updateVoiceControls();
     return;
   }
@@ -704,7 +771,7 @@ function startRecognition(automatic) {
 }
 
 function startListening() {
-  if (session || cameraCommand || imageAnalysis.busy || pendingStart || hands.active || !Recognition ||
+  if (session || cameraCommand || naturalQuery || imageAnalysis.busy || pendingStart || hands.active || !Recognition ||
       !window.isSecureContext || leaving || document.hidden) return;
   stopSpeaking();
   feedback.unlock();
@@ -842,6 +909,7 @@ document.addEventListener("visionassistant:camera", event => {
   } else document.querySelector("#camera-announcement").textContent = "";
 });
 document.addEventListener("visionassistant:result", event => {
+  lastAssistantSpeech = null;
   const { state, managed } = event.detail;
   if (state === "processing") {
     cue("processing");
@@ -860,6 +928,8 @@ function cleanUpSpeech(message) {
   endListening(message, { immediate: true });
   cameraCommand?.abort();
   cameraCommand = null;
+  naturalQuery?.abort();
+  naturalQuery = null;
   narratingAnalysisCapture = false;
   setOperation();
   stopSpeaking();

@@ -325,7 +325,7 @@ export function createAgentClient({
     lastTurn = turnRecord;
 
     const headers = { Authorization: `Bearer ${session.token}` };
-    const acceptLang = acceptLanguageHeader(turnRecord.payload.language);
+    const acceptLang = acceptLanguageHeader(turnRecord.payload.acceptLanguage ?? turnRecord.payload.language);
     if (acceptLang) headers["Accept-Language"] = acceptLang;
 
     let path;
@@ -476,7 +476,7 @@ export function createAgentClient({
       return this.getSessionInfo();
     },
 
-    async analyze({ image, query, mode = "auto", language, ocrLanguages, signal, timeoutMs: requestTimeoutMs = timeoutMs } = {}) {
+    async analyze({ image, query, mode = "auto", language, acceptLanguage, ocrLanguages, signal, timeoutMs: requestTimeoutMs = timeoutMs } = {}) {
       if (!(image instanceof Blob) || image.size === 0) {
         throw new AgentClientError("invalid_request", { message: "Capture or upload a photo before asking about it." });
       }
@@ -491,37 +491,39 @@ export function createAgentClient({
       }
       const cleanQuery = checkQuery(query);
       const cleanLang = normalizeLanguage(language);
+      const cleanAccept = normalizeLanguage(acceptLanguage ?? language);
       const cleanOcr = normalizeOcrLanguages(ocrLanguages);
       if (!session) {
-        await this.startSession({ signal, language: cleanLang });
+        await this.startSession({ signal, language: cleanAccept });
       }
       const turnRecord = {
         kind: "analyze",
         sessionId: session.id,
         requestId: generateUuidV4(uuid),
         expectedRevision: session.revision,
-        payload: { image, query: cleanQuery, mode, language: cleanLang, ocrLanguages: cleanOcr },
+        payload: { image, query: cleanQuery, mode, language: cleanLang, acceptLanguage: cleanAccept, ocrLanguages: cleanOcr },
         createdAt: now()
       };
       return executeTurn(turnRecord, { signal, requestTimeoutMs });
     },
 
-    async followup({ query, mode = "auto", language, ocrLanguages, signal, timeoutMs: requestTimeoutMs = timeoutMs } = {}) {
+    async followup({ query, mode = "auto", language, acceptLanguage, ocrLanguages, signal, timeoutMs: requestTimeoutMs = timeoutMs } = {}) {
       if (!ALLOWED_MODES.has(mode)) {
         throw new AgentClientError("invalid_request", { message: "Use auto, object, ocr, or expiry mode." });
       }
       const cleanQuery = checkQuery(query);
       const cleanLang = normalizeLanguage(language);
+      const cleanAccept = normalizeLanguage(acceptLanguage ?? language);
       const cleanOcr = normalizeOcrLanguages(ocrLanguages);
       if (!session) {
-        await this.startSession({ signal, language: cleanLang });
+        await this.startSession({ signal, language: cleanAccept });
       }
       const turnRecord = {
         kind: "followup",
         sessionId: session.id,
         requestId: generateUuidV4(uuid),
         expectedRevision: session.revision,
-        payload: { query: cleanQuery, mode, language: cleanLang, ocrLanguages: cleanOcr },
+        payload: { query: cleanQuery, mode, language: cleanLang, acceptLanguage: cleanAccept, ocrLanguages: cleanOcr },
         createdAt: now()
       };
       return executeTurn(turnRecord, { signal, requestTimeoutMs });
