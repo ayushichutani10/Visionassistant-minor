@@ -21,7 +21,7 @@ from PIL import Image
 
 from ..coco_labels import COCO_LABELS
 from ..language import COUNT_WORDS, Language, message
-from ..schemas import DetectedObject
+from ..schemas import BoundingBox, DetectedObject, DetectionResult, ImageDimensions
 
 CertaintyTier = Literal["confident", "possible", "uncertain"]
 
@@ -197,6 +197,55 @@ def describe_scene_evidence(
                 "though I am not sure."
             )
     return " ".join(sentences)
+
+
+def describe_relative_size(box: BoundingBox, image_size: ImageDimensions) -> Literal["large", "medium", "small"]:
+    """Estimate image-relative object size from bounding-box area (never physical distance)."""
+    frame_area = max(1, image_size.width * image_size.height)
+    box_area = max(0.0, (box.x_max - box.x_min) * (box.y_max - box.y_min))
+    ratio = box_area / frame_area
+    if ratio >= 0.22:
+        return "large"
+    if ratio >= 0.05:
+        return "medium"
+    return "small"
+
+
+def describe_detailed_scene(
+    result: DetectionResult,
+    language: Language = "en",
+    visible_text: str | None = None,
+) -> str:
+    """Produce a richer spatial + image-relative scene description grounded strictly in detections and optional OCR."""
+    base = describe_scene_evidence(result.objects, language)
+    if not result.objects:
+        if visible_text and visible_text.strip():
+            return f"{base}\n{visible_text.strip()}"
+        return base
+
+    extras: list[str] = []
+    primary = result.objects[0]
+    if assess_object_certainty(primary.label, primary.confidence) == "confident":
+        rel_size = describe_relative_size(primary.bounding_box, result.image_size)
+        if rel_size == "large":
+            local_label = COCO_LABELS.get(primary.label, {}).get(language, primary.label)
+            if language == "hi":
+                extras.append(f"फ्रेम में सबसे प्रमुख वस्तु {local_label} है।")
+            elif language == "ta":
+                extras.append(f"படத்தில் மிகப் பெரியதாகத் தெரிவது {local_label}.")
+            else:
+                extras.append(f"The {primary.label} takes up a large portion of the frame.")
+
+    if visible_text and visible_text.strip():
+        snippet = " ".join(visible_text.strip().splitlines()[:3])
+        if language == "hi":
+            extras.append(f"वस्तु पर छपा टेक्स्ट: {snippet}")
+        elif language == "ta":
+            extras.append(f"பொருளில் அச்சிடப்பட்ட உரை: {snippet}")
+        else:
+            extras.append(f"Visible printed text: {snippet}")
+
+    return " ".join([base, *extras])
 
 
 @dataclass(frozen=True)

@@ -138,7 +138,7 @@ def compose(language: Language, status: Status, *, goal: Goal | None = None,
     elif status == "image_required":
         say(phrase("image"))
     elif status == "clarification_required" and not evidence:
-        say(phrase("choose"))
+        say(phrase("capabilities") if clarification == "help" else phrase("choose"))
     elif status == "unavailable":
         if error == "execution_busy":
             say(message(language, "service_busy"))

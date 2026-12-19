@@ -41,7 +41,7 @@ _DATES = re.compile(
 _RELATIVE = re.compile(
     r"^[\s:.,-]*(?:within\s+)?(?P<amount>\d{1,5})\s*"
     r"(?P<unit>days?|weeks?|months?|years?)\s+(?:from|of|after)\s+"
-    r"(?P<reference>manufactur(?:e|ing|ed)|mfg|pack(?:ing|ed))(?!\w)", re.IGNORECASE,
+    r"(?:the\s+)?(?:date\s+of\s+)?(?P<reference>manufactur(?:e|ing|ed)|mfg|pack(?:aging|ing|ed)|pkd)(?!\w)", re.IGNORECASE,
 )
 _GAP = re.compile(r"^[\s:;,\.=-]*$")
 _DATE_LIST_GAP = re.compile(r"^[\s:;,\.=&-]*(?:(?:or|and)[\s:;,\.=&-]*)?$", re.IGNORECASE)
@@ -202,7 +202,8 @@ def _relative_candidate(classification, text, match, score, candidates, floor) -
         return result(issue="low_ocr_confidence")
     if match is None or int(match["amount"]) < 1:
         return result(issue="unreadable_duration")
-    kind = "packaging" if match["reference"].lower().startswith("pack") else "manufacturing"
+    ref_lower = match["reference"].lower()
+    kind = "packaging" if ref_lower.startswith(("pack", "pkd")) else "manufacturing"
     references = [candidate for candidate in candidates if candidate.classification == kind]
     distinct = {candidate.normalized_date for candidate in references if not candidate.issue}
     if len(distinct) > 1:
