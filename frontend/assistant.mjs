@@ -5,29 +5,29 @@ import {
   BACKEND_URL_STORAGE_KEY,
   resolveConfiguredBackendUrl
 } from "./agent-client.mjs";
-
-const synthesis = globalThis.speechSynthesis;
-const Utterance = globalThis.SpeechSynthesisUtterance;
+import { createAssistantController, ASSISTANT_STATES } from "./assistant-controller.mjs";
+import { autoCaptureFrame, guidanceText } from "./auto-capture.mjs";
+import { createSpeechService, normalizeSpeechLocale } from "./speech-service.mjs";
 
 const LOCALIZED_VOICE_STATUS = {
   en: {
     processing: "Understanding your request.",
     capturing: "No photo captured yet. Starting the camera to take a photo for your request.",
-    captureFallback: "You can also select Upload Photo to choose an image.",
+    captureFallback: "You can also select Upload Photo in Manual Tools to choose an image.",
     offline: "Could not reach the assistant backend. Check that the server is running and try again.",
     disabledFallback: "Using single-photo analysis because the conversational assistant is disabled."
   },
   hi: {
     processing: "आपके अनुरोध को समझा जा रहा है।",
     capturing: "अभी कोई फोटो नहीं है। आपके अनुरोध के लिए कैमरा चालू किया जा रहा है।",
-    captureFallback: "आप फोटो अपलोड करने का विकल्प भी चुन सकते हैं।",
+    captureFallback: "आप मैनुअल टूल में फोटो अपलोड करने का विकल्प भी चुन सकते हैं।",
     offline: "सहायक सर्वर से संपर्क नहीं हो सका। कृपया सर्वर जाँचें और फिर प्रयास करें।",
     disabledFallback: "संवादात्मक सहायक बंद है, इसलिए एकल-फोटो विश्लेषण का उपयोग किया जा रहा है।"
   },
   ta: {
     processing: "உங்கள் கோரிக்கையைப் புரிந்துகொள்கிறேன்.",
     capturing: "இன்னும் படம் எடுக்கப்படவில்லை. உங்கள் கோரிக்கைக்காக கேமராவைத் தொடங்குகிறேன்.",
-    captureFallback: "நீங்கள் படத்தை பதிவேற்றும் விருப்பத்தையும் பயன்படுத்தலாம்.",
+    captureFallback: "கைமுறை கருவிகளில் படத்தை பதிவேற்றும் விருப்பத்தையும் பயன்படுத்தலாம்.",
     offline: "உதவியாளர் சேவையகத்தை அணுக முடியவில்லை. சேவையகம் இயங்குகிறதா எனச் சரிபார்த்து மீண்டும் முயலுங்கள்.",
     disabledFallback: "உரையாடல் உதவியாளர் முடக்கப்பட்டுள்ளது; ஒற்றை-பட பகுப்பாய்வைப் பயன்படுத்துகிறேன்."
   }
@@ -55,7 +55,7 @@ function selectedAcceptLanguage(overrideMode = null) {
 function inferStatusLanguage(transcript, fallbackLang = "en") {
   if (/\p{Script=Tamil}/u.test(transcript)) return "ta";
   if (/\p{Script=Devanagari}/u.test(transcript)) return "hi";
-  if (/\b(?:yah|yeh|ye|kya|hai|hain|mein|dikh|saamne|samne|likha|padho|batao|nahi|nahin)\b/i.test(transcript)) {
+  if (/\b(?:yah|yeh|ye|kya|hai|hain|mein|dikh|saamne|samne|likha|padho|batao|nahi|nahin|rakha|kab)\b/i.test(transcript)) {
     return "hi";
   }
   if (/\b(?:idhu|ithu|indha|intha|enna|irukku|iruku|padam|padathula|sollu|vaasi|padi)\b/i.test(transcript)) {
@@ -77,6 +77,33 @@ function selectedOcrProfile() {
   return document.querySelector("#ocr-profile")?.value || "en,hi,ta";
 }
 
+function isCameraVideoLive() {
+  const video = document.querySelector("#camera-video");
+  return Boolean(video && !video.hidden && video.srcObject && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0);
+}
+
+function enableVoiceFirstSpeechDefault() {
+  const mode = document.documentElement?.getAttribute?.("data-mode") ?? "voice";
+  if (mode !== "voice") return;
+  let savedExplicitOff = false;
+  try {
+    const raw = globalThis.localStorage?.getItem?.("visionassistant.speech");
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && Object.hasOwn(parsed, "automatic") && parsed.automatic === false) {
+        savedExplicitOff = true;
+      }
+    }
+  } catch {
+    // Storage unavailable; proceed with Voice First audio-on default.
+  }
+  const automaticBtn = document.querySelector("#speech-automatic");
+  if (!savedExplicitOff && automaticBtn) {
+    automaticBtn.setAttribute("aria-pressed", "true");
+    if (automaticBtn.lastElementChild) automaticBtn.lastElementChild.textContent = "On";
+  }
+}
+
 export function setupAssistant({
   client = agentClient,
   legacyClient = apiClient,
@@ -84,7 +111,11 @@ export function setupAssistant({
   autoProbe = true
 } = {}) {
   const panel = document.querySelector("#assistant-panel");
-  if (!panel) return null;
+  const companionHome = document.querySelector("#companion-home");
+  if (!panel && !companionHome) return null;
+
+  // Enable spoken responses by default in Voice First mode unless explicitly muted.
+  enableVoiceFirstSpeechDefault();
 
   const queryInput = document.querySelector("#assistant-query");
   const sendPhotoBtn = document.querySelector("#assistant-send-photo");
@@ -113,12 +144,108 @@ export function setupAssistant({
   const backendCheckBtn = document.querySelector("#backend-check");
   const backendReadinessStatus = document.querySelector("#backend-readiness-status");
 
+  // Phase R2 minimal Voice First home controls
+  const assistToggleBtn = document.querySelector("#assist-toggle");
+  const assistToggleLabel = document.querySelector("#assist-toggle-label");
+  const assistAskBtn = document.querySelector("#assist-ask");
+  const assistRepeatBtn = document.querySelector("#assist-repeat");
+  const assistAudioCheckBtn = document.querySelector("#assist-audio-check");
+  const assistPauseBtn = document.querySelector("#assist-pause");
+  const companionStateBadge = document.querySelector("#companion-state-badge");
+  const companionServiceNote = document.querySelector("#companion-service-note");
+  const companionCaptionText = document.querySelector("#companion-caption-text");
+  const companionPreviewBar = document.querySelector("#companion-preview-bar");
+  const companionLiveIndicator = document.querySelector("#companion-live-indicator");
+  const speechMuteBtn = document.querySelector("#speech-mute-toggle");
+  const manualDisclosure = document.querySelector("#manual-tools-disclosure");
+  const quickSetupLang = document.querySelector("#quick-setup-language");
+  const quickSetupAudio = document.querySelector("#quick-setup-audio");
+
   let busy = false;
   let agentAvailable = true;
-  let lastReply = null; // { result, speechSegments, speechLocale }
-  let lastAnalyzedPhoto = null; // { blob, sessionId, uploadedAt }
+  let lastReply = null;
+  let lastAnalyzedPhoto = null;
   let history = [];
-  let speechQueueToken = 0;
+
+  const speechService = createSpeechService({
+    getRate: selectedSpeechRate,
+    onBeforeSpeak: () => {
+      // Prevent self-recognition echo by stopping active mic if listening.
+      const stopMicBtn = document.querySelector("#voice-stop");
+      if (stopMicBtn && stopMicBtn.getAttribute("aria-disabled") === "false") {
+        stopMicBtn.click();
+      }
+    },
+    onStatusChange: state => {
+      if (!companionServiceNote) return;
+      if (state === "muted") companionServiceNote.textContent = "Audio muted";
+      else if (state === "speaking") companionServiceNote.textContent = "Speaking";
+      else if (state === "unavailable") companionServiceNote.textContent = "Screen-reader caption mode";
+      else companionServiceNote.textContent = "Audio ready";
+    }
+  });
+
+  function updateCompanionCaption(text, lang = "en-IN") {
+    if (!companionCaptionText || !text) return;
+    companionCaptionText.textContent = text;
+    companionCaptionText.lang = normalizeSpeechLocale(lang);
+  }
+
+  function syncDisclosureToMode() {
+    if (!manualDisclosure) return;
+    const mode = document.documentElement?.getAttribute?.("data-mode") ?? "voice";
+    manualDisclosure.open = mode !== "voice";
+  }
+
+  const controller = createAssistantController({
+    agentClient: client,
+    legacyClient,
+    speechService,
+    startCamera: async () => {
+      if (isCameraVideoLive()) return true;
+      if (typeof globalThis.startCamera === "function") {
+        return Boolean(await globalThis.startCamera());
+      }
+      const startBtn = document.querySelector("#camera-start");
+      if (startBtn && startBtn.getAttribute("aria-disabled") !== "true") {
+        startBtn.click();
+      }
+      return isCameraVideoLive();
+    },
+    stopCamera: () => {
+      if (typeof globalThis.stopCamera === "function") globalThis.stopCamera();
+    },
+    isCameraLive: isCameraVideoLive,
+    getCurrentPhoto: getPhoto,
+    getVideoElement: () => document.querySelector("#camera-video"),
+    getLanguage: () => selectedAcceptLanguage(),
+    getExplicitLanguage: selectedExplicitLanguage,
+    getOcrProfile: selectedOcrProfile,
+    isHapticsEnabled: () => {
+      const toggle = document.querySelector("#haptic-feedback");
+      return toggle ? toggle.checked !== false : true;
+    },
+    onStateChange: ({ state, label, active, detail }) => {
+      if (companionStateBadge) companionStateBadge.textContent = label;
+      if (assistToggleBtn) assistToggleBtn.setAttribute("aria-pressed", String(active));
+      if (assistToggleLabel) assistToggleLabel.textContent = active ? "Stop Assistance" : "Start Assistance";
+      if (companionPreviewBar) companionPreviewBar.hidden = !active;
+      if (companionLiveIndicator) {
+        companionLiveIndicator.textContent =
+          state === ASSISTANT_STATES.PAUSED ? "Live Vision paused" : "Live Vision observing";
+      }
+      if (assistPauseBtn) {
+        assistPauseBtn.textContent = state === ASSISTANT_STATES.PAUSED ? "Resume Observing" : "Pause Observing";
+      }
+      if (detail && [ASSISTANT_STATES.STARTING, ASSISTANT_STATES.CAMERA_GUIDANCE, ASSISTANT_STATES.RECOVERY].includes(state)) {
+        updateCompanionCaption(detail, selectedAcceptLanguage());
+      }
+    },
+    onReply: ({ text, speechLocale, language }) => {
+      updateCompanionCaption(text, speechLocale ?? language ?? "en-IN");
+      if (announcement) announcement.textContent = text;
+    }
+  });
 
   function applyBackendUrl(url, { persist = false } = {}) {
     const validated = validateBackendBaseUrl(url);
@@ -138,34 +265,7 @@ export function setupAssistant({
   }
 
   function stopSpeaking() {
-    speechQueueToken += 1;
-    try {
-      synthesis?.cancel?.();
-    } catch {
-      // Ignore browser synthesis errors.
-    }
-  }
-
-  function speakSegments(segments) {
-    if (!synthesis || !Utterance || !Array.isArray(segments) || !segments.length) return false;
-    stopSpeaking();
-    const token = speechQueueToken;
-    const rate = selectedSpeechRate();
-    const queue = segments.filter(seg => typeof seg?.text === "string" && seg.text.trim());
-    if (!queue.length) return false;
-
-    const speakAt = index => {
-      if (token !== speechQueueToken || index >= queue.length) return;
-      const item = queue[index];
-      const utterance = new Utterance(item.text);
-      if (item.lang) utterance.lang = item.lang;
-      utterance.rate = rate;
-      utterance.onend = () => speakAt(index + 1);
-      utterance.onerror = () => speakAt(index + 1);
-      synthesis.speak(utterance);
-    };
-    speakAt(0);
-    return true;
+    speechService.cancel("stopped");
   }
 
   function setStatus(text, { error = false, announce = true } = {}) {
@@ -230,6 +330,7 @@ export function setupAssistant({
       `${statusLabels[result.status] ?? "Reply ready"}${result.replayed ? " (replayed)" : ""}.`,
       { error: isErrorStatus, announce: false }
     );
+    updateCompanionCaption(result.response_text, speechLocale ?? "en-IN");
 
     if (responseBox) {
       responseBox.hidden = false;
@@ -286,7 +387,7 @@ export function setupAssistant({
 
     if (announcement) announcement.textContent = result.response_text;
     if (!skipOwnSpeech && isAutomaticSpeechEnabled() && !document.hidden) {
-      speakSegments(speechSegments);
+      void speechService.speak(speechSegments, { lang: speechLocale ?? "en-IN", priority: "high", allowRepeat: true });
     }
     updateSessionUI();
   }
@@ -297,12 +398,15 @@ export function setupAssistant({
         agentAvailable = false;
         if (capabilityNote) {
           capabilityNote.textContent =
-            "The conversational AI assistant is disabled on this server. Quick Actions above still work via /api/v1/analyze.";
+            "The conversational AI assistant is disabled on this server. Quick single-photo analysis remains available.";
         }
       }
       setStatus(error.message, { error: error.code !== "cancelled" });
+      updateCompanionCaption(error.message, selectedAcceptLanguage());
     } else {
-      setStatus("An unexpected error occurred while contacting the assistant.", { error: true });
+      const msg = "An unexpected error occurred while contacting the assistant.";
+      setStatus(msg, { error: true });
+      updateCompanionCaption(msg, selectedAcceptLanguage());
     }
     updateSessionUI();
   }
@@ -364,6 +468,18 @@ export function setupAssistant({
     }
     const query = detail.transcript.trim();
     if (!query) return;
+
+    // Handle natural spoken Stop Assistance / Pause / Resume controls immediately.
+    const lowered = query.toLowerCase();
+    if (/^(?:stop assistance|stop assistant|end assistance|band karo)$/i.test(lowered)) {
+      await controller.stopAssistance();
+      return;
+    }
+    if (/^(?:start assistance|begin assistance)$/i.test(lowered)) {
+      await controller.startAssistance();
+      return;
+    }
+
     if (queryInput) queryInput.value = query;
 
     const explicitLanguage = selectedExplicitLanguage();
@@ -374,9 +490,14 @@ export function setupAssistant({
     const ocrLanguages = selectedOcrProfile();
     const { signal } = detail;
 
+    // Pause Live Vision ambient updates while answering a direct user question.
+    const wasObserving = controller.isActive();
+    if (wasObserving) controller.pauseObservation();
     stopSpeaking();
     busy = true;
     setStatus(strings.processing, { announce: false });
+    updateCompanionCaption(strings.processing, statusLocale);
+    if (companionStateBadge) companionStateBadge.textContent = "Understanding";
     detail.setOperation(strings.processing);
     detail.setStatus(strings.processing);
     updateSessionUI();
@@ -384,7 +505,6 @@ export function setupAssistant({
     try {
       let currentPhoto = getPhoto();
 
-      // Core-only backend fallback (AGENT_ENABLED=false).
       if (!agentAvailable) {
         detail.setOperation(strings.disabledFallback);
         await runLegacyVoiceFallback({
@@ -403,7 +523,6 @@ export function setupAssistant({
 
       if (currentPhoto) {
         if (hasFreshAnalyzedPhoto(currentPhoto)) {
-          // Reuse cached session evidence when the same photo was already sent.
           turnKind = "followup";
           reply = await client.followup({
             query,
@@ -427,7 +546,6 @@ export function setupAssistant({
             markPhotoAnalyzed(currentPhoto);
           }
         } else {
-          // Photo is newly captured or uploaded — submit directly to /api/v1/agent/analyze.
           turnKind = "analyze";
           reply = await client.analyze({
             image: currentPhoto,
@@ -441,8 +559,6 @@ export function setupAssistant({
           markPhotoAnalyzed(currentPhoto);
         }
       } else {
-        // No photo held yet: ask backend first so non-visual, unsupported, disabled-currency,
-        // or negated commands do not unnecessarily activate the camera.
         turnKind = "followup";
         reply = await client.followup({
           query,
@@ -453,21 +569,25 @@ export function setupAssistant({
           signal
         });
 
-        if (reply.result.status === "image_required" && !signal.aborted && typeof detail.capturePhoto === "function") {
-          setStatus(strings.capturing, { announce: false });
-          detail.setOperation(strings.capturing);
-          detail.setStatus(strings.capturing);
-
-          const outcome = await detail.capturePhoto();
-          if (signal.aborted) return;
-
-          currentPhoto = getPhoto();
-          if (outcome?.code === "captured" && currentPhoto) {
-            setStatus(strings.processing, { announce: false });
-            detail.setOperation(strings.processing);
+        if (reply.result.status === "image_required" && !signal.aborted) {
+          // If live camera preview is already streaming (e.g. during Start Assistance / Live Vision),
+          // run quality-aware autoCaptureFrame with audible guidance!
+          if (isCameraVideoLive()) {
+            const capture = await autoCaptureFrame({
+              video: document.querySelector("#camera-video"),
+              language: statusLang,
+              signal,
+              onGuidance: ({ message }) => {
+                updateCompanionCaption(message, statusLocale);
+                detail.setStatus(message);
+                detail.speak(message, { lang: statusLocale });
+              }
+            });
+            if (signal.aborted) return;
+            updateCompanionCaption(guidanceText("captured", statusLang), statusLocale);
             turnKind = "analyze";
             reply = await client.analyze({
-              image: currentPhoto,
+              image: capture.blob,
               query,
               mode: "auto",
               language: explicitLanguage,
@@ -475,14 +595,40 @@ export function setupAssistant({
               ocrLanguages,
               signal
             });
-            markPhotoAnalyzed(currentPhoto);
-          } else {
-            const recovery = [outcome?.message, strings.captureFallback].filter(Boolean).join(" ");
-            setStatus(recovery, { error: true });
-            detail.cue("error");
-            detail.setStatus(recovery, true);
-            detail.speak(recovery, { lang: statusLocale });
-            return;
+            markPhotoAnalyzed(capture.blob);
+          } else if (typeof detail.capturePhoto === "function") {
+            setStatus(strings.capturing, { announce: false });
+            updateCompanionCaption(strings.capturing, statusLocale);
+            detail.setOperation(strings.capturing);
+            detail.setStatus(strings.capturing);
+
+            const outcome = await detail.capturePhoto();
+            if (signal.aborted) return;
+
+            currentPhoto = getPhoto();
+            if (outcome?.code === "captured" && currentPhoto) {
+              setStatus(strings.processing, { announce: false });
+              detail.setOperation(strings.processing);
+              turnKind = "analyze";
+              reply = await client.analyze({
+                image: currentPhoto,
+                query,
+                mode: "auto",
+                language: explicitLanguage,
+                acceptLanguage,
+                ocrLanguages,
+                signal
+              });
+              markPhotoAnalyzed(currentPhoto);
+            } else {
+              const recovery = [outcome?.message, strings.captureFallback].filter(Boolean).join(" ");
+              setStatus(recovery, { error: true });
+              updateCompanionCaption(recovery, statusLocale);
+              detail.cue("error");
+              detail.setStatus(recovery, true);
+              detail.speak(recovery, { lang: statusLocale });
+              return;
+            }
           }
         }
       }
@@ -492,10 +638,12 @@ export function setupAssistant({
       const ok = ["completed", "partial"].includes(reply.result.status);
       detail.cue(ok ? "success" : "error");
       detail.setStatus(reply.result.response_text, !ok && ["error", "unavailable", "timeout"].includes(reply.result.status));
-      detail.speak(reply.result.response_text, {
-        lang: reply.speechLocale,
-        segments: reply.speechSegments
-      });
+      if (!speechService.isMuted()) {
+        detail.speak(reply.result.response_text, {
+          lang: reply.speechLocale,
+          segments: reply.speechSegments
+        });
+      }
     } catch (error) {
       if (signal.aborted || (error instanceof AgentClientError && error.code === "cancelled")) {
         return;
@@ -523,10 +671,15 @@ export function setupAssistant({
         : (error?.message || strings.offline);
       detail.cue("error");
       detail.setStatus(spokenError, true);
-      detail.speak(spokenError, { lang: statusLocale });
+      if (!speechService.isMuted()) detail.speak(spokenError, { lang: statusLocale });
     } finally {
       busy = false;
       updateSessionUI();
+      if (wasObserving && controller.isActive()) {
+        controller.resumeObservation();
+      } else if (companionStateBadge && !controller.isActive()) {
+        companionStateBadge.textContent = "Ready";
+      }
     }
   }
 
@@ -553,7 +706,10 @@ export function setupAssistant({
       if (capabilityNote) {
         capabilityNote.textContent = caps.enabled
           ? `Connected to ${url}. Supports English, Hindi, Tamil, Hinglish, and Tanglish OCR, object detection, expiry checking, and voice follow-ups. Currency recognition is currently disabled.`
-          : `Connected to ${url}, but AGENT_ENABLED is false. Use Quick Actions above for single-photo analysis.`;
+          : `Connected to ${url}, but AGENT_ENABLED is false. Single-photo analysis remains available.`;
+      }
+      if (companionServiceNote && !speechService.isMuted()) {
+        companionServiceNote.textContent = readyRes.body.ready ? "Ready · Audio on" : "Warming up…";
       }
     } catch (error) {
       const msg = error instanceof AgentClientError
@@ -563,6 +719,7 @@ export function setupAssistant({
       if (backendReadinessStatus) {
         backendReadinessStatus.textContent = `Could not reach ${url}. Start the local backend server or update the URL above.`;
       }
+      if (companionServiceNote) companionServiceNote.textContent = "Server offline";
     }
     updateSessionUI();
   }
@@ -603,6 +760,94 @@ export function setupAssistant({
     }
   }
 
+  // Primary Voice First Home Screen listeners
+  assistToggleBtn?.addEventListener("click", async () => {
+    if (controller.isActive()) {
+      await controller.stopAssistance();
+    } else {
+      await controller.startAssistance();
+    }
+  });
+
+  assistAskBtn?.addEventListener("click", () => {
+    if (controller.isActive()) controller.pauseObservation();
+    stopSpeaking();
+    const micBtn = document.querySelector("#microphone");
+    if (micBtn && micBtn.getAttribute("aria-disabled") !== "true") {
+      micBtn.click();
+    } else {
+      // If speech recognition is unsupported in this browser, open manual tools and focus query input.
+      if (manualDisclosure) manualDisclosure.open = true;
+      queryInput?.focus();
+      const msg = "Speech recognition is unavailable in this browser. Type your question in the text box or upload a photo.";
+      updateCompanionCaption(msg, selectedAcceptLanguage());
+      void speechService.speak(msg, { lang: normalizeSpeechLocale(selectedAcceptLanguage()), priority: "high" });
+    }
+  });
+
+  assistRepeatBtn?.addEventListener("click", async () => {
+    if (lastReply?.speechSegments?.length) {
+      await speechService.speak(lastReply.speechSegments, {
+        lang: lastReply.speechLocale ?? "en-IN",
+        priority: "high",
+        allowRepeat: true
+      });
+      return;
+    }
+    await controller.repeatLastResponse();
+  });
+
+  async function runAudioDiagnostic() {
+    const lang = selectedAcceptLanguage();
+    const diag = await speechService.runStartupDiagnostic(lang);
+    const note = diag.spoken
+      ? `Audio diagnostic finished (${diag.voiceName ?? diag.locale}).`
+      : "Speech synthesis is unavailable or blocked. Captions and screen-reader announcements remain active.";
+    if (companionServiceNote) companionServiceNote.textContent = diag.spoken ? "Audio verified" : "Caption mode";
+    updateCompanionCaption(note, diag.locale);
+  }
+
+  assistAudioCheckBtn?.addEventListener("click", () => void runAudioDiagnostic());
+  quickSetupAudio?.addEventListener("click", () => void runAudioDiagnostic());
+
+  quickSetupLang?.addEventListener("change", () => {
+    const chosen = quickSetupLang.value;
+    const recSelect = document.querySelector("#speech-language");
+    const outSelect = document.querySelector("#speech-output");
+    if (chosen === "ta-IN") {
+      if (outSelect) {
+        outSelect.value = "ta-IN";
+        outSelect.dispatchEvent(new Event("change"));
+      }
+    } else if (recSelect) {
+      recSelect.value = chosen;
+      recSelect.dispatchEvent(new Event("change"));
+      if (outSelect) {
+        outSelect.value = "follow";
+        outSelect.dispatchEvent(new Event("change"));
+      }
+    }
+    void runAudioDiagnostic();
+  });
+
+  assistPauseBtn?.addEventListener("click", () => {
+    if (controller.getState() === ASSISTANT_STATES.PAUSED) controller.resumeObservation();
+    else controller.pauseObservation();
+  });
+
+  speechMuteBtn?.addEventListener("click", () => {
+    const nextMuted = !speechService.isMuted();
+    speechService.setMuted(nextMuted);
+    speechMuteBtn.setAttribute("aria-pressed", String(nextMuted));
+    speechMuteBtn.textContent = nextMuted ? "Audio Muted" : "Audio On";
+    const automaticBtn = document.querySelector("#speech-automatic");
+    if (automaticBtn) {
+      automaticBtn.setAttribute("aria-pressed", String(!nextMuted));
+      if (automaticBtn.lastElementChild) automaticBtn.lastElementChild.textContent = nextMuted ? "Off" : "On";
+    }
+  });
+
+  // Secondary / manual controls listeners
   sendPhotoBtn?.addEventListener("click", () => void runTurn("analyze"));
   sendFollowupBtn?.addEventListener("click", () => void runTurn("followup"));
 
@@ -619,8 +864,11 @@ export function setupAssistant({
 
   speakBtn?.addEventListener("click", () => {
     if (!lastReply?.speechSegments?.length) return;
-    const started = speakSegments(lastReply.speechSegments);
-    if (!started) setStatus("Speech synthesis is unavailable in this browser.");
+    void speechService.speak(lastReply.speechSegments, {
+      lang: lastReply.speechLocale ?? "en-IN",
+      priority: "high",
+      allowRepeat: true
+    });
   });
 
   stopSpeechBtn?.addEventListener("click", () => {
@@ -713,11 +961,14 @@ export function setupAssistant({
 
   backendCheckBtn?.addEventListener("click", () => void probeBackend());
 
-  // Listen for natural-language voice transcripts not matched by local control aliases.
   document.addEventListener("visionassistant:voice-query", event => {
     if (!event?.detail?.transcript?.trim()) return;
     event.preventDefault();
     event.detail.accept(handleVoiceQuery(event.detail));
+  });
+
+  document.addEventListener("visionassistant:preferences", () => {
+    syncDisclosureToMode();
   });
 
   document.addEventListener("visionassistant:image", event => {
@@ -727,14 +978,32 @@ export function setupAssistant({
   });
 
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) stopSpeaking();
+    if (document.hidden) {
+      stopSpeaking();
+      if (controller.isActive()) controller.pauseObservation();
+    }
   });
   globalThis.addEventListener?.("pagehide", () => {
     stopSpeaking();
     client.cancel();
+    if (controller.isActive()) void controller.stopAssistance({ announce: false });
   });
 
-  // Align both legacy Quick Actions and conversational AI Assistant to the configured backend URL.
+  // Direct Voice First mobile shortcut launch (?launch=voice or ?launch=live)
+  try {
+    const launchParam = new URLSearchParams(globalThis.location?.search ?? "").get("launch");
+    if (launchParam === "voice" || launchParam === "live") {
+      assistToggleBtn?.focus?.();
+      updateCompanionCaption(
+        "VisionAssistant opened in direct Voice First launch mode. Tap Start Assistance to activate camera and audio.",
+        selectedAcceptLanguage()
+      );
+    }
+  } catch {
+    // Ignore malformed query string.
+  }
+
+  syncDisclosureToMode();
   const initialUrl = resolveConfiguredBackendUrl();
   applyBackendUrl(initialUrl, { persist: false });
   if (autoProbe) void probeBackend();
@@ -743,10 +1012,12 @@ export function setupAssistant({
     probeBackend,
     applyBackendUrl,
     stopSpeaking,
-    handleVoiceQuery
+    handleVoiceQuery,
+    controller,
+    speechService
   };
 }
 
-if (typeof document !== "undefined" && document.querySelector?.("#assistant-panel")) {
+if (typeof document !== "undefined" && (document.querySelector?.("#assistant-panel") || document.querySelector?.("#companion-home"))) {
   setupAssistant();
 }

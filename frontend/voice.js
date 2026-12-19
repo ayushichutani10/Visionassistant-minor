@@ -210,7 +210,8 @@ export function speakText(text, {
   });
   if (!parts.length) return false;
   const voices = parts.map(part => part.lang ? matchingVoice(part.lang) : part.document ? null : matchingVoice(lang));
-  if (parts.some((part, index) => (part.document || requireVoice) && !voices[index])) {
+  const hasVoiceList = (synthesis?.getVoices?.()?.length ?? 0) > 0;
+  if (hasVoiceList && parts.some((part, index) => (part.document || requireVoice) && !voices[index])) {
     speechStatus.textContent = "A matching voice is unavailable. The result is in Results.";
     return false;
   }

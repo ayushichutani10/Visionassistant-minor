@@ -1,11 +1,35 @@
 {
-  "name": "VisionAssistant",
+  "name": "VisionAssistant — Voice-First Visual Companion",
   "short_name": "VisionAssistant",
-  "description": "An accessible assistance dashboard.",
+  "description": "Voice-first visual accessibility assistant for blind and low-vision users.",
   "lang": "en",
-  "start_url": "./",
+  "start_url": "./?launch=voice",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#101827",
-  "theme_color": "#101827"
+  "orientation": "portrait-primary",
+  "background_color": "#0c1220",
+  "theme_color": "#0c1220",
+  "categories": ["accessibility", "utilities"],
+  "icons": [
+    {
+      "src": "favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Start Assistance",
+      "short_name": "Start",
+      "description": "Open VisionAssistant directly in Voice First mode",
+      "url": "./?launch=voice"
+    },
+    {
+      "name": "Live Vision",
+      "short_name": "Live Vision",
+      "description": "Open VisionAssistant ready for live visual announcements",
+      "url": "./?launch=live"
+    }
+  ]
 }

@@ -3,9 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#101827">
+  <meta name="theme-color" content="#0c1220">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="VisionAssistant">
   <title>VisionAssistant</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="apple-touch-icon" href="favicon.svg">
   <link rel="stylesheet" href="styles.css">
   <link rel="manifest" href="manifest.json">
   <script src="app.js" defer></script>
@@ -19,7 +23,7 @@
     <div class="site-header-inner">
       <a class="brand" id="home-link" href="#main"><span class="brand-mark" aria-hidden="true"><span></span></span>VisionAssistant</a>
       <nav class="header-actions" aria-label="Main controls">
-        <a href="#microphone" class="secondary">Voice</a>
+        <button type="button" id="speech-mute-toggle" class="secondary" aria-pressed="false">Audio On</button>
         <button type="button" id="session-stop" class="secondary" hidden>Stop Listening</button>
         <button type="button" id="settings-open" class="secondary" aria-haspopup="dialog">Settings</button>
       </nav>
@@ -30,9 +34,39 @@
     <div class="intro">
       <p id="mode-label" class="mode-label">Voice First</p>
       <h1 id="home-heading" tabindex="-1">How can I help?</h1>
-      <p id="mode-description">Use your voice or choose a tool below.</p>
+      <p id="mode-description">Start assistance, point your camera, and speak naturally in English, Hindi, or Tamil.</p>
     </div>
-    <div class="dashboard">
+
+    <section class="panel companion-home" id="companion-home" aria-labelledby="companion-heading">
+      <div class="companion-top">
+        <h2 id="companion-heading" class="visually-hidden">Visual Companion</h2>
+        <span class="companion-status-pill" id="companion-state-badge" role="status" aria-atomic="true">Ready</span>
+        <span class="companion-service-note" id="companion-service-note">Audio ready</span>
+      </div>
+
+      <button type="button" id="assist-toggle" class="assist-primary-btn" aria-pressed="false">
+        <span id="assist-toggle-label">Start Assistance</span>
+      </button>
+
+      <div class="companion-actions" role="group" aria-label="Primary assistant controls">
+        <button type="button" id="assist-ask">Ask Question</button>
+        <button type="button" id="assist-repeat">Repeat Last Response</button>
+        <button type="button" id="assist-audio-check">Audio Check</button>
+      </div>
+
+      <div class="companion-caption" id="companion-caption" role="status" aria-live="polite" aria-atomic="true">
+        <p id="companion-caption-text">Tap Start Assistance to activate live visual guidance, or tap Ask Question to speak naturally.</p>
+      </div>
+
+      <div class="companion-preview-bar" id="companion-preview-bar" hidden>
+        <span id="companion-live-indicator">Live Vision observing</span>
+        <button type="button" id="assist-pause" class="secondary">Pause Observing</button>
+      </div>
+    </section>
+
+    <details class="manual-tools-disclosure" id="manual-tools-disclosure">
+      <summary id="manual-tools-summary">Manual &amp; Advanced Tools (Quick Actions, Camera, Upload &amp; Text Input)</summary>
+      <div class="dashboard">
       <section class="panel voice-control" aria-labelledby="voice-heading">
         <h2 id="voice-heading">Voice assistant</h2>
         <p id="voice-language-indicator">Recognition: English (India)</p>
@@ -184,13 +218,24 @@
       </div>
       <p id="assistant-announcement" class="visually-hidden" role="status" aria-atomic="true"></p>
     </section>
+    </details>
 
     <section class="panel first-run" id="onboarding-invitation" aria-labelledby="first-run-title" hidden>
-      <h2 id="first-run-title">New to VisionAssistant?</h2>
-      <p>Learn how to use voice, camera and accessibility controls.</p>
+      <h2 id="first-run-title">Quick Accessible Setup</h2>
+      <p>Choose your language, test audio, and start assistance — no command memorization needed.</p>
+      <div class="quick-setup-row">
+        <label for="quick-setup-language">Preferred language</label>
+        <select id="quick-setup-language">
+          <option value="en-IN">English (India)</option>
+          <option value="hi-IN" lang="hi">हिन्दी (Hindi)</option>
+          <option value="hinglish">Hinglish (Hindi + English)</option>
+          <option value="ta-IN" lang="ta">தமிழ் (Tamil)</option>
+        </select>
+      </div>
       <div class="voice-buttons">
-        <button type="button" id="onboarding-start">Open Tutorial</button>
-        <button type="button" id="onboarding-dismiss">Skip Tutorial</button>
+        <button type="button" id="quick-setup-audio">Test Audio</button>
+        <button type="button" id="onboarding-start">Open Full Guide</button>
+        <button type="button" id="onboarding-dismiss">Done</button>
       </div>
     </section>
     <details class="panel command-help" id="voice-help">

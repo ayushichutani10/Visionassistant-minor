@@ -173,3 +173,72 @@ To unify Ayushi's completed backend/agent branch (`feat/ai-agent-development@15f
   * Frontend unit tests (`node --experimental-vm-modules --test frontend/tests/*.test.mjs`): **`94 passed, 0 failed`** (`84` Vedant baseline + `10` new agent integration tests)
   * Live real-model integrated HTTP + CORS E2E (real YOLO11n + real Tesseract OCR, `MODEL_WARMUP=true`, `AGENT_ENABLED=true`): **`15/15 PASS`** (`1.54 s` warm startup, `40 ms` YOLO detection, `52 ms` OCR, `28 ms` compound agent analyze, `4 ms` evidence-based follow-up)
   * Remaining manual verification: live browser webcam capture, live microphone Web Speech API recognition, and physical screen-reader (VoiceOver/NVDA) testing.
+
+
+---
+
+## 12. Voice-First Product Engineering, Live Vision, Visual Intelligence, and Literature Comparison (Phases R1–R14 & J)
+
+### 12.1 Literature Survey & Established Assistive Application Comparison
+
+| System | Primary Platform | Core Strengths (Verified Public Capabilities) | Key Differences / Research Gap Addressed by VisionAssistant |
+| --- | --- | --- | --- |
+| **Microsoft Seeing AI** | Native iOS & Android | Short text, document reading, product barcodes, currency, people/scene descriptions (cloud + on-device hybrid) | Closed proprietary mobile app; limited Indian code-mixed conversational follow-up (Hinglish/Tanglish) and non-inspectable planning |
+| **Google Lookout** | Native Android | Explore mode, Text, Food Labels, Documents, Images, Currency (on-device + cloud models) | Android-only; not an open academic architecture with deterministic LangGraph safety auditing and inspectable local evidence reuse |
+| **Be My Eyes** | Native iOS & Android | Live human-volunteer video calls plus cloud-hosted Be My AI multimodal descriptions | Relies on continuous cloud connectivity / human volunteers; sends user camera frames to third-party hosted services |
+| **VisionAssistant-minor (This Project)** | Accessible Mobile-First Web PWA + Local FastAPI/LangGraph Backend | Offline-capable local YOLO11n + Tesseract (`en`/`hi`/`ta`), deterministic LangGraph multi-step tool planning with evidence reuse, EN/HI/TA/Hinglish/Tanglish voice routing, progressive-disclosure Voice First UI, explicit uncertainty & safety disclaimers | **Honest limitations:** Fixed COCO-80 object vocabulary (no open-vocabulary VLM locally yet); currency recognition blocked on human dataset verification; browser PWA cannot run always-on background wake words when closed |
+
+### 12.2 Voice-First UX Redesign & Unified Assistant State Machine (`R2–R6`)
+Following manual blind-usability testing that exposed dashboard congestion, silent default speech output, manual capture friction, and closed-alias voice rejection, the frontend on `feat/full-integration` was refactored around four new modular services while preserving 100% of Vedant's existing accessibility foundation and 552 command aliases:
+
+```mermaid
+stateDiagram-v2
+    [*] --> IDLE
+    IDLE --> STARTING: Start Assistance
+    STARTING --> SPEAKING: Ready confirmation
+    SPEAKING --> OBSERVING: Camera live
+    STARTING --> RECOVERY: Camera denied (Upload fallback)
+    OBSERVING --> UNDERSTANDING: Spoken question (Live Vision paused)
+    UNDERSTANDING --> CAMERA_GUIDANCE: Image required (dark/blurry/moving)
+    CAMERA_GUIDANCE --> CAPTURING: Sharp & steady frame
+    UNDERSTANDING --> ANALYZING: Held photo or cached evidence
+    CAPTURING --> ANALYZING: Auto-captured JPEG
+    ANALYZING --> SPEAKING: Spoken reply (typed speech_segments)
+    SPEAKING --> OBSERVING: Resume Live Vision
+    OBSERVING --> PAUSED: Pause Observing
+    PAUSED --> OBSERVING: Resume Observing
+    OBSERVING --> STOPPED: Stop Assistance
+    STOPPED --> IDLE: Streams & mic released
+```
+
+- **Minimal Voice First Primary Screen (`frontend/index.html`, `frontend/styles.css`):** Displays only status (`Ready` / `Listening` / `Observing` / `Speaking` / `Paused`), one prominent primary toggle (**Start Assistance** / **Stop Assistance**, `>= 82 px`), **Ask Question**, **Repeat Last Response**, **Audio Check**, and a high-contrast live spoken caption card. All technical/manual tools (Quick Action ML buttons, manual camera buttons, Upload Photo, manual text chat, searchable command list, backend URL settings) are tucked inside an accessible `<details id="manual-tools-disclosure">` (collapsed in Voice First, auto-expanded in Low Vision and Camera First modes).
+- **Speech Output Repair (`frontend/speech-service.mjs`, `frontend/voice.js`, `frontend/assistant.mjs`):** Voice First mode enables speech by default (subject to explicit **Audio Muted** / **Stop** controls), gracefully speaks using `utterance.lang` when Chrome/Safari returns an empty initial voice list, prioritizes direct answers over ambient Live Vision updates, suppresses duplicate announcements within `4.5 s`, stops active microphone listening before speaking to prevent self-echo, and provides a one-tap **Audio Check** startup diagnostic.
+- **Quality-Aware Auto-Capture (`frontend/auto-capture.mjs`):** Evaluates brightness (`42–235`), Laplacian sharpness (`>= 20`), and consecutive inter-frame motion delta (`<= 14`) with bounded retries (`<= 6`) and localized EN/HI/TA audible guidance (`"Please hold your phone steady."`, `"The image is too dark."`) without inventing unverified framing or distance claims.
+- **Bounded Live Vision (`frontend/live-vision.mjs`):** Uses adaptive sampling (`4 s` active / `7 s` unchanged backoff), brightness/sharpness gating, pixel-delta duplicate-frame suppression, single-in-flight inference backpressure, `8 s` announcement cooldown, and confident-object (`>= 0.65`) scene-change diffing.
+
+### 12.3 Visual Intelligence Investigation & Hybrid Adapter Evaluation (`R7`)
+Manual testing revealed that earbuds inside a charging case were reported as a `remote` (`56.7%` confidence) alongside a correctly detected `person`.
+- **Root Cause:** YOLO11n is bounded to the 80 MS COCO classes (no `earbuds`, `charging case`, `keys`, `wallet`, `medicine strip`, `spectacles`, or `white cane`). Previous uncertainty thresholds (`< 0.50` on `objects[0]` only) allowed a `56.7%` confusable handheld class to be announced as a confident fact.
+- **Implemented Fix (`backend/app/services/visual_intelligence.py`):** Introduced evidence-based certainty tiers (`>= 0.68` for confusable small handheld classes such as `remote`, `cell phone`, `mouse`, `scissors`, `toothbrush`, `book`; `>= 0.65` for general classes; `0.50–0.67` marked `"possible"`; `< 0.50` marked `"uncertain"`). Moderate/uncertain objects now trigger honest localized EN/HI/TA uncertainty disclaimers and `"objects_uncertain"` warnings instead of false assertions, and are excluded from ambient Live Vision facts.
+- **Candidate Broader Visual Understanding Evaluation (MacBook Air M4, CPU-Only):**
+
+| Option | Size / Memory (Est.) | CPU Latency (M4) | Offline / Privacy | License / Cost | Decision |
+| --- | --- | --- | --- | --- | --- |
+| **A. YOLO11n + Uncertainty Tiering (Implemented)** | `5.6 MB` weights / `~559 MiB` RSS | **`41 ms`** avg (measured) | 100% offline / private | AGPL-3.0 (existing) | **Deployed now** for fast Live Vision & core detection |
+| **B. Lightweight Open-Vocab (YOLO-World / CLIP-ViT-B/32)** | `~150–350 MB` weights / `+400–700 MiB` RAM | `~250–800 ms` CPU | 100% offline | MIT / Apache-2.0 / AGPL | **Adapter prepared** (`BroadVisualVerifier`); deferred to avoid unapproved large downloads |
+| **C. Small Local VLM (SmolVLM / Moondream2 quantized)** | `~1.0–2.0 GB` weights / `+1.5–3.0 GB` RAM | `~2–8 s` per frame CPU | 100% offline | Apache-2.0 | Feasible only as on-demand slow path, unsuitable for Live Vision |
+| **D. Hosted Multimodal VLM API** | `0 MB` local | `~1–3 s` network | Sends user photos to third-party cloud | Paid API + privacy review | **Disabled by default**; requires explicit user consent & privacy policy |
+
+### 12.4 Failed Approaches & Lessons Learned
+1. **Closed alias dictionary for voice commands (`552` exact phrases):** Failed immediately on natural user phrasing (`"yah picture Mein Kya Hai"`). Solved by two-tier routing (deterministic local controls + LangGraph natural-language forwarding) and grammatical multilingual intent patterns.
+2. **Global `requireVoice = true` before async `voiceschanged`:** Silently suppressed speech synthesis on browsers whose `getVoices()` array starts empty. Solved by gating strict voice matching on `getVoices().length > 0` and unifying playback in `speech-service.mjs`.
+3. **Python `http.server` default `server_bind` (`socket.getfqdn`):** Caused multi-second reverse-DNS stalls on macOS loopback and lacked explicit `.mjs` MIME typing. Solved with `scripts/serve_frontend.py`.
+4. **Comparing Live Vision frames 4 seconds apart for hand-shake:** Treated genuine scene changes as motion blur. Solved by gating Live Vision ticks on per-frame brightness/sharpness and pixel-delta duplicate suppression while keeping consecutive-frame motion checks inside `auto-capture.mjs`.
+
+### 12.5 Observed Real-Model Performance Measurements (Apple Silicon M4 CPU, `feat/full-integration`)
+- **Warm Backend Startup (`MODEL_WARMUP=true AGENT_ENABLED=true`):** `1.81 s`
+- **Live Vision 5-frame real YOLO11n workload (`137.4 KB` JPEG):** `[57, 37, 35, 39, 37] ms` (**`41 ms` average**)
+- **Agent Hinglish `"yah picture Mein Kya Hai"` (real YOLO11n -> Hindi):** **`43 ms`**
+- **Agent Follow-up `"Tell me in Hindi"` (cached evidence reuse):** **`4 ms`**
+- **Backend Peak RSS Memory:** `516.80 MiB` (post-warmup) → **`559.19 MiB`** (post-workload)
+- **Live Vision Max Upload Rate (`4 s` active interval, every frame changing):** `~2.0 MB/min` (`0 KB/min` when unchanged via duplicate-frame suppression)

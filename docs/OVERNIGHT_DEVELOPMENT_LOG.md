@@ -114,3 +114,21 @@
   * Vedant's frontend `/api/v1/agent/*` adapter & joint device accessibility tests (B7/B8).
   * Ayushi's human visual sorting/capture of banknote photos + calibration/holdout before enabling currency recognition.
   * External human multilingual holdout collection/adjudication (G2.5.3) before any G2.6 hosted pilot.
+
+
+---
+
+## Final Product Engineering & Accessibility Mission (`feat/full-integration`, Phases R1–R14 & J)
+
+- **Starting checkpoint:** `c972f7e` on `feat/full-integration` (`Visionassistant-integration`)
+- **Implemented:**
+  - **R7 & R8 (Backend):** `backend/app/services/visual_intelligence.py` (confidence tiering `>= 0.65` / `>= 0.68` for confusable handheld COCO classes, honest EN/HI/TA uncertainty phrasing, `BroadVisualVerifier` adapter protocol), wired into `localized_responses.py` and `agent/responses.py`; expanded R8 natural queries in `query_rules.py` and `followups.py`; added `backend/tests/agent/test_visual_intelligence_and_r8.py` (`13` tests).
+  - **R2–R6, R9, J (Frontend):** Created `frontend/speech-service.mjs`, `frontend/auto-capture.mjs`, `frontend/live-vision.mjs`, `frontend/assistant-controller.mjs`; redesigned `frontend/index.html`, `frontend/styles.css`, `frontend/assistant.mjs`, `frontend/voice.js`, and `frontend/manifest.json` around a calm, mobile-first Voice First primary screen with progressive disclosure (`<details id="manual-tools-disclosure">`), Audio On by default in Voice First mode, Quick Accessible Setup, and PWA `?launch=voice` / `?launch=live` shortcuts; added `docs/MOBILE_ACCESSIBILITY_GUIDE.md` and `frontend/tests/accessibility-companion.test.mjs`.
+  - **R10 & R14 (Currency & Docs):** Verified all `171` originals untouched (`0` reviewed yet, `2` missing classes: `2000` out-of-scope + `background`, low counts `< 15` on `₹20`/`₹50`/`₹100`); expanded `docs/PROJECT_TECHNICAL_REPORT.md` Section 12 with literature comparison, Mermaid state machine, hybrid VLM evaluation, failed approaches, and live M4 CPU metrics.
+- **Verified Counts:**
+  - Backend + Agent (`~/.venvs/visionassistant-agent`): **`1,208 passed, 0 failed`**
+  - Core Backend (`.venv`): **`295 passed, 0 failed`**
+  - Frontend Unit + Voice-Agent + Companion (`node --experimental-vm-modules --test`): **`106 passed, 0 failed`**
+  - Currency ML (`Visionassistant-currency`, `ml/tests`): **`31 passed, 0 failed`**
+  - Real-model Live Vision benchmark: `1.81 s` warmup, `41 ms` avg YOLO frame, `43 ms` Hinglish analyze, `4 ms` follow-up, `559.19 MiB` RSS.
+- **Human-Input Blockers:** Physical microphone/speaker/camera/VoiceOver/iPhone testing, human review of `171` currency photographs, and independent G2.5.3 multilingual holdout.
