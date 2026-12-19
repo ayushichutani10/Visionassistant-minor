@@ -35,6 +35,27 @@ export YOLO_MODEL_PATH="${YOLO_MODEL_PATH:-$DEFAULT_MODELS_DIR/yolo11n.pt}"
 export OCR_MODEL_DIR="${OCR_MODEL_DIR:-$DEFAULT_MODELS_DIR/ocr}"
 export CORS_ORIGINS="${CORS_ORIGINS:-http://${FRONTEND_HOST}:${FRONTEND_PORT},http://localhost:${FRONTEND_PORT},http://localhost:5173,http://localhost:3000}"
 
+# Preflight 1: Verify local ML models exist
+if [[ ! -f "$YOLO_MODEL_PATH" ]]; then
+  echo "Error: YOLO weights not found at $YOLO_MODEL_PATH" >&2
+  exit 1
+fi
+for lang_file in eng.traineddata hin.traineddata tam.traineddata; do
+  if [[ ! -f "$OCR_MODEL_DIR/$lang_file" ]]; then
+    echo "Warning: Missing OCR language data $OCR_MODEL_DIR/$lang_file" >&2
+  fi
+done
+
+# Preflight 2: Verify ports are free
+"$PYTHON_BIN" -B -c "
+import socket, sys
+for host, port, label in [('$BACKEND_HOST', $BACKEND_PORT, 'backend'), ('$FRONTEND_HOST', $FRONTEND_PORT, 'frontend')]:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        if s.connect_ex((host, port)) == 0:
+            print(f'Error: {label} port {host}:{port} is already in use. Stop the existing process or override BACKEND_PORT / FRONTEND_PORT.', file=sys.stderr)
+            sys.exit(1)
+"
+
 BACKEND_PID=""
 FRONTEND_PID=""
 
@@ -69,10 +90,27 @@ echo "Starting VisionAssistant frontend on http://${FRONTEND_HOST}:${FRONTEND_PO
   --directory "$ROOT_DIR/frontend" &
 FRONTEND_PID=$!
 
+# Preflight 3: Wait for backend readiness and frontend health
+"$PYTHON_BIN" -B -c "
+import time, urllib.request, urllib.error, sys
+deadline = time.monotonic() + 45.0
+while time.monotonic() < deadline:
+    try:
+        with urllib.request.urlopen('http://${BACKEND_HOST}:${BACKEND_PORT}/health/ready', timeout=2) as r1, \
+             urllib.request.urlopen('http://${FRONTEND_HOST}:${FRONTEND_PORT}/index.html', timeout=2) as r2:
+            if r1.status == 200 and r2.status == 200:
+                print('Health check PASSED: backend ready and frontend serving.')
+                sys.exit(0)
+    except Exception:
+        time.sleep(0.3)
+print('Warning: Backend did not report ready within 45s; check server output above.', file=sys.stderr)
+"
+
 echo ""
 echo "================================================================"
-echo "VisionAssistant Local Demo Ready"
+echo "VisionAssistant Local Companion Ready"
 echo "  Frontend UI : http://${FRONTEND_HOST}:${FRONTEND_PORT}"
+echo "  Voice First : http://${FRONTEND_HOST}:${FRONTEND_PORT}/?launch=voice"
 echo "  Backend API : http://${BACKEND_HOST}:${BACKEND_PORT}"
 echo "  Readiness   : http://${BACKEND_HOST}:${BACKEND_PORT}/health/ready"
 echo "  Press Ctrl+C to stop both servers cleanly."

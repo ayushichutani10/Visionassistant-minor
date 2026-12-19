@@ -132,3 +132,15 @@
   - Currency ML (`Visionassistant-currency`, `ml/tests`): **`31 passed, 0 failed`**
   - Real-model Live Vision benchmark: `1.81 s` warmup, `41 ms` avg YOLO frame, `43 ms` Hinglish analyze, `4 ms` follow-up, `559.19 MiB` RSS.
 - **Human-Input Blockers:** Physical microphone/speaker/camera/VoiceOver/iPhone testing, human review of `171` currency photographs, and independent G2.5.3 multilingual holdout.
+
+
+---
+
+## Autonomous Overnight Mission K0–K30 Ledger (`feat/full-integration`)
+
+- **K0 Baseline Push:** Pushed verified `feat/full-integration@e1b0ed7` (`git push -u origin feat/full-integration`) and `feat/currency-recognition@57540c9` to GitHub (`main` untouched at `babe19b`).
+- **K1 Real Chrome Browser Testing:** Verified live `http://127.0.0.1:5500` + `http://127.0.0.1:8000` using isolated headless Chrome CDP (`0` console errors, `0` JS exceptions, `0` failed requests, `0` HTTP/CORS errors, desktop `1280x800` & iPhone 16 `390x844` zero overflow, real PNG screenshots saved). Discovered & fixed `"What can you do?"` help response (`capabilities` copy instead of generic `choose`).
+- **K2–K3, K6–K7, K14, K18–K19, K28 (Commit `53123c8`, pushed to `origin/feat/full-integration`):** Added speech volume & preferred voice selection, continuous follow-up listening with anti-loop guard, Screen Wake Lock, Live Vision 2.0 appearance/disappearance diffing & verbosity modes, camera lens obstruction detection & bounding-box directional guidance, personalized companion settings (`visionassistant.companion`), emergency `Escape` instant stop, and opt-in foreground `"Hey Vision"` wake-word prototype (`frontend/wake-word.mjs`). Verified `107/107` frontend tests.
+- **K4–K5, K8–K11 (Commit `b0619d6`, pushed to `origin/feat/full-integration`):** Added image-relative object sizing & OCR-assisted detailed scene descriptions (`visual_intelligence.py`), lightweight OCR contrast/sharpening helper & verbatim product label section extraction (`product_ocr.py`), FSSAI relative `"from packaging"` / `"from date of packaging"` expiry matching (`expiry_dates.py`), and capability help replies (`responses.py`). Verified `1,222/1,222` backend & agent tests (100% frozen G2.2 benchmarks preserved).
+- **K15–K17, K24, K26–K30:** Hardened `scripts/run_full_app_local.sh` with model/port/readiness preflight checks, added non-intrusive Capacitor native mobile blueprint (`mobile/`), updated `PROJECT_TECHNICAL_REPORT.md` Section 13 feature matrix, re-ran full acceptance + final Chrome CDP verification, and synchronized to `origin/feat/full-integration`.
+- **Continuation Instructions:** Start at `feat/full-integration` HEAD; remaining human-dependent tasks are live Mac/iPhone hardware & VoiceOver walk-through, reviewing the `171` self-captured currency photographs, and optional G2.5.3 human multilingual holdout collection.

@@ -242,3 +242,25 @@ Manual testing revealed that earbuds inside a charging case were reported as a `
 - **Agent Follow-up `"Tell me in Hindi"` (cached evidence reuse):** **`4 ms`**
 - **Backend Peak RSS Memory:** `516.80 MiB` (post-warmup) → **`559.19 MiB`** (post-workload)
 - **Live Vision Max Upload Rate (`4 s` active interval, every frame changing):** `~2.0 MB/min` (`0 KB/min` when unchanged via duplicate-frame suppression)
+
+
+---
+
+## 13. Final Acceptance Classification Matrix (Phase K29)
+
+| Capability | Status | Evidence / Blocker |
+| --- | :---: | --- |
+| FastAPI Backend, Health/Readiness, CORS, Session Security | **IMPLEMENTED AND VERIFIED** | `1,222` full pytest / `295` core pytest / `16/16` live E2E / K1 real Chrome CDP |
+| YOLO11n Object Detection + Uncertainty Tiering (`R7`, `K4–K5`) | **IMPLEMENTED AND VERIFIED** | Real YOLO11n `41 ms` avg; `56.7%` confusable handheld flagged uncertain; `describe_detailed_scene` |
+| Multilingual Tesseract OCR (`en`/`hi`/`ta`) + Product Section Extraction (`K8`) | **IMPLEMENTED AND VERIFIED** | Real Tesseract `53 ms`; verbatim section extraction (`product_ocr.py`) |
+| Expiry Date Detection + FSSAI Relative Packaging Dates (`K9`) | **IMPLEMENTED AND VERIFIED** | `resolve_expiry` covers explicit, month-year, and relative `PKD` packaging durations |
+| Deterministic LangGraph Agent + EN/HI/TA/Hinglish/Tanglish Routing (`K10–K11`) | **IMPLEMENTED AND VERIFIED** | `100%` frozen G2.2 benchmarks preserved + `31` multilingual voice routing + `14` K4–K11 tests |
+| Minimal Voice-First Home UX + Progressive Disclosure (`R2`, `K13`) | **IMPLEMENTED AND VERIFIED** | Verified in real headless Chrome (`1280x800` desktop & `390x844` iPhone 16, `0` console/network errors, `0` overflow, real screenshots) |
+| Unified Speech Service + Volume/Voice/Settings (`R6`, `K2`, `K14`) | **IMPLEMENTED — HUMAN TESTING REQUIRED** | Automated unit/DOM verified; physical speaker & microphone audio require live human verification |
+| Live Vision 2.0 + Auto-Capture + Obstruction/Positioning Guidance (`R4–R5`, `K6–K7`) | **IMPLEMENTED — HUMAN TESTING REQUIRED** | `107/107` frontend tests + `41 ms` real-model Live Vision benchmark; real webcam & VoiceOver walk-through pending |
+| Continuous Conversation + Emergency `Escape` Stop (`K3`, `K28`) | **IMPLEMENTED — HUMAN TESTING REQUIRED** | Automated state machine & anti-loop guard verified; live mic loop requires physical device test |
+| Foreground `"Hey Vision"` Wake-Word Prototype (`K18`) | **EXPERIMENTAL** | Opt-in foreground-only Web Speech prototype (`wake-word.mjs`); cannot run when closed/locked |
+| Installable Mobile PWA + Siri/Action Button/Back Tap Setup (`K15–K17`) | **IMPLEMENTED — HUMAN TESTING REQUIRED** | `manifest.json` shortcuts, `?launch=voice`, Capacitor blueprint (`mobile/`), iPhone setup guide; physical iPhone 16 test pending |
+| Indian Banknote Currency Recognition (`A2.4–A2.6`, `K12`) | **DISABLED PENDING VALIDATION** | `171` originals intact (`0` reviewed); `CURRENCY_ENABLED=false` strictly enforced |
+| Hosted Groq Planning (`G2.5.3` / `G2.6`) | **BLOCKED** | Requires independent human multilingual holdout and explicit authorization (`AGENT_CLOUD_ALLOWED=false`) |
+| Open-Vocabulary Local VLM Beyond COCO-80 (`K4`) | **NOT IMPLEMENTED (ADAPTER READY)** | `BroadVisualVerifier` protocol ready; large weights not downloaded without authorization |
