@@ -1,0 +1,811 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assisted Self-Captured Currency Review (Phase A2.4)</title>
+<style>
+  :root { color-scheme: light dark; font: 15px/1.45 system-ui, sans-serif; }
+  body { max-width: 88rem; margin: auto; padding: 1rem; }
+  h1 { margin: 0 0 .25rem; }
+  a, button, select, input, textarea { font: inherit; }
+  button, select, input { padding: .36rem .55rem; }
+  button { cursor: pointer; }
+  button:disabled { cursor: not-allowed; opacity: .55; }
+  .topbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .6rem; margin-bottom: .5rem; }
+  .tabs { display: flex; flex-wrap: wrap; gap: .4rem; }
+  .tabs button[aria-pressed="true"], .mode-toggle[aria-pressed="true"] { background: #1f6feb; color: #fff; border-color: #1f6feb; font-weight: 600; }
+  .progress-wrap { margin: .45rem 0 .7rem; }
+  progress { width: 100%; height: 12px; }
+  .banner { padding: .5rem .75rem; border-radius: 6px; background: rgba(184,115,0,.14); margin-bottom: .7rem; font-size: .9rem; }
+  .controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .55rem 0; }
+  main.single-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(20rem, 2.2fr); gap: 1rem; align-items: start; }
+  #preview { display: block; width: 100%; max-height: 64vh; object-fit: contain; background: rgba(127,127,127,.1); border-radius: 6px; }
+  .card { border: 1px solid rgba(127,127,127,.35); border-radius: 6px; padding: .6rem .8rem; margin-bottom: .7rem; }
+  .card h3 { margin: 0 0 .35rem; font-size: .92rem; text-transform: uppercase; letter-spacing: .03em; }
+  .verified { border-inline-start: 4px solid #2b7a3d; }
+  .inferred { border-inline-start: 4px solid #b87300; }
+  .badge { display: inline-block; padding: .1rem .45rem; border-radius: 999px; font-size: .8rem; font-weight: 600; margin-right: .3rem; background: rgba(127,127,127,.22); }
+  .badge-high { background: #c0392b; color: #fff; }
+  .badge-medium { background: #c27803; color: #fff; }
+  .badge-low { background: #2b7a3d; color: #fff; }
+  .badge-saved { background: #1f6feb; color: #fff; }
+  .kv { margin: .2rem 0; font-size: .9rem; word-break: break-word; }
+  #form label { display: block; margin: .42rem 0; }
+  #form input, #form textarea, #form select { max-width: 98%; }
+  .full-only[hidden] { display: none !important; }
+  .group-section { margin-bottom: 1.2rem; }
+  .group-header { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: .45rem; padding-bottom: .25rem; border-bottom: 1px solid rgba(127,127,127,.3); }
+  .thumb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: .55rem; }
+  .tile { border: 1px solid rgba(127,127,127,.35); border-radius: 6px; padding: .35rem; display: flex; flex-direction: column; gap: .25rem; font-size: .82rem; }
+  .tile.selected { outline: 3px solid #1f6feb; background: rgba(31,111,235,.08); }
+  .tile img { width: 100%; height: 7.2rem; object-fit: contain; background: rgba(127,127,127,.1); cursor: pointer; }
+  .tile-row { display: flex; justify-content: space-between; align-items: center; gap: .25rem; }
+  .bulk-bar { border: 2px solid #1f6feb; border-radius: 6px; padding: .7rem .85rem; margin-bottom: .9rem; }
+  .bulk-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: .45rem .8rem; margin: .5rem 0; }
+  .compare-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr)); gap: .9rem; }
+  .compare-card { border: 1px solid rgba(127,127,127,.35); border-radius: 6px; padding: .6rem; }
+  .compare-card img { width: 100%; max-height: 44vh; object-fit: contain; background: rgba(127,127,127,.1); border-radius: 4px; }
+  .shortcuts { font-size: .84rem; opacity: .82; margin-top: .35rem; }
+  [hidden] { display: none !important; }
+  :focus-visible { outline: 3px solid Highlight; outline-offset: 2px; }
+  @media (max-width: 860px) { main.single-grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <h1>Assisted Self-Captured Currency Review</h1>
+  <div class="tabs" role="tablist" aria-label="Review workspace view">
+    <button id="view-single" aria-pressed="true">Single Review</button>
+    <button id="view-grid" aria-pressed="false">Grid &amp; Bulk Group View (G)</button>
+    <button id="view-compare" aria-pressed="false">Side-by-Side Compare</button>
+    <button id="mode-quick" class="mode-toggle" aria-pressed="true" title="Toggle simplified 4-field Quick Review vs Full Metadata (Q)">Quick Mode (Q)</button>
+  </div>
+</div>
+
+<div class="progress-wrap">
+  <div id="progress" aria-live="polite">Loading review catalog…</div>
+  <progress id="progress-bar" value="0" max="100"></progress>
+</div>
+
+<div class="banner">
+  <strong>Human-review checkpoint:</strong> Original Desktop photographs are strictly read-only. Provisional labels and physical-note groups are machine-inferred and <strong>never auto-approved</strong>. Unknown fields stay unknown unless you explicitly set them.
+</div>
+
+<div class="controls">
+  <label>Filter
+    <select id="preset">
+      <option value="unreviewed">Unreviewed photographs</option>
+      <option value="high">High uncertainty / priority</option>
+      <option value="mismatches">Denomination mismatches (folder vs OCR/ML)</option>
+      <option value="poor_quality">Poor image quality (blur / lighting)</option>
+      <option value="unsorted">Unsorted root photographs</option>
+      <option value="duplicates">Suspected duplicates</option>
+      <option value="medium">Medium uncertainty (side / series)</option>
+      <option value="reviewed">Saved human decisions</option>
+      <option value="all">All photographs</option>
+    </select>
+  </label>
+  <label>Denomination
+    <select id="label-filter">
+      <option value="">All</option>
+      <option value="uncertain">Uncertain</option>
+    </select>
+  </label>
+  <label>Session
+    <select id="session-filter"><option value="">All sessions</option></select>
+  </label>
+  <label>Note group
+    <select id="note-filter"><option value="">All note groups</option></select>
+  </label>
+  <button id="undo">Undo (Z)</button>
+  <span id="position" aria-live="polite"></span>
+</div>
+<p id="notice" role="status"></p>
+
+<!-- VIEW 1: SINGLE REVIEW -->
+<main id="single-view" class="single-grid" hidden>
+  <section aria-label="Photograph preview">
+    <img id="preview" alt="">
+    <p><a id="full-image" target="_blank" rel="noopener">Open full-resolution JPEG preview (converted on-the-fly for HEIC/MPO)</a></p>
+    <div class="card verified">
+      <h3>Verified File &amp; EXIF Facts</h3>
+      <p class="kv" id="v-path"></p>
+      <p class="kv" id="v-meta"></p>
+      <p class="kv" id="v-exif"></p>
+      <p class="kv" id="v-dups"></p>
+    </div>
+    <div class="card inferred">
+      <h3>Provisional Signals (Unverified — Human Check Required)</h3>
+      <p class="kv" id="i-badges"></p>
+      <p class="kv" id="i-reasons"></p>
+      <p class="kv" id="i-ml"></p>
+      <p class="kv" id="i-ocr"></p>
+      <p class="kv" id="i-color"></p>
+      <p class="kv" id="i-near"></p>
+    </div>
+  </section>
+
+  <section>
+    <fieldset id="form">
+      <legend id="form-legend">Quick Human Review (4 Core Visual Fields)</legend>
+      <label>Denomination
+        <select id="denomination"></select>
+      </label>
+      <label>Side (Front / Back)
+        <select id="side">
+          <option value="unknown">Unknown (leave unguessed)</option>
+          <option value="front">Front (Obverse — Gandhi / Serial)</option>
+          <option value="back">Back (Reverse — Swachh Bharat / Motif)</option>
+        </select>
+      </label>
+      <label>Design Series
+        <select id="series">
+          <option value="unknown">Unknown (leave unguessed)</option>
+          <option value="modern">Modern (MG New Series)</option>
+          <option value="older">Legacy (Older Series)</option>
+        </select>
+      </label>
+      <label>Image Quality
+        <select id="image_quality">
+          <option value="unknown">Unknown / Unclassified</option>
+          <option value="clear">Clear single note</option>
+          <option value="useful_variation">Readable lighting / angle variation</option>
+          <option value="excessive_blur">Excessive blur</option>
+          <option value="multiple_notes">Multiple notes visible</option>
+          <option value="heavy_occlusion">Heavy occlusion or fold</option>
+        </select>
+      </label>
+
+      <div class="full-only" id="full-fields" hidden>
+        <hr>
+        <label>Legal-Tender Status
+          <select id="legal_tender">
+            <option value="unknown">Unknown</option>
+            <option value="legal_tender">Legal-tender design</option>
+            <option value="demonetised">Demonetised design</option>
+          </select>
+        </label>
+        <label>Circulation Status
+          <select id="circulation">
+            <option value="unknown">In circulation / unrecorded</option>
+            <option value="withdrawn">Withdrawn (e.g., ₹2000)</option>
+          </select>
+        </label>
+        <label>Physical-Note ID (blank until human-verified; provisional hint: <span id="hint-phys"></span>)
+          <input id="physical_id" maxlength="64" autocomplete="off">
+          <button type="button" id="copy-phys">Use provisional note ID</button>
+        </label>
+        <label>Capture-Session ID (provisional hint: <span id="hint-sess"></span>)
+          <input id="session_id" maxlength="64" autocomplete="off">
+          <button type="button" id="copy-sess">Use provisional session ID</button>
+        </label>
+        <label>Proposed Dataset Partition (leakage-safe)
+          <select id="partition">
+            <option value="unassigned">Unassigned (decide later)</option>
+            <option value="train">Training</option>
+            <option value="validation">Validation</option>
+            <option value="calibration">Calibration</option>
+            <option value="camera_holdout">Independent Camera Holdout</option>
+            <option value="exclude">Exclude</option>
+          </select>
+        </label>
+        <label>Reviewer Notes
+          <textarea id="notes" rows="2" maxlength="600"></textarea>
+        </label>
+      </div>
+    </fieldset>
+
+    <div class="controls">
+      <button data-action="confirm">Confirm (C)</button>
+      <button data-action="uncertain">Flag Uncertain (U)</button>
+      <button data-action="possible_duplicate">Possible Duplicate (D)</button>
+      <button data-action="reject">Reject (R)</button>
+    </div>
+    <div class="controls">
+      <button id="previous">Previous (← / K)</button>
+      <button id="skip">Next / Skip (→ / J / S)</button>
+    </div>
+    <p class="shortcuts">
+      Keys: <strong>C</strong> confirm · <strong>U</strong> uncertain · <strong>D</strong> duplicate · <strong>R</strong> reject · <strong>F/B</strong> front/back · <strong>M/L</strong> modern/legacy · <strong>1–6</strong> ₹10/20/50/100/200/500 · <strong>7</strong> background · <strong>←/→</strong> move · <strong>Q</strong> quick/full · <strong>G</strong> grid · <strong>Z</strong> undo
+    </p>
+  </section>
+</main>
+
+<!-- VIEW 2: THUMBNAIL GRID & GROUP BULK REVIEW -->
+<section id="grid-view" hidden>
+  <div class="bulk-bar">
+    <div class="controls">
+      <strong>Selected: <span id="selected-count">0</span></strong>
+      <button id="select-visible">Select visible</button>
+      <button id="clear-selected">Clear selection</button>
+      <label>Group thumbnails by
+        <select id="group-by">
+          <option value="denomination">Provisional denomination</option>
+          <option value="session">Provisional capture session</option>
+          <option value="note">Provisional physical-note group</option>
+          <option value="none">Flat list</option>
+        </select>
+      </label>
+    </div>
+    <p class="kv">Check ONLY the attributes you visually verified across all selected thumbnails. Unchecked fields keep existing human decisions or stay <code>unknown</code> (never auto-copied from guesses).</p>
+    <div class="bulk-fields">
+      <label><input type="checkbox" class="bulk-toggle" data-field="denomination"> Denomination
+        <select id="bulk-denomination"></select>
+      </label>
+      <label><input type="checkbox" class="bulk-toggle" data-field="side"> Side
+        <select id="bulk-side"><option value="unknown">Unknown</option><option value="front">Front</option><option value="back">Back</option></select>
+      </label>
+      <label><input type="checkbox" class="bulk-toggle" data-field="series"> Design Series
+        <select id="bulk-series"><option value="unknown">Unknown</option><option value="modern">Modern</option><option value="older">Legacy</option></select>
+      </label>
+      <label><input type="checkbox" class="bulk-toggle" data-field="image_quality"> Quality
+        <select id="bulk-image_quality"><option value="unknown">Unknown</option><option value="clear">Clear</option><option value="useful_variation">Useful variation</option><option value="excessive_blur">Excessive blur</option><option value="multiple_notes">Multiple notes</option><option value="heavy_occlusion">Heavy occlusion</option></select>
+      </label>
+      <label><input type="checkbox" class="bulk-toggle" data-field="legal_tender"> Legal tender
+        <select id="bulk-legal_tender"><option value="unknown">Unknown</option><option value="legal_tender">Legal tender</option><option value="demonetised">Demonetised</option></select>
+      </label>
+      <label><input type="checkbox" class="bulk-toggle" data-field="partition"> Partition
+        <select id="bulk-partition"><option value="unassigned">Unassigned</option><option value="train">Training</option><option value="validation">Validation</option><option value="calibration">Calibration</option><option value="camera_holdout">Camera holdout</option><option value="exclude">Exclude</option></select>
+      </label>
+      <label><input type="checkbox" class="bulk-toggle" data-field="physical_id"> Physical-note ID
+        <input id="bulk-physical_id" maxlength="64" placeholder="Explicit note ID">
+      </label>
+      <label><input type="checkbox" class="bulk-toggle" data-field="session_id"> Session ID
+        <input id="bulk-session_id" maxlength="64" placeholder="Explicit session ID">
+      </label>
+    </div>
+    <div class="controls">
+      <label><input type="checkbox" id="bulk-confirm-check"> I visually inspected every selected thumbnail</label>
+      <button data-bulk-action="confirm">Bulk Confirm</button>
+      <button data-bulk-action="uncertain">Bulk Flag Uncertain</button>
+      <button data-bulk-action="possible_duplicate">Bulk Mark Duplicate</button>
+      <button data-bulk-action="reject">Bulk Reject</button>
+    </div>
+  </div>
+  <div id="grouped-grid"></div>
+</section>
+
+<!-- VIEW 3: SIDE-BY-SIDE DUPLICATE & PHYSICAL-NOTE COMPARISON -->
+<section id="compare-view" hidden>
+  <div class="controls">
+    <label>Compare
+      <select id="compare-kind">
+        <option value="duplicates">Suspected duplicate pairs</option>
+        <option value="notes">Provisional physical-note groups</option>
+      </select>
+    </label>
+    <button id="compare-prev">Previous group</button>
+    <button id="compare-next">Next group</button>
+    <span id="compare-status"></span>
+  </div>
+  <p id="compare-detail" class="kv"></p>
+  <div id="compare-cards" class="compare-grid"></div>
+</section>
+
+<script>
+const byId = id => document.getElementById(id);
+const labels = ['10', '20', '50', '100', '200', '500', '2000', 'background', 'uncertain'];
+const actionNames = {
+  confirm: 'Confirmed',
+  reject: 'Rejected',
+  uncertain: 'Uncertain',
+  possible_duplicate: 'Possible duplicate',
+};
+let model = null, visible = [], current = null, busy = false;
+let activeView = 'single'; // 'single' | 'grid' | 'compare'
+let quickMode = true;
+let selected = new Set();
+let comparePos = 0;
+
+async function api(path, method = 'GET', data = null) {
+  const res = await fetch(`/self-captured/${path}`, {
+    method,
+    ...(data !== null ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) } : {}),
+  });
+  if (res.status === 204) return null;
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof body.detail === 'string' ? body.detail : 'Request failed.');
+  return body;
+}
+
+async function run(fn) {
+  if (busy) return;
+  busy = true;
+  byId('notice').textContent = '';
+  try { await fn(); }
+  catch (err) { byId('notice').textContent = err.message; }
+  finally { busy = false; }
+}
+
+function effDenom(item) {
+  return item.review ? item.review.denomination : (item.fields.provisional_denomination_raw || item.fields.denomination);
+}
+
+function hasMismatch(item) {
+  return (item.uncertainty_reasons || []).some(r => r.startsWith('ocr_numeral_mismatch') || r.startsWith('ml_ensemble_disagrees'));
+}
+
+function hasPoorQuality(item) {
+  const q = item.review ? item.review.image_quality : item.fields.image_quality;
+  const flags = item.inferred_signals ? (item.uncertainty_reasons || []) : [];
+  return ['excessive_blur', 'useful_variation', 'multiple_notes', 'heavy_occlusion'].includes(q)
+    || flags.some(r => r.startsWith('quality_'));
+}
+
+function updateProgress() {
+  const ac = model.action_counts || {};
+  const rem = model.total_count - model.reviewed_count;
+  const pct = model.total_count ? Math.round((model.reviewed_count / model.total_count) * 100) : 0;
+  byId('progress').textContent =
+    `Progress: ${model.reviewed_count} / ${model.total_count} reviewed (${pct}% · ${rem} remaining) — ` +
+    `Confirmed: ${ac.confirm || 0}, Uncertain: ${ac.uncertain || 0}, Duplicate: ${ac.possible_duplicate || 0}, Rejected: ${ac.reject || 0}`;
+  byId('progress-bar').value = pct;
+  byId('undo').disabled = !model.can_undo;
+  byId('undo').textContent = model.undo_depth ? `Undo (${model.undo_depth}) (Z)` : 'Undo (Z)';
+}
+
+function rebuildFilters() {
+  const sSel = byId('session-filter');
+  const prevS = sSel.value;
+  sSel.replaceChildren(new Option('All sessions', ''));
+  const sessions = [...new Set(model.items.map(i => (i.review?.session_id || i.fields.session_id)).filter(Boolean))].sort();
+  for (const s of sessions) sSel.add(new Option(s, s));
+  sSel.value = sessions.includes(prevS) ? prevS : '';
+
+  const nSel = byId('note-filter');
+  const prevN = nSel.value;
+  nSel.replaceChildren(new Option('All note groups', ''));
+  const notes = [...new Set(model.items.map(i => (i.review?.physical_id || i.fields.physical_id)).filter(Boolean))].sort();
+  for (const n of notes) nSel.add(new Option(n, n));
+  nSel.value = notes.includes(prevN) ? prevN : '';
+}
+
+function filterQueue() {
+  const preset = byId('preset').value;
+  const denom = byId('label-filter').value;
+  const sess = byId('session-filter').value;
+  const note = byId('note-filter').value;
+  const matcher = {
+    unreviewed: i => !i.review,
+    high: i => !i.review && (i.uncertainty === 'high' || i.fields.provisional_denomination_raw === 'uncertain'),
+    mismatches: i => hasMismatch(i),
+    poor_quality: i => hasPoorQuality(i),
+    unsorted: i => i.verified.source_folder === '<unsorted-root>',
+    duplicates: i => i.duplicate || i.review?.action === 'possible_duplicate',
+    medium: i => !i.review && i.uncertainty === 'medium',
+    reviewed: i => Boolean(i.review),
+    all: () => true,
+  }[preset];
+  visible = model.items.map((_, idx) => idx).filter(idx => {
+    const item = model.items[idx];
+    const d = effDenom(item);
+    const s = item.review?.session_id || item.fields.session_id || '';
+    const n = item.review?.physical_id || item.fields.physical_id || '';
+    return matcher(item) && (!denom || d === denom) && (!sess || s === sess) && (!note || n === note);
+  });
+}
+
+function renderSingle(index, persistPos = false) {
+  current = index;
+  updateProgress();
+  const pos = visible.indexOf(current);
+  const item = current !== null && current !== undefined ? model.items[current] : null;
+  byId('position').textContent = item ? `${pos + 1} of ${visible.length} shown` : `${visible.length} shown`;
+  byId('previous').disabled = pos <= 0;
+  byId('skip').disabled = pos < 0 || pos >= visible.length - 1;
+  for (const btn of document.querySelectorAll('[data-action]')) btn.disabled = !item;
+
+  if (!item) {
+    byId('preview').removeAttribute('src');
+    byId('v-path').textContent = 'No photographs match the current filter.';
+    return;
+  }
+
+  if (persistPos) api(`position/${current}`, 'PUT').catch(() => {});
+
+  const v = item.verified;
+  const inf = item.inferred_signals || {};
+  const saved = item.review;
+  byId('preview').src = `/self-captured/image/${current}`;
+  byId('preview').alt = `Photo ${current + 1}: ${v.relative_path}`;
+  byId('full-image').href = `/self-captured/image/${current}`;
+
+  byId('v-path').textContent = `Path: ${v.relative_path} | Folder: ${v.source_folder} | SHA-256: ${v.sha256.slice(0, 12)}…`;
+  const flags = [];
+  if (!v.api_format_compatible) flags.push(`Needs JPEG/PNG export (${v.pillow_format})`);
+  if (v.exceeds_api_4096px) flags.push('Exceeds 4096px API limit');
+  byId('v-meta').textContent = `Format: ${v.pillow_format} | ${v.width}×${v.height} (${(v.file_size_bytes / 1024).toFixed(0)} KB)${flags.length ? ' | ' + flags.join(', ') : ''}`;
+  byId('v-exif').textContent = `Camera: ${v.camera_model || 'EXIF stripped'} | Time: ${v.exif_datetime || v.filename_timestamp || v.mtime_utc}`;
+  byId('v-dups').textContent = `Exact duplicates: ${v.exact_duplicate_peers.length ? v.exact_duplicate_peers.join(', ') : 'None'} | Existing dataset matches: ${v.previously_reviewed_exact_matches.length}`;
+
+  const badges = byId('i-badges');
+  badges.replaceChildren();
+  const u = document.createElement('span');
+  u.className = `badge badge-${item.uncertainty}`;
+  u.textContent = `Uncertainty: ${item.uncertainty.toUpperCase()}`;
+  badges.append(u);
+  const p = document.createElement('span');
+  p.className = 'badge';
+  p.textContent = `Provisional: ${item.fields.provisional_denomination_raw || item.fields.denomination} (${inf.denomination_source || 'inferred'})`;
+  badges.append(p);
+  if (hasMismatch(item)) {
+    const m = document.createElement('span');
+    m.className = 'badge badge-high';
+    m.textContent = 'MISMATCH';
+    badges.append(m);
+  }
+  if (saved) {
+    const s = document.createElement('span');
+    s.className = 'badge badge-saved';
+    s.textContent = `Saved: ${actionNames[saved.action]}`;
+    badges.append(s);
+  }
+
+  byId('i-reasons').textContent = item.uncertainty_reasons.length
+    ? `Flags: ${item.uncertainty_reasons.join(', ')}`
+    : 'Flags: Confirm provisional visual fields';
+  const ml = inf.ml_signal || {};
+  byId('i-ml').textContent = `ML ensemble: ${ml.label || 'n/a'} (conf ${ml.confidence ?? 'n/a'}, agree=${ml.agreement})`;
+  const ocr = inf.ocr_signal || {};
+  byId('i-ocr').textContent = `OCR: denoms=[${(ocr.denominations || []).join(', ')}] · side=${ocr.side_hint || 'unknown'} · series=${ocr.series_hint || 'unknown'}${ocr.text_snippet ? ' · "' + ocr.text_snippet + '"' : ''}`;
+  const col = inf.color_signal || {};
+  byId('i-color').textContent = `Color: ${col.palette || 'n/a'} (${(col.candidate_denominations || []).join(', ')}) | Quality: ${item.quality}`;
+  byId('i-near').textContent = item.duplicate_leads.length
+    ? `Near-duplicate leads: ${item.duplicate_leads.slice(0, 4).join('; ')}`
+    : 'Near-duplicate leads: None';
+
+  // Populate form: keep saved human values when present; otherwise prefill provisional visual hints
+  // while leaving physical_id BLANK unless human clicks "Use provisional note ID" (never auto-approve note IDs!)
+  byId('denomination').value = saved ? saved.denomination : (item.fields.provisional_denomination_raw || item.fields.denomination || 'uncertain');
+  byId('side').value = saved ? saved.side : (item.fields.side || 'unknown');
+  byId('series').value = saved ? saved.series : (item.fields.series || 'unknown');
+  byId('image_quality').value = saved ? saved.image_quality : (item.fields.image_quality || 'unknown');
+  byId('legal_tender').value = saved ? saved.legal_tender : (item.fields.legal_tender || 'unknown');
+  byId('circulation').value = saved ? saved.circulation : (item.fields.circulation || 'unknown');
+  byId('physical_id').value = saved ? saved.physical_id : '';
+  byId('session_id').value = saved ? saved.session_id : '';
+  byId('partition').value = saved ? saved.partition : (item.fields.partition || 'unassigned');
+  byId('notes').value = saved ? saved.notes : '';
+  byId('hint-phys').textContent = item.fields.physical_id || 'none';
+  byId('hint-sess').textContent = item.fields.session_id || 'none';
+}
+
+function renderGrid() {
+  updateProgress();
+  const container = byId('grouped-grid');
+  container.replaceChildren();
+  byId('selected-count').textContent = String(selected.size);
+  byId('position').textContent = `${visible.length} photographs in filter`;
+
+  const groupBy = byId('group-by').value;
+  const groups = new Map();
+  for (const idx of visible) {
+    const item = model.items[idx];
+    const key = groupBy === 'denomination' ? `Denomination: ${effDenom(item)}`
+      : groupBy === 'session' ? `Session: ${item.review?.session_id || item.fields.session_id || 'unassigned'}`
+      : groupBy === 'note' ? `Note group: ${item.review?.physical_id || item.fields.physical_id || 'unassigned'}`
+      : 'Filtered photographs';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(idx);
+  }
+
+  for (const [title, idxs] of groups.entries()) {
+    const sec = document.createElement('div');
+    sec.className = 'group-section';
+    const hdr = document.createElement('div');
+    hdr.className = 'group-header';
+    const h3 = document.createElement('strong');
+    h3.textContent = `${title} (${idxs.length})`;
+    const selBtn = document.createElement('button');
+    selBtn.textContent = 'Select group';
+    selBtn.onclick = () => { for (const i of idxs) selected.add(i); renderGrid(); };
+    hdr.append(h3, selBtn);
+    sec.append(hdr);
+
+    const grid = document.createElement('div');
+    grid.className = 'thumb-grid';
+    for (const idx of idxs) {
+      const item = model.items[idx];
+      const tile = document.createElement('div');
+      tile.className = 'tile' + (selected.has(idx) ? ' selected' : '');
+      const img = document.createElement('img');
+      img.alt = item.path;
+      img.loading = 'lazy';
+      img.src = `/self-captured/image/${idx}?thumb=true`;
+      img.onclick = () => { switchView('single'); renderSingle(idx, true); };
+
+      const row = document.createElement('div');
+      row.className = 'tile-row';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = selected.has(idx);
+      cb.setAttribute('aria-label', `Select photo #${idx + 1}`);
+      cb.onchange = () => {
+        if (cb.checked) selected.add(idx); else selected.delete(idx);
+        tile.classList.toggle('selected', cb.checked);
+        byId('selected-count').textContent = String(selected.size);
+      };
+      const d = effDenom(item);
+      const lbl = document.createElement('span');
+      lbl.textContent = `#${idx + 1} · ${d === 'background' ? 'BG' : d === 'uncertain' ? '?' : '₹' + d}`;
+      row.append(cb, lbl);
+
+      const meta = document.createElement('div');
+      const marks = [];
+      if (item.review) marks.push(`✓ ${actionNames[item.review.action]}`);
+      else marks.push(item.uncertainty.toUpperCase());
+      if (hasMismatch(item)) marks.push('≠');
+      if (item.duplicate) marks.push('≈');
+      if (hasPoorQuality(item)) marks.push('blur/light');
+      meta.textContent = `${marks.join(' · ')} · ${item.review?.side || item.fields.side}`;
+      tile.append(img, row, meta);
+      grid.append(tile);
+    }
+    sec.append(grid);
+    container.append(sec);
+  }
+}
+
+function renderCompare() {
+  updateProgress();
+  const kind = byId('compare-kind').value;
+  const list = kind === 'duplicates' ? (model.duplicate_pairs || []) : (model.note_groups || []);
+  const cards = byId('compare-cards');
+  cards.replaceChildren();
+
+  if (!list.length) {
+    byId('compare-status').textContent = '0 groups';
+    byId('compare-detail').textContent = 'No matching comparison groups.';
+    byId('compare-prev').disabled = true;
+    byId('compare-next').disabled = true;
+    return;
+  }
+  comparePos = Math.max(0, Math.min(comparePos, list.length - 1));
+  byId('compare-status').textContent = `Group ${comparePos + 1} of ${list.length}`;
+  byId('compare-prev').disabled = comparePos === 0;
+  byId('compare-next').disabled = comparePos >= list.length - 1;
+
+  const entry = list[comparePos];
+  const indices = kind === 'duplicates' ? [entry.index_a, entry.index_b] : entry.indices;
+  byId('compare-detail').textContent = kind === 'duplicates'
+    ? `Suspected duplicate (${entry.kind}): ${entry.detail}`
+    : `Provisional physical-note group ${entry.group_id} (${entry.count} photographs — inspect visually to confirm or split)`;
+
+  for (const idx of indices) {
+    const item = model.items[idx];
+    const card = document.createElement('div');
+    card.className = 'compare-card';
+    const img = document.createElement('img');
+    img.src = `/self-captured/image/${idx}`;
+    img.alt = item.path;
+    const h = document.createElement('p');
+    h.className = 'kv';
+    h.innerHTML = `<strong>#${idx + 1} · ${item.path}</strong>`;
+    const m = document.createElement('p');
+    m.className = 'kv';
+    m.textContent = `Provisional: ${effDenom(item)} · side=${item.review?.side || item.fields.side} · time=${item.verified.exif_datetime || item.verified.filename_timestamp} · ${item.verified.width}×${item.verified.height}`;
+    const st = document.createElement('p');
+    st.className = 'kv';
+    st.textContent = item.review ? `Saved: ${actionNames[item.review.action]} (note=${item.review.physical_id || 'unset'})` : 'Unreviewed';
+
+    const btns = document.createElement('div');
+    btns.className = 'controls';
+    const openBtn = document.createElement('button');
+    openBtn.textContent = 'Inspect in Single View';
+    openBtn.onclick = () => { switchView('single'); renderSingle(idx, true); };
+
+    const dupBtn = document.createElement('button');
+    dupBtn.textContent = 'Mark Possible Duplicate';
+    dupBtn.onclick = () => run(async () => {
+      const prev = item.review || {};
+      model = await api(`decision/${idx}`, 'PUT', {
+        action: 'possible_duplicate',
+        denomination: prev.denomination || 'uncertain',
+        series: prev.series || 'unknown',
+        legal_tender: prev.legal_tender || 'unknown',
+        circulation: prev.circulation || 'unknown',
+        side: prev.side || 'unknown',
+        physical_id: prev.physical_id || '',
+        session_id: prev.session_id || '',
+        image_quality: prev.image_quality || 'unknown',
+        partition: prev.partition || 'unassigned',
+        notes: prev.notes || 'Marked from side-by-side comparison',
+      });
+      renderCompare();
+      byId('notice').textContent = `Marked photo #${idx + 1} as possible duplicate.`;
+    });
+
+    const rejBtn = document.createElement('button');
+    rejBtn.textContent = 'Reject';
+    rejBtn.onclick = () => run(async () => {
+      const prev = item.review || {};
+      model = await api(`decision/${idx}`, 'PUT', {
+        action: 'reject',
+        denomination: prev.denomination || 'uncertain',
+        series: prev.series || 'unknown',
+        legal_tender: prev.legal_tender || 'unknown',
+        circulation: prev.circulation || 'unknown',
+        side: prev.side || 'unknown',
+        physical_id: prev.physical_id || '',
+        session_id: prev.session_id || '',
+        image_quality: prev.image_quality || 'unknown',
+        partition: 'exclude',
+        notes: prev.notes || 'Rejected from side-by-side comparison',
+      });
+      renderCompare();
+      byId('notice').textContent = `Rejected photo #${idx + 1}.`;
+    });
+
+    btns.append(openBtn, dupBtn, rejBtn);
+    card.append(img, h, m, st, btns);
+    cards.append(card);
+  }
+}
+
+function switchView(view) {
+  activeView = view;
+  byId('single-view').hidden = view !== 'single';
+  byId('grid-view').hidden = view !== 'grid';
+  byId('compare-view').hidden = view !== 'compare';
+  byId('view-single').setAttribute('aria-pressed', String(view === 'single'));
+  byId('view-grid').setAttribute('aria-pressed', String(view === 'grid'));
+  byId('view-compare').setAttribute('aria-pressed', String(view === 'compare'));
+  if (view === 'single') renderSingle(visible.includes(current) ? current : (visible[0] ?? null));
+  if (view === 'grid') renderGrid();
+  if (view === 'compare') renderCompare();
+}
+
+function toggleQuickMode() {
+  quickMode = !quickMode;
+  byId('full-fields').hidden = quickMode;
+  byId('mode-quick').setAttribute('aria-pressed', String(quickMode));
+  byId('mode-quick').textContent = quickMode ? 'Quick Mode (Q)' : 'Full Metadata (Q)';
+  byId('form-legend').textContent = quickMode
+    ? 'Quick Human Review (4 Core Visual Fields)'
+    : 'Full Human Verification & Grouping Metadata';
+}
+
+function saveSingle(action) {
+  if (current === null) return;
+  run(async () => {
+    const idx = current;
+    const after = visible.slice(visible.indexOf(idx) + 1);
+    const payload = {
+      action,
+      denomination: byId('denomination').value,
+      side: byId('side').value,
+      series: byId('series').value,
+      image_quality: byId('image_quality').value,
+      legal_tender: byId('legal_tender').value,
+      circulation: byId('circulation').value,
+      physical_id: byId('physical_id').value,
+      session_id: byId('session_id').value,
+      partition: byId('partition').value,
+      notes: byId('notes').value,
+    };
+    model = await api(`decision/${idx}`, 'PUT', payload);
+    rebuildFilters();
+    filterQueue();
+    const target = after.find(id => visible.includes(id)) ?? (visible.includes(idx) ? idx : visible[0] ?? null);
+    renderSingle(target, target !== null);
+    byId('notice').textContent = `Saved (${actionNames[action]}) for photo #${idx + 1}.`;
+  });
+}
+
+function saveBulk(action) {
+  if (!selected.size) { byId('notice').textContent = 'Select at least one thumbnail first.'; return; }
+  if (!byId('bulk-confirm-check').checked) {
+    byId('notice').textContent = 'Check "I visually inspected every selected thumbnail" before bulk saving.';
+    return;
+  }
+  const applyFields = {};
+  for (const cb of document.querySelectorAll('.bulk-toggle')) {
+    if (cb.checked) applyFields[cb.dataset.field] = byId(`bulk-${cb.dataset.field}`).value;
+  }
+  run(async () => {
+    const ids = [...selected].sort((a, b) => a - b);
+    model = await api('bulk-decision', 'POST', {
+      indices: ids,
+      action,
+      confirmed: true,
+      apply_fields: applyFields,
+    });
+    selected.clear();
+    byId('bulk-confirm-check').checked = false;
+    rebuildFilters();
+    filterQueue();
+    renderGrid();
+    byId('notice').textContent = `Bulk saved (${actionNames[action]}) for ${ids.length} photographs.`;
+  });
+}
+
+function undo() {
+  if (!model?.can_undo) return;
+  run(async () => {
+    model = await api('undo', 'POST');
+    rebuildFilters();
+    filterQueue();
+    if (activeView === 'single') {
+      const pos = visible.includes(model.position) ? model.position : (visible[0] ?? null);
+      renderSingle(pos, false);
+    } else if (activeView === 'grid') {
+      renderGrid();
+    } else {
+      renderCompare();
+    }
+    byId('notice').textContent = 'Undid last saved action.';
+  });
+}
+
+function move(delta) {
+  const next = visible[visible.indexOf(current) + delta];
+  if (next !== undefined) run(() => renderSingle(next, true));
+}
+
+// Initialize dropdown options
+for (const label of labels) {
+  const text = label === 'background' ? 'Background' : label === 'uncertain' ? 'Uncertain (do not guess)' : `₹${label}`;
+  if (label !== 'uncertain') byId('label-filter').add(new Option(text, label));
+  byId('denomination').add(new Option(text, label));
+  byId('bulk-denomination').add(new Option(text, label));
+}
+
+byId('view-single').onclick = () => switchView('single');
+byId('view-grid').onclick = () => switchView('grid');
+byId('view-compare').onclick = () => switchView('compare');
+byId('mode-quick').onclick = toggleQuickMode;
+byId('copy-phys').onclick = () => { if (current !== null) byId('physical_id').value = model.items[current].fields.physical_id || ''; };
+byId('copy-sess').onclick = () => { if (current !== null) byId('session_id').value = model.items[current].fields.session_id || ''; };
+for (const id of ['preset', 'label-filter', 'session-filter', 'note-filter']) {
+  byId(id).onchange = () => run(() => {
+    filterQueue();
+    if (activeView === 'single') renderSingle(visible[0] ?? null, false);
+    else if (activeView === 'grid') renderGrid();
+    else renderCompare();
+  });
+}
+byId('group-by').onchange = () => renderGrid();
+byId('select-visible').onclick = () => { for (const i of visible) selected.add(i); renderGrid(); };
+byId('clear-selected').onclick = () => { selected.clear(); renderGrid(); };
+for (const btn of document.querySelectorAll('[data-action]')) btn.onclick = () => saveSingle(btn.dataset.action);
+for (const btn of document.querySelectorAll('[data-bulk-action]')) btn.onclick = () => saveBulk(btn.dataset.bulkAction);
+byId('previous').onclick = () => move(-1);
+byId('skip').onclick = () => move(1);
+byId('undo').onclick = undo;
+byId('compare-kind').onchange = () => { comparePos = 0; renderCompare(); };
+byId('compare-prev').onclick = () => { comparePos--; renderCompare(); };
+byId('compare-next').onclick = () => { comparePos++; renderCompare(); };
+
+document.addEventListener('keydown', e => {
+  if (!model || busy || e.repeat || e.altKey || e.ctrlKey || e.metaKey ||
+      e.target.closest('select, input, textarea, [contenteditable]')) return;
+  const k = e.key.toLowerCase();
+  if (k === 'z') { e.preventDefault(); undo(); return; }
+  if (k === 'g') { e.preventDefault(); switchView(activeView === 'grid' ? 'single' : 'grid'); return; }
+  if (k === 'q') { e.preventDefault(); toggleQuickMode(); return; }
+  if (activeView !== 'single') return;
+  const quickDenoms = { '1': '10', '2': '20', '3': '50', '4': '100', '5': '200', '6': '500', '7': 'background' };
+  if (quickDenoms[k]) { e.preventDefault(); byId('denomination').value = quickDenoms[k]; return; }
+  if (k === 'f') { e.preventDefault(); byId('side').value = 'front'; return; }
+  if (k === 'b') { e.preventDefault(); byId('side').value = 'back'; return; }
+  if (k === 'm') { e.preventDefault(); byId('series').value = 'modern'; return; }
+  if (k === 'l') { e.preventDefault(); byId('series').value = 'older'; return; }
+  const acts = { c: 'confirm', u: 'uncertain', d: 'possible_duplicate', r: 'reject' };
+  if (acts[k]) { e.preventDefault(); saveSingle(acts[k]); return; }
+  if (k === 'arrowright' || k === 'j' || k === 's') { e.preventDefault(); move(1); return; }
+  if (k === 'arrowleft' || k === 'k') { e.preventDefault(); move(-1); return; }
+});
+
+run(async () => {
+  model = await api('queue');
+  rebuildFilters();
+  filterQueue();
+  // Resume cleanly at persisted review position if still in active filter, else first item
+  const resume = visible.includes(model.position) ? model.position : (visible[0] ?? null);
+  switchView('single');
+  renderSingle(resume, false);
+});
+</script>
+</body>
+</html>

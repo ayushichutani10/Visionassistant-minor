@@ -1,0 +1,74 @@
+{
+  "schema_version": "1",
+  "status": "READY_PENDING_HUMAN_REVIEWED_DATASET",
+  "scope_note": "Proposed 7-class active INR recognition scope keeping withdrawn INR 2000 outside new model scope without altering historical 8-class artifacts or existing disabled runtime contracts.",
+  "architecture": "mobilenet_v3_small",
+  "pretrained_weights": {
+    "path": "ml/models/mobilenet_v3_small-047dcff4.pth",
+    "sha256_prefix": "047dcff4"
+  },
+  "classes": ["10", "20", "50", "100", "200", "500", "background"],
+  "excluded_classes": ["2000"],
+  "input_policy": {
+    "size": 224,
+    "aspect_preserving_pad": true,
+    "padding_rgb": [114, 114, 114],
+    "normalize_mean": [0.485, 0.456, 0.406],
+    "normalize_std": [0.229, 0.224, 0.225]
+  },
+  "hardware": {
+    "target": "Apple Silicon M4 (CPU-only reproducible execution)",
+    "device": "cpu",
+    "seed": 42,
+    "batch_size": 16,
+    "num_workers": 0
+  },
+  "optimization": {
+    "optimizer": "AdamW",
+    "weight_decay": 0.0001,
+    "label_smoothing": 0.05,
+    "head_epochs": 5,
+    "head_lr": 0.001,
+    "finetune_epochs": 15,
+    "unfreeze_from_block": 8,
+    "finetune_head_lr": 0.0003,
+    "finetune_feature_lr": 0.0001,
+    "freeze_feature_bn": false,
+    "scheduler": {
+      "type": "ReduceLROnPlateau",
+      "metric": "val_macro_f1",
+      "mode": "max",
+      "factor": 0.5,
+      "patience": 2,
+      "min_lr": 1e-06
+    },
+    "early_stopping_patience": 5,
+    "checkpoint_selection_metric": "val_macro_f1"
+  },
+  "class_imbalance": {
+    "sampler": "WeightedRandomSampler",
+    "weighting": "inverse_sqrt",
+    "max_loss_class_weight": 3.0
+  },
+  "augmentation": {
+    "horizontal_flip": false,
+    "vertical_flip": false,
+    "random_affine": {"degrees": 12, "scale": [0.85, 1.05]},
+    "random_perspective": {"distortion_scale": 0.14, "p": 0.25},
+    "color_jitter": {"brightness": 0.18, "contrast": 0.18, "saturation": 0.08},
+    "low_light": {"probability": 0.35, "gamma": [1.15, 1.65], "brightness": [0.78, 0.98], "contrast": [0.88, 1.12]},
+    "gaussian_blur": {"kernel_size": 3, "sigma": [0.2, 0.9], "p": 0.15}
+  },
+  "calibration_and_rejection": {
+    "method": "temperature_scaling_on_calibration_split_only",
+    "ambiguity_margin": 0.10,
+    "threshold_sweep": [0.50, 0.60, 0.70, 0.80, 0.85, 0.90, 0.95],
+    "release_gates_on_independent_camera_holdout": {
+      "min_macro_f1": 0.85,
+      "min_per_class_recall": 0.75,
+      "min_accepted_accuracy": 0.95,
+      "max_background_false_acceptance": 0.02,
+      "require_explicit_human_release_approval": true
+    }
+  }
+}

@@ -252,7 +252,7 @@ class Review:
             self.save({**self.state, "decisions": decisions, "position": index, "undo": None})
 
 
-def create_app(review, assisted=None):
+def create_app(review, assisted=None, self_captured=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.middleware("http")
@@ -321,6 +321,66 @@ def create_app(review, assisted=None):
     @app.get("/assisted/available")
     def assisted_available():
         return {"available": assisted is not None}
+
+    if self_captured is not None:
+        from pydantic import ValidationError
+        from ml.tools.currency_self_captured import (
+            SelfCapturedBulkDecision, SelfCapturedDecision, render_browser_jpeg, safe_source_path,
+        )
+
+        @app.get("/self-captured")
+        def self_captured_index():
+            return FileResponse(UI.with_name("currency_self_captured.html"), media_type="text/html")
+
+        @app.get("/self-captured/queue")
+        def self_captured_queue():
+            return self_captured.snapshot()
+
+        @app.get("/self-captured/image/{index}")
+        def self_captured_image(index: int, thumb: bool = False):
+            try:
+                item = self_captured.item(index)
+                path = safe_source_path(self_captured.source_root, item["path"])
+                return Response(render_browser_jpeg(path, thumb=thumb), media_type="image/jpeg")
+            except (OSError, ValueError) as exc:
+                raise HTTPException(404, "Review image unavailable") from exc
+
+        @app.put("/self-captured/decision/{index}")
+        def self_captured_decide(index: int, decision: SelfCapturedDecision):
+            try:
+                self_captured.decide(index, decision)
+            except ValueError as exc:
+                msg = str(exc)
+                raise HTTPException(404 if "not found" in msg else 409, msg) from exc
+            return self_captured.snapshot()
+
+        @app.post("/self-captured/bulk-decision")
+        def self_captured_bulk(bulk: SelfCapturedBulkDecision):
+            try:
+                self_captured.bulk_decide(bulk)
+            except ValidationError as exc:
+                raise HTTPException(422, str(exc.errors()[0]["msg"])) from exc
+            except ValueError as exc:
+                msg = str(exc)
+                status = 404 if "not found" in msg else 409 if "hash" in msg else 422
+                raise HTTPException(status, msg) from exc
+            return self_captured.snapshot()
+
+        @app.put("/self-captured/position/{index}", status_code=204)
+        def self_captured_position(index: int):
+            try:
+                self_captured.set_position(index)
+            except ValueError as exc:
+                raise HTTPException(404, str(exc)) from exc
+
+        @app.post("/self-captured/undo")
+        def self_captured_undo():
+            position = self_captured.undo()
+            return {**self_captured.snapshot(), "position": position}
+
+    @app.get("/self-captured/available")
+    def self_captured_available():
+        return {"available": self_captured is not None}
 
     @app.put("/decision/{index}")
     def decide(index: int, decision: Decision):
