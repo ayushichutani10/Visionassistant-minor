@@ -7,9 +7,10 @@ from pydantic import Field
 
 from ..coco_labels import COCO_LABELS
 from ..language import COUNT_WORDS, ROUTER_GUIDANCE, Language, message
-from ..schemas import DetectionResult
+from ..schemas import BoundingBox, DetectionResult, ImageDimensions
 from ..services.detection import _describe
 from ..services.expiry import spoken_expiry
+from ..services.hybrid_visual import HybridVisualOutcome
 from ..services.visual_intelligence import describe_scene_evidence, has_uncertain_objects
 from .execution_models import (
     DetectionObservation, ExpiryObservation, OCRObservation, StepExecution,
@@ -47,6 +48,11 @@ class Response(StrictModel):
     planner: ProviderName | None = None
     fallback_reason: str | None = None
     processing_time_ms: float = Field(default=0, ge=0, allow_inf_nan=False)
+    image_size: ImageDimensions | None = None
+    focus_region: BoundingBox | None = None
+    hand_regions: tuple[BoundingBox, ...] = ()
+    model_used: str | None = None
+    query_category: str | None = None
 
 
 _COPY = {
@@ -113,7 +119,8 @@ def _objects(data: DetectionResult, lang: Language) -> str:
 
 def compose(language: Language, status: Status, *, goal: Goal | None = None,
             evidence: tuple[Evidence, ...] = (), quality: tuple[Quality, ...] = (),
-            clarification: ClarificationCode | None = None, error: str | None = None) -> Response:
+            clarification: ClarificationCode | None = None, error: str | None = None,
+            contextual: HybridVisualOutcome | None = None) -> Response:
     """Select templates from domain outcomes. OCR is a separate verbatim segment."""
     parts = []
     warnings = list(quality)
@@ -174,12 +181,15 @@ def compose(language: Language, status: Status, *, goal: Goal | None = None,
                 # The OCR profile alone does not establish the source language.
                 parts.append(Segment(kind="source", language=None, text=obs.data.text))
             elif isinstance(obs, DetectionObservation):
-                if "objects_uncertain" in warnings:
-                    say(message(language, "objects_uncertain"), "warning")
-                say(_objects(obs.data, language), "observation")
-                if not obs.data.objects and quality and not recapture:
-                    recapture = quality[0]
-                    say(message(language, recapture))
+                if contextual is not None:
+                    say(contextual.spoken_text, "observation")
+                else:
+                    if "objects_uncertain" in warnings:
+                        say(message(language, "objects_uncertain"), "warning")
+                    say(_objects(obs.data, language), "observation")
+                    if not obs.data.objects and quality and not recapture:
+                        recapture = quality[0]
+                        say(message(language, recapture))
             elif isinstance(obs, ExpiryObservation):
                 say(spoken_expiry(obs.data, language), "observation")
                 if obs.data.normalized_date is None:
@@ -193,6 +203,25 @@ def compose(language: Language, status: Status, *, goal: Goal | None = None,
                 say(phrase("timeout"))
             else:
                 say(message(language, "service_error"))
+    image_size = None
+    model_used = contextual.model_used if contextual is not None else None
+    for item in evidence:
+        obs = item.step.observation
+        if isinstance(obs, DetectionObservation):
+            image_size = obs.data.image_size
+            if model_used is None:
+                model_used = "YOLO11n"
+        elif isinstance(obs, OCRObservation):
+            image_size = image_size or obs.data.image_size
+            if model_used is None:
+                model_used = "Tesseract OCR"
+        elif isinstance(obs, ExpiryObservation) and model_used is None:
+            model_used = "Tesseract OCR + Expiry Parser"
     return Response(language=language, status=status, goal=goal, observations=evidence, error_code=error,
                     clarification=clarification, recapture=recapture, warnings=tuple(dict.fromkeys(warnings)),
-                    speech_segments=tuple(parts), response_text="\n".join(p.text for p in parts))
+                    speech_segments=tuple(parts), response_text="\n".join(p.text for p in parts),
+                    image_size=image_size,
+                    focus_region=contextual.focus_region if contextual is not None else None,
+                    hand_regions=contextual.hand_regions if contextual is not None else (),
+                    model_used=model_used,
+                    query_category=contextual.query_category if contextual is not None else None)

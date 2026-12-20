@@ -6,7 +6,7 @@ from uuid import UUID
 from pydantic import Field, field_validator
 
 from ..language import Language, normalize_language
-from ..schemas import AnalysisMode, ExpiryStatus
+from ..schemas import AnalysisMode, BoundingBox, ExpiryStatus, ImageDimensions
 from .execution_models import DetectionObservation, ExpiryObservation, OCRObservation
 from .responses import Recapture, Segment, Status
 from .schemas import ClarificationCode, StrictModel
@@ -87,6 +87,7 @@ class ObjectInfo(StrictModel):
     label: str
     position: Literal["left", "center", "right"]
     confidence: float
+    bounding_box: BoundingBox | None = None
 
 
 class Observation(StrictModel):
@@ -117,6 +118,11 @@ class Result(StrictModel):
     earlier_photo: bool
     replayed: bool
     processing_time_ms: float
+    image_size: ImageDimensions | None = None
+    focus_region: BoundingBox | None = None
+    hand_regions: list[BoundingBox] = Field(default_factory=list)
+    model_used: str | None = None
+    query_category: str | None = None
 
 
 def public_result(reply, request_id):
@@ -130,8 +136,15 @@ def public_result(reply, request_id):
             if response.goal in {"read_text", "read_text_and_check_expiry", "read_text_and_describe_scene"}:
                 fields["text"] = source.data.text
         elif isinstance(source, DetectionObservation):
-            fields["objects"] = [ObjectInfo(label=obj.label, position=obj.position, confidence=obj.confidence)
-                                 for obj in source.data.objects]
+            fields["objects"] = [
+                ObjectInfo(
+                    label=obj.label,
+                    position=obj.position,
+                    confidence=obj.confidence,
+                    bounding_box=obj.bounding_box,
+                )
+                for obj in source.data.objects
+            ]
         elif isinstance(source, ExpiryObservation):
             fields.update(date=source.data.normalized_date, precision=source.data.precision,
                           date_status=source.data.status)
@@ -142,4 +155,7 @@ def public_result(reply, request_id):
                   response_text=response.response_text, speech_segments=list(response.speech_segments),
                   observations=observations, warnings=list(response.warnings), clarification=response.clarification,
                   recapture="new_image" if response.status == "image_required" else response.recapture,
-                  earlier_photo=reply.reused, replayed=reply.replayed, processing_time_ms=reply.elapsed_ms)
+                  earlier_photo=reply.reused, replayed=reply.replayed, processing_time_ms=reply.elapsed_ms,
+                  image_size=response.image_size, focus_region=response.focus_region,
+                  hand_regions=list(response.hand_regions), model_used=response.model_used,
+                  query_category=response.query_category)

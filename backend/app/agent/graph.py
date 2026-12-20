@@ -13,9 +13,11 @@ from langsmith import tracing_context
 from ..language import Language, inferred_language
 from ..schemas import RoutingMetadata
 from ..services import detection, ocr
+from ..services.hybrid_visual import evaluate_contextual_scene
 from ..services.query_intents import plan_route
+from ..services.visual_query import classify_visual_query
 from .config import AgentSettings
-from .execution_models import ExecutionResult, StepExecution
+from .execution_models import DetectionObservation, ExecutionResult, StepExecution
 from .executor import ExecutionEngine
 from .image_context import TrustedImageContext
 from .planner import plan_request
@@ -62,6 +64,7 @@ class State(TypedDict, total=False):
     clarification: ClarificationCode
     error: str
     response: Response
+    context_image: object
 
 
 async def _validate(state: State, runtime: Runtime[Turn]):
@@ -89,6 +92,8 @@ async def _evaluate(state: State, runtime: Runtime[Turn]):
             update["quality"] = tuple(sorted(codes, key=lambda c: c == "blurry"))
             update["clipped"] = bool(codes and image.quality.laplacian_variance == 0
                                      and image.quality.mean_brightness in (0, 255))
+            if classify_visual_query(request.query).category in {"held_object", "referenced_object", "color_appearance"}:
+                update["context_image"] = image.original.copy()
         finally:
             turn.image.release_image()
     elif turn.saved:
@@ -153,10 +158,38 @@ async def _aggregate(state: State, runtime: Runtime[Turn]):
 
 
 async def _compose(state: State, runtime: Runtime[Turn]):
+    turn = runtime.context
     proposal = state.get("proposal")
+    evidence = state.get("evidence", ())
+    contextual = None
+    det_obs = next(
+        (item.step.observation for item in evidence if isinstance(item.step.observation, DetectionObservation)),
+        None,
+    )
+    if det_obs is not None and turn.request.query.strip():
+        prev_objects = []
+        for saved_step in turn.saved:
+            if isinstance(saved_step.observation, DetectionObservation):
+                prev_objects.extend(saved_step.observation.data.objects)
+        pil_img = state.get("context_image")
+        try:
+            contextual = evaluate_contextual_scene(
+                turn.request.query,
+                det_obs.data,
+                state["language"],
+                image=pil_img,
+                previous_objects=prev_objects,
+            )
+        finally:
+            if pil_img is not None:
+                try:
+                    pil_img.close()
+                except Exception:
+                    pass
     response = compose(state["language"], state["status"], goal=state.get("goal"),
                        error=state.get("error"), quality=state.get("quality", ()),
-                       evidence=state.get("evidence", ()), clarification=state.get("clarification"))
+                       evidence=evidence, clarification=state.get("clarification"),
+                       contextual=contextual)
     if proposal:
         response = response.model_copy(update={"planner": proposal.provider,
                                                "fallback_reason": proposal.fallback_error_code})
