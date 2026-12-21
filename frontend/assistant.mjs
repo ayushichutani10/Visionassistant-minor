@@ -8,6 +8,7 @@ import {
 import { createAssistantController, ASSISTANT_STATES } from "./assistant-controller.mjs";
 import { autoCaptureFrame, guidanceText } from "./auto-capture.mjs";
 import { clearOverlayCanvas, renderEvidenceOverlay } from "./camera-overlay.mjs";
+import { parseDirectVoiceControl } from "./speech-input.mjs";
 import { createSpeechService, normalizeSpeechLocale } from "./speech-service.mjs";
 import { createForegroundWakeWord } from "./wake-word.mjs";
 
@@ -189,7 +190,10 @@ export function setupAssistant({
   const workspaceAnalysisStatus = document.querySelector("#workspace-analysis-status");
   const workspaceModelUsed = document.querySelector("#workspace-model-used");
   const workspaceRegionMode = document.querySelector("#workspace-region-mode");
+  const workspaceEvidenceSource = document.querySelector("#workspace-evidence-source");
+  const workspaceFrameId = document.querySelector("#workspace-frame-id");
   const workspaceGuidance = document.querySelector("#workspace-guidance");
+  const awarenessModeSelect = document.querySelector("#awareness-mode");
   const workspaceDetectionsList = document.querySelector("#workspace-detections-list");
   let workspaceThumbUrl = null;
   let workspaceMirrored = true;
@@ -369,11 +373,27 @@ export function setupAssistant({
     modelUsed = null,
     statusText = "Analysis complete",
     bannerText = "Analysis complete",
-    warnings = []
+    warnings = [],
+    evidenceSource = null,
+    frameId = null,
+    cameraGuidance = null
   } = {}) {
     if (workspaceCaptureBanner) workspaceCaptureBanner.textContent = bannerText;
     if (workspaceAnalysisStatus) workspaceAnalysisStatus.textContent = statusText;
     if (workspaceModelUsed && modelUsed) workspaceModelUsed.textContent = modelUsed;
+    if (workspaceEvidenceSource) {
+      const SOURCE_LABELS = {
+        ocr_text: "OCR-extracted text",
+        object_detector: "Object detector",
+        vlm_description: "Local VLM visual reasoning",
+        estimated_attribute: "Estimated visual attribute",
+        uncertain: "Uncertain / guidance"
+      };
+      workspaceEvidenceSource.textContent = SOURCE_LABELS[evidenceSource] ?? (evidenceSource || "—");
+    }
+    if (workspaceFrameId) {
+      workspaceFrameId.textContent = frameId ? `(frame ${frameId})` : "";
+    }
     if (workspaceRegionMode) {
       workspaceRegionMode.textContent = focusRegion
         ? (handRegions?.length ? "Hand-aware focus region" : "Selected foreground region")
@@ -384,14 +404,18 @@ export function setupAssistant({
       blurry: "Image appears slightly blurry. Hold steady for clearer detail.",
       too_dark: "Lighting is dim. Move towards brighter light if possible.",
       too_bright: "Lighting is very bright and may wash out details.",
+      glare: "Bright glare detected. Tilt the object slightly to reduce reflection.",
+      obstructed_lens: "Part of the camera lens may be covered.",
       low_text_confidence: "Printed text was difficult to read clearly."
     };
     if (workspaceGuidance) {
-      const warnText = (warnings || [])
-        .map(w => {
+      const warnText = [
+        cameraGuidance,
+        ...(warnings || []).map(w => {
           const raw = typeof w === "string" ? w : w?.message;
           return WARNING_LABELS[raw] ?? raw;
         })
+      ]
         .filter(Boolean)
         .join(" ");
       workspaceGuidance.hidden = !warnText;
@@ -634,7 +658,10 @@ export function setupAssistant({
         modelUsed: result.model_used ?? (detObs ? "YOLO11n" : "LangGraph Agent"),
         statusText: `${statusLabels[result.status] ?? "Reply ready"}`,
         bannerText: result.status === "completed" ? "Last analysed frame" : (statusLabels[result.status] ?? "Updated"),
-        warnings: result.warnings ?? []
+        warnings: result.warnings ?? [],
+        evidenceSource: result.evidence_source ?? null,
+        frameId: result.frame_id ?? null,
+        cameraGuidance: result.camera_guidance ?? null
       });
     }
 
@@ -788,6 +815,49 @@ export function setupAssistant({
 
     if (queryInput) queryInput.value = query;
     showUserTranscript(query);
+
+    // Phase L4.3 & L6.2: Natural voice interruption, speech rate, and awareness-mode controls.
+    const directCtrl = parseDirectVoiceControl(query);
+    if (directCtrl) {
+      const statusLocale = normalizeSpeechLocale(selectedAcceptLanguage(detail.mode));
+      if (directCtrl.action === "speak_slower" || directCtrl.action === "speak_faster") {
+        const rateSel = document.querySelector("#speech-rate");
+        const cur = Number(rateSel?.value || 1) || 1;
+        const next = directCtrl.action === "speak_slower"
+          ? Math.max(0.75, Math.round((cur - 0.15) * 100) / 100)
+          : Math.min(1.5, Math.round((cur + 0.15) * 100) / 100);
+        if (rateSel) rateSel.value = String(next);
+        const msg = directCtrl.action === "speak_slower" ? "Speaking slower now." : "Speaking faster now.";
+        updateCompanionCaption(msg, statusLocale);
+        detail.speak(msg, { lang: statusLocale });
+        return;
+      }
+      if (directCtrl.action === "mode_quiet" || directCtrl.action === "mode_conversational" || directCtrl.action === "mode_awareness") {
+        const mode = directCtrl.action.replace("mode_", "");
+        if (awarenessModeSelect) awarenessModeSelect.value = mode;
+        companionPrefs.liveVisionVerbosity = mode === "quiet" ? "off" : mode === "awareness" ? "detailed" : "changes";
+        const msg = mode === "quiet"
+          ? "Quiet mode enabled. I will only answer your direct questions."
+          : mode === "awareness"
+            ? "Awareness mode enabled. I will announce meaningful visible scene changes."
+            : "Conversational mode enabled.";
+        updateCompanionCaption(msg, statusLocale);
+        detail.speak(msg, { lang: statusLocale });
+        return;
+      }
+      if (directCtrl.action === "stop_assistance") {
+        if (controller.isActive()) await controller.stopAssistance();
+        return;
+      }
+      if (directCtrl.action === "pause") {
+        controller.pauseObservation();
+        return;
+      }
+      if (directCtrl.action === "resume") {
+        controller.resumeObservation();
+        return;
+      }
+    }
 
     const explicitLanguage = selectedExplicitLanguage();
     const acceptLanguage = selectedAcceptLanguage(detail.mode);

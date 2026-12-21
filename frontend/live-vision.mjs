@@ -29,7 +29,7 @@ const SCENE_COPY = {
   en: {
     changedPrefix: "The scene has changed. ",
     appeared: label => `${/^[aeiou]/i.test(label) ? "An" : "A"} ${label} is now visible.`,
-    disappeared: label => `The ${label} is no longer visible.`,
+    disappeared: label => `The ${label} is no longer visible in the camera view.`,
     single: label => `I can see ${/^[aeiou]/i.test(label) ? "an" : "a"} ${label}.`,
     pair: (a, b) => `I can see ${/^[aeiou]/i.test(a) ? "an" : "a"} ${a} and ${/^[aeiou]/i.test(b) ? "an" : "a"} ${b}.`,
     multi: (a, b) => `I can see ${/^[aeiou]/i.test(a) ? "an" : "a"} ${a}, ${/^[aeiou]/i.test(b) ? "an" : "a"} ${b}, and other objects.`
@@ -87,12 +87,19 @@ export function summarizeLiveScene(objects, { language = "en", isChange = false,
   };
 }
 
+export const AWARENESS_MODES = Object.freeze({
+  QUIET: "quiet",
+  CONVERSATIONAL: "conversational",
+  AWARENESS: "awareness"
+});
+
 export function createLiveVision({
   analyzeFrame,
   sampleFrame,
   encodeFrame,
   getLanguage = () => "en",
   getVerbosity = () => "changes", // "off" | "changes" | "detailed"
+  getAwarenessMode = () => AWARENESS_MODES.CONVERSATIONAL,
   canObserve = () => true,
   onAnnouncement,
   onObservation,
@@ -102,6 +109,7 @@ export function createLiveVision({
   config = LIVE_VISION_DEFAULTS
 } = {}) {
   const settings = { ...LIVE_VISION_DEFAULTS, ...config };
+  let awarenessModeOverride = null;
   let running = false;
   let paused = false;
   let inFlight = false;
@@ -214,10 +222,11 @@ export function createLiveVision({
       onObservation?.({ objects, summary, diff, elapsedMs: elapsed });
 
       const currentTime = now();
+      const activeMode = awarenessModeOverride ?? getAwarenessMode();
       const sceneChanged = summary.signature !== lastSignature && (Boolean(summary.signature) || lastLabels.length > 0);
       const cooldownElapsed = (currentTime - lastAnnouncementAt) >= settings.announcementCooldownMs;
 
-      if (verbosity !== "off" && sceneChanged && cooldownElapsed && canObserve() && !paused) {
+      if (activeMode !== AWARENESS_MODES.QUIET && verbosity !== "off" && sceneChanged && cooldownElapsed && canObserve() && !paused) {
         const hadLabels = lastLabels.length > 0;
         lastSignature = summary.signature;
         lastLabels = summary.labels ?? [];
@@ -297,6 +306,14 @@ export function createLiveVision({
       lastLabels = [];
       consecutiveErrors = 0;
     },
+
+    setAwarenessMode(mode) {
+      if (Object.values(AWARENESS_MODES).includes(mode)) {
+        awarenessModeOverride = mode;
+      }
+    },
+
+    getAwarenessMode: () => awarenessModeOverride ?? getAwarenessMode(),
 
     triggerTickForTest: () => tick(),
     isRunning: () => running,

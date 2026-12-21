@@ -102,6 +102,7 @@
               <p><strong>Status:</strong> <span id="workspace-analysis-status">Waiting for assistance or a question.</span></p>
               <p><strong>Model / Tool:</strong> <span id="workspace-model-used">—</span></p>
               <p><strong>Scope:</strong> <span id="workspace-region-mode">Full frame</span></p>
+              <p><strong>Evidence:</strong> <span id="workspace-evidence-source">—</span> <span id="workspace-frame-id" class="workspace-meta-sub"></span></p>
               <p id="workspace-guidance" class="workspace-guidance" hidden></p>
               <ul id="workspace-detections-list" class="workspace-detections-list" aria-label="Detected objects"></ul>
             </div>
@@ -382,6 +383,12 @@
             <option value="changes" selected>Scene changes (Recommended)</option>
             <option value="detailed">Detailed descriptions</option>
             <option value="off">Off (on-demand only)</option>
+          </select>
+          <label for="awareness-mode">Visual awareness mode</label>
+          <select id="awareness-mode">
+            <option value="quiet">Quiet (answer direct questions only)</option>
+            <option value="conversational" selected>Conversational (answers + camera guidance)</option>
+            <option value="awareness">Awareness (meaningful visible scene changes)</option>
           </select>
           <label class="check"><input id="auto-capture-toggle" type="checkbox" checked> Automatic camera capture</label>
           <label class="check"><input id="continuous-conversation-toggle" type="checkbox"> Continuous follow-up listening</label>
