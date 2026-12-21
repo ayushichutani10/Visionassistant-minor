@@ -181,14 +181,22 @@ def default_center_focus_region(width: int, height: int) -> BoundingBox:
     )
 
 
+_NON_HOLDABLE_COCO_CLASSES: frozenset[str] = frozenset({
+    "person", "bicycle", "car", "motorcycle", "airplane", "bus", "train", "truck",
+    "boat", "traffic light", "fire hydrant", "stop sign", "parking meter", "bench",
+    "elephant", "bear", "zebra", "giraffe", "cow", "horse", "sheep",
+    "couch", "bed", "dining table", "toilet", "tv", "oven", "sink", "refrigerator",
+})
+
+
 def select_held_object_candidates(
     detections: list[DetectedObject],
     hand_regions: list[HandRegion],
     image_size: ImageDimensions,
 ) -> HeldObjectAnalysis:
-    """Separate non-person held candidates from background people and scene clutter."""
+    """Separate holdable non-person candidates from background people and large fixtures."""
     person_visible = any(obj.label == "person" for obj in detections)
-    non_person = [obj for obj in detections if obj.label != "person"]
+    non_person = [obj for obj in detections if obj.label not in _NON_HOLDABLE_COCO_CLASSES]
 
     if not hand_regions:
         focus = default_center_focus_region(image_size.width, image_size.height)

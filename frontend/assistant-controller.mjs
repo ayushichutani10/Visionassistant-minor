@@ -114,6 +114,7 @@ export function createAssistantController({
   isHapticsEnabled = () => true,
   onStateChange,
   onReply,
+  onLiveObservation,
   liveVisionConfig
 } = {}) {
   let state = ASSISTANT_STATES.IDLE;
@@ -188,8 +189,11 @@ export function createAssistantController({
         language,
         signal
       });
-      const objects = response.body?.service_result?.result?.objects ?? [];
+      const det = response.body?.service_result?.result;
+      const objects = det?.objects ?? [];
+      const imageSize = det?.image_size ?? null;
       const uncertain = objects.some(o => Number(o.confidence) < 0.65);
+      onLiveObservation?.({ blob, objects, imageSize, warnings: response.body?.quality?.warnings ?? [] });
       return {
         objects,
         spokenText: response.body?.spoken_response ?? "",

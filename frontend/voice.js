@@ -93,6 +93,9 @@ function setVoiceStatus(message, error = false) {
     status.textContent = message;
     document.querySelector("#settings-microphone-status").textContent = message;
   }
+  document.dispatchEvent(new CustomEvent("visionassistant:voice-status", {
+    detail: { message, error, listening: Boolean(session?.listening && !session.stopping) }
+  }));
 }
 
 function setMicrophoneState(message, error = false) {
@@ -777,7 +780,17 @@ function startListening() {
   stopSpeaking();
   feedback.unlock();
   if (synthesis?.speaking || synthesis?.pending) {
-    setVoiceStatus("Microphone off. Wait for speech playback to stop, then try Start Listening again.");
+    // Browser speechSynthesis.cancel() can take one event-loop tick on macOS Chrome/Safari.
+    setVoiceStatus("Microphone starting after stopping speech.");
+    setTimeout(() => {
+      if (session || cameraCommand || naturalQuery || imageAnalysis.busy || pendingStart || leaving || document.hidden) return;
+      if (synthesis?.speaking || synthesis?.pending) {
+        setVoiceStatus("Microphone off. Wait for speech playback to stop, then try Start Listening again.", true);
+        return;
+      }
+      if (handsToggle.checked) hands.start(Number(handsTimeout.value));
+      beginListening();
+    }, 90);
     return;
   }
   if (handsToggle.checked) hands.start(Number(handsTimeout.value));

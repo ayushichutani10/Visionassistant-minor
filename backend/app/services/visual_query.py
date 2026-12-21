@@ -47,6 +47,8 @@ OBJECT_SYNONYMS: dict[str, tuple[str, bool]] = {
     "keyboard": ("keyboard", True),
     "umbrella": ("umbrella", True),
     "clock": ("clock", True),
+    "tie": ("tie", True),
+    "bus": ("bus", True),
     "glasses": ("eyeglasses", False),
     "eyeglasses": ("eyeglasses", False),
     "spectacles": ("eyeglasses", False),

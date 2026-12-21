@@ -50,6 +50,8 @@ def _compose_held_object_response(
     analysis,
     lang: Language,
     vlm_description: str | None = None,
+    *,
+    image: Image.Image | None = None,
 ) -> tuple[str, bool]:
     if vlm_description:
         return vlm_description, False
@@ -79,6 +81,18 @@ def _compose_held_object_response(
             f"I cannot confidently identify the object in your hand. It might be {_article_en(top.label)}, "
             "or it could be an everyday item outside my local object list. Please bring it slightly closer to the camera."
         ), True
+
+    if image is not None:
+        gray = image.convert("L")
+        hist = gray.histogram()
+        total = max(1, sum(hist))
+        mean_luma = sum(i * c for i, c in enumerate(hist)) / total
+        if mean_luma < 35.0:
+            if lang == "hi":
+                return "तस्वीर बहुत अंधेरी है, इसलिए मैं आपके हाथ की वस्तु नहीं पहचान पा रहा हूँ। कृपया बेहतर रोशनी में आकर दोबारा पूछें।", True
+            if lang == "ta":
+                return "படம் மிகவும் இருட்டாக இருப்பதால் உங்கள் கையில் உள்ள பொருளை அடையாளம் காண முடியவில்லை. தயவுசெய்து வெளிச்சமான இடத்தில் மீண்டும் முயற்சிக்கவும்.", True
+            return "The image is too dark to identify what is in your hand. Please move towards better lighting and try again.", True
 
     # Never report the user (`person`) as the held object!
     if analysis.person_visible:
@@ -271,7 +285,7 @@ def evaluate_contextual_scene(
                 vlm_text = vlm_res.description
                 model_used = f"YOLO11n + Hand-Aware Focus + {vlm_res.provider}:{vlm_res.model}"
 
-        text, uncertain = _compose_held_object_response(analysis, language, vlm_description=vlm_text)
+        text, uncertain = _compose_held_object_response(analysis, language, vlm_description=vlm_text, image=image)
         return HybridVisualOutcome(
             spoken_text=text,
             query_category=intent.category,

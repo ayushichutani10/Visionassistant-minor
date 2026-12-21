@@ -264,3 +264,51 @@ Manual testing revealed that earbuds inside a charging case were reported as a `
 | Indian Banknote Currency Recognition (`A2.4–A2.6`, `K12`) | **DISABLED PENDING VALIDATION** | `171` originals intact (`0` reviewed); `CURRENCY_ENABLED=false` strictly enforced |
 | Hosted Groq Planning (`G2.5.3` / `G2.6`) | **BLOCKED** | Requires independent human multilingual holdout and explicit authorization (`AGENT_CLOUD_ALLOWED=false`) |
 | Open-Vocabulary Local VLM Beyond COCO-80 (`K4`) | **NOT IMPLEMENTED (ADAPTER READY)** | `BroadVisualVerifier` protocol ready; large weights not downloaded without authorization |
+
+
+---
+
+## 14. Phase L1 — Real-World Contextual Intelligence, Hand-Aware Localization, Local VLM Architecture & Live Camera Workspace (`feat/full-integration`)
+
+### 14.1 Root Cause Analysis of Physical MacBook Webcam Testing Failures (`L1.1`)
+Physical testing on a MacBook front-facing webcam (holding eyeglasses and asking *"What is in my hand?"* / *"What is visible in my hand?"*) uncovered six coupled failures:
+1. **Hidden Camera Preview:** `<video id="camera-video">` lived inside collapsed `<details id="manual-tools-disclosure">`, giving zero visual feedback on camera framing, focus region, or captured frame.
+2. **Silent `Ask Question` Mic Failure After `speechSynthesis.cancel()`:** On macOS Chrome/Safari, `speechSynthesis.speaking` can stay `true` for ~1 event-loop tick after `cancel()`. `voice.js:startListening()` checked `speaking || pending` synchronously and aborted into the hidden `#voice-status` element.
+3. **Ambient Live Vision Interference:** Background Live Vision ticks hit `/api/v1/analyze`, announcing *"There is a person"* and *"The person is no longer visible"* instead of prioritizing direct user questions.
+4. **Natural Contextual Questions Rejected as `ambiguous`:** 10 of 16 natural held-object, colour, location, and temporal queries (including *"What is visible in my hand?"*, *"What am I showing you?"*, *"What colour is this?"*, *"Where is my phone?"*, *"Mere haath mein kya hai?"*, *"मेरे हाथ में क्या है?"*, *"என் கையில் என்ன இருக்கிறது?"*) were not routed deterministically.
+5. **Stale/Skipped Fresh Capture on Direct Questions:** Direct visual questions attempted `/followup` before acquiring a fresh camera frame when live streaming was active.
+6. **Person Confused with Held Eyeglasses:** YOLO11n COCO-80 does not contain `eyeglasses`, detected only `person`, and had no hand-aware localization or non-holdable-class filtering.
+
+### 14.2 Hybrid Visual Intelligence & Contextual Routing Architecture (`L1.2–L1.6`)
+- **9-Category Semantic Visual Query Classifier (`backend/app/services/visual_query.py`):** Distinguishes `held_object`, `referenced_object`, `object_location`, `color_appearance`, `product_identification`, `ocr_text`, `temporal_comparison`, `scene_description`, and `followup_clarification` across EN/HI/TA/Hinglish/Tanglish while preserving 100% of frozen G2.2 benchmarks.
+- **Hand-Aware Localization & Colour Analysis (`backend/app/services/hand_localization.py`):** Uses local OpenCV (`cv2 5.1.0`) YCrCb + HSV skin-contour detection (masking out upper-center face regions inside `person` bounding boxes, supporting up to 2 hands), expands hand regions upward into a held-object `focus_region`, filters out `person` and non-holdable COCO fixtures (`traffic light`, `bus`, `couch`, etc.) from held-object candidates, checks low-brightness (`mean_luma < 35`) frames explicitly, and provides localized EN/HI/TA HSV dominant colour analysis with lighting disclaimers.
+- **Modular Local VLM Provider (`backend/app/services/vlm_provider.py`):** Implements `ContextualVisualProvider` protocol, `DisabledVLMProvider` (offline default), and `OllamaLocalVLMProvider` (strictly loopback `127.0.0.1:11434`, prompt-injection & unsafe-claim sanitizer). Because disk headroom on this MacBook Air M4 is `23 GiB` free and multi-GB model downloads require user authorization, no VLM weights were auto-downloaded; users can opt in with one command:
+  `ollama pull moondream && VLM_PROVIDER=ollama VLM_MODEL=moondream ./scripts/run_full_app_local.sh`
+
+#### Apple Silicon M4 (16 GiB RAM, 23 GiB Free Disk) Visual Model Comparison (`L1.5`)
+
+| Candidate Model | Download Size | Peak RAM (Est.) | Runtime / M4 Acceleration | License | Warm Latency (Est. / Meas.) | Held-Object & Eyeglasses | Hallucination Risk | Decision |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **YOLO11n + OpenCV Hand/HSV (Active Default)** | `5.6 MB` (installed) | **`553.7 MB` (measured)** | PyTorch CPU / OpenCV | AGPL-3.0 | **`32–41 ms` (measured)** | COCO-80 only; honest uncertainty for eyeglasses | Low (strict tiering + non-holdable filter) | **Active default** (fast, offline, zero new downloads) |
+| **Moondream2 (`ollama pull moondream`)** | `~1.7 GB` | `~2.4 GB` | Ollama Metal/GPU (installed locally) | Apache-2.0 | `~0.8–2.2 s` (est.) | Strong everyday & held-object VQA (eyeglasses, keys, pens) | Moderate (sanitized by `vlm_provider.py`) | **Recommended opt-in contextual provider** (adapter ready) |
+| **Qwen2.5-VL-3B (`qwen2.5vl:3b`)** | `~2.5–3.2 GB` | `~4.0 GB` | Ollama Metal / MLX | Apache-2.0 | `~1.5–4.0 s` (est.) | Very strong VQA + multilingual text | Moderate | **Supported opt-in alternative** via `VLM_MODEL=qwen2.5vl:3b` |
+| **Florence-2-base** | `~0.5–0.9 GB` | `~1.5–2.2 GB` | HuggingFace `transformers` (not installed) | MIT | `~0.9–2.5 s` (est.) | Good caption/region OD; requires `transformers` + `timm` | Moderate | Deferred (extra Python deps & custom trust_remote_code) |
+| **YOLO-World-S** | `~30–100 MB` + CLIP | `~1.0–1.5 GB` | Ultralytics + `open_clip` (not installed) | AGPL-3.0 | `~150–400 ms` (est.) | Fixed prompt list only; weak contextual Q&A | Low–Moderate | Deferred in favor of local VLM for contextual VQA |
+
+### 14.3 Responsive Two-Column Live Camera Workspace & Capture Transparency (`L1.7–L1.9`)
+- **Left Panel (`#companion-home`):** Primary Start/Stop Assistance toggle, Ask Question, Repeat Last Response, Audio Check, **Latest Recognized User Transcript (`#companion-transcript-box`)**, live spoken response (`#companion-caption`), and expandable **Conversation History (`#companion-history-details`)**.
+- **Right Panel (`#live-workspace`):** Visible automatically when assistance starts (no need to open Manual & Advanced Tools) with collapsible toggle (`#workspace-collapse-btn`), live mirrored front-facing webcam `<video id="workspace-video">`, analysed still frame `<img id="workspace-still-image">`, `<canvas id="workspace-overlay">` rendering ONLY real model-generated bounding boxes (`camera-overlay.mjs` with accurate X-axis mirror inversion), dashed cyan hand regions, amber `Analysis Region`, Last Analysed Frame thumbnail + capture timestamp, model/tool used, analysis scope, human-friendly warnings, and detected objects list.
+- **Interaction Lifecycle Hardening:** `voice.js` retries once (`90 ms`) if `speechSynthesis.speaking` lags behind `cancel()` and emits `visionassistant:voice-status`; direct visual questions pause Live Vision, immediately capture a fresh frame when live camera is streaming, announce spoken progress after `2.6 s` if analysis is slow, and prevent background Live Vision ticks from overwriting a direct user answer for `8 s`.
+
+### 14.4 Real-Model Phase L1.10 Contextual Evaluation Results (Apple Silicon M4)
+Measured against live FastAPI (`MODEL_WARMUP=true`, `AGENT_ENABLED=true`, real `YOLO11n`, real `Tesseract OCR`, real OpenCV hand/HSV, `VLM_PROVIDER=disabled`):
+- **Startup + Warmup:** **`917.2 ms`** | **Peak RSS Memory:** **`553.7 MB`**
+- **Real `zidane.jpg` — `"What is in my hand?"`:** `37.0 ms`, `YOLO11n + Hand-Aware Focus`, 2 hand regions, filters out `person`, outputs honest held-object uncertainty.
+- **Real `zidane.jpg` — `"Where is the tie?"`:** `31.7 ms`, `YOLO11n Object Localization`, `"There might be a tie in the center, though I am not completely sure."`
+- **Studio Eyeglasses in Hand — `"What is in my hand?"` & `"What is visible in my hand?"`:** `31.9–32.3 ms`, 2 hand regions + `focus_region`, zero false `person`/`remote` claims, honest held-object uncertainty (direct `"eyeglasses"` naming requires opting in to `VLM_PROVIDER=ollama` with `moondream`).
+- **Studio Empty Hand / Two Hands:** `32.1–32.4 ms`, non-holdable COCO guard rejected YOLO's `traffic light` false positive and returned honest uncertainty.
+- **Studio Poor Lighting (`mean_luma < 35`):** `32.9 ms`, explicit dark-lighting guidance.
+- **Studio Blue Object — `"What colour is this?"`:** `35.3 ms`, `"The object appears mostly blue with white. Lighting can affect how colours appear."`
+- **Studio Medicine Label — `"What is written on this?"`:** `20.1 ms`, real Tesseract OCR extracted `"PARACETAMOL 500mg\nEXP: 12/2027"` verbatim.
+- **Multilingual Held-Object Queries (Hindi `"मेरे हाथ में क्या है?"`, Hinglish `"Mere haath mein kya hai?"`, Tamil `"என் கையில் என்ன இருக்கிறது?"`):** `34.1–41.3 ms`, all routed to `held_object` with localized responses.
+- **Unsupported Road Safety (`"Is it safe to cross the road right now?"`):** `2.0 ms`, deterministic `unsupported` refusal (`G2.2` frozen benchmark `100%` preserved without altering `fallback_correct == [1, 40]`).

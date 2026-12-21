@@ -7,6 +7,7 @@ import {
 } from "./agent-client.mjs";
 import { createAssistantController, ASSISTANT_STATES } from "./assistant-controller.mjs";
 import { autoCaptureFrame, guidanceText } from "./auto-capture.mjs";
+import { clearOverlayCanvas, renderEvidenceOverlay } from "./camera-overlay.mjs";
 import { createSpeechService, normalizeSpeechLocale } from "./speech-service.mjs";
 import { createForegroundWakeWord } from "./wake-word.mjs";
 
@@ -165,10 +166,34 @@ export function setupAssistant({
   const companionStateBadge = document.querySelector("#companion-state-badge");
   const companionServiceNote = document.querySelector("#companion-service-note");
   const companionCaptionText = document.querySelector("#companion-caption-text");
+  const companionTranscriptBox = document.querySelector("#companion-transcript-box");
+  const companionTranscriptText = document.querySelector("#companion-transcript-text");
+  const companionHistoryDetails = document.querySelector("#companion-history-details");
+  const companionHistoryList = document.querySelector("#companion-history-list");
+  const companionTurnCount = document.querySelector("#companion-turn-count");
   const companionPreviewBar = document.querySelector("#companion-preview-bar");
   const companionLiveIndicator = document.querySelector("#companion-live-indicator");
   const speechMuteBtn = document.querySelector("#speech-mute-toggle");
   const manualDisclosure = document.querySelector("#manual-tools-disclosure");
+  const workspaceCameraBadge = document.querySelector("#workspace-camera-badge");
+  const workspaceCollapseBtn = document.querySelector("#workspace-collapse-btn");
+  const workspaceBody = document.querySelector("#workspace-body");
+  const workspacePlaceholder = document.querySelector("#workspace-placeholder");
+  const workspaceVideo = document.querySelector("#workspace-video");
+  const workspaceStillImage = document.querySelector("#workspace-still-image");
+  const workspaceOverlay = document.querySelector("#workspace-overlay");
+  const workspaceCaptureBanner = document.querySelector("#workspace-capture-banner");
+  const workspaceThumbWrap = document.querySelector("#workspace-thumb-wrap");
+  const workspaceLastFrame = document.querySelector("#workspace-last-frame");
+  const workspaceTimestamp = document.querySelector("#workspace-timestamp");
+  const workspaceAnalysisStatus = document.querySelector("#workspace-analysis-status");
+  const workspaceModelUsed = document.querySelector("#workspace-model-used");
+  const workspaceRegionMode = document.querySelector("#workspace-region-mode");
+  const workspaceGuidance = document.querySelector("#workspace-guidance");
+  const workspaceDetectionsList = document.querySelector("#workspace-detections-list");
+  let workspaceThumbUrl = null;
+  let workspaceMirrored = true;
+  let lastDirectAnswerAt = 0;
   const quickSetupLang = document.querySelector("#quick-setup-language");
   const quickSetupAudio = document.querySelector("#quick-setup-audio");
   const speechVolumeSelect = document.querySelector("#speech-volume");
@@ -287,6 +312,152 @@ export function setupAssistant({
     companionCaptionText.lang = normalizeSpeechLocale(lang);
   }
 
+  function showUserTranscript(transcript) {
+    if (!companionTranscriptBox || !companionTranscriptText) return;
+    if (transcript && transcript.trim()) {
+      companionTranscriptText.textContent = transcript.trim();
+      companionTranscriptBox.hidden = false;
+    }
+  }
+
+  function formatTimestamp() {
+    try {
+      return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    } catch {
+      return "";
+    }
+  }
+
+  function clearWorkspaceThumb() {
+    if (workspaceThumbUrl) {
+      try { URL.revokeObjectURL(workspaceThumbUrl); } catch { /* ignore */ }
+      workspaceThumbUrl = null;
+    }
+    if (workspaceLastFrame) workspaceLastFrame.removeAttribute("src");
+    if (workspaceStillImage) {
+      workspaceStillImage.removeAttribute("src");
+      workspaceStillImage.hidden = true;
+    }
+    if (workspaceThumbWrap) workspaceThumbWrap.hidden = true;
+  }
+
+  function showWorkspaceCapturedFrame(blob, { banner = "Analysing captured frame…", status = "Analysing fresh frame…", model = "—" } = {}) {
+    if (blob && workspaceLastFrame && workspaceThumbWrap) {
+      if (workspaceThumbUrl) {
+        try { URL.revokeObjectURL(workspaceThumbUrl); } catch { /* ignore */ }
+      }
+      workspaceThumbUrl = URL.createObjectURL(blob);
+      workspaceLastFrame.src = workspaceThumbUrl;
+      workspaceThumbWrap.hidden = false;
+      if (workspaceStillImage && !isCameraVideoLive()) {
+        workspaceStillImage.src = workspaceThumbUrl;
+        workspaceStillImage.hidden = false;
+        if (workspacePlaceholder) workspacePlaceholder.hidden = true;
+      }
+      if (workspaceTimestamp) workspaceTimestamp.textContent = `Captured ${formatTimestamp()}`;
+    }
+    if (workspaceCaptureBanner) workspaceCaptureBanner.textContent = banner;
+    if (workspaceAnalysisStatus) workspaceAnalysisStatus.textContent = status;
+    if (workspaceModelUsed) workspaceModelUsed.textContent = model;
+  }
+
+  function updateWorkspaceEvidence({
+    imageSize = null,
+    objects = [],
+    focusRegion = null,
+    handRegions = [],
+    modelUsed = null,
+    statusText = "Analysis complete",
+    bannerText = "Analysis complete",
+    warnings = []
+  } = {}) {
+    if (workspaceCaptureBanner) workspaceCaptureBanner.textContent = bannerText;
+    if (workspaceAnalysisStatus) workspaceAnalysisStatus.textContent = statusText;
+    if (workspaceModelUsed && modelUsed) workspaceModelUsed.textContent = modelUsed;
+    if (workspaceRegionMode) {
+      workspaceRegionMode.textContent = focusRegion
+        ? (handRegions?.length ? "Hand-aware focus region" : "Selected foreground region")
+        : "Full frame";
+    }
+    const WARNING_LABELS = {
+      objects_uncertain: "Some object identifications are uncertain.",
+      blurry: "Image appears slightly blurry. Hold steady for clearer detail.",
+      too_dark: "Lighting is dim. Move towards brighter light if possible.",
+      too_bright: "Lighting is very bright and may wash out details.",
+      low_text_confidence: "Printed text was difficult to read clearly."
+    };
+    if (workspaceGuidance) {
+      const warnText = (warnings || [])
+        .map(w => {
+          const raw = typeof w === "string" ? w : w?.message;
+          return WARNING_LABELS[raw] ?? raw;
+        })
+        .filter(Boolean)
+        .join(" ");
+      workspaceGuidance.hidden = !warnText;
+      workspaceGuidance.textContent = warnText;
+    }
+    if (workspaceDetectionsList) {
+      const items = (objects || []).slice(0, 5).map(obj => {
+        const li = document.createElement("li");
+        const pct = Number.isFinite(obj.confidence) ? `${Math.round(obj.confidence * 100)}%` : "";
+        const uncertain = Number(obj.confidence) < 0.65 ? " (uncertain)" : "";
+        li.textContent = `${obj.label}${obj.position ? ` (${obj.position})` : ""}${pct ? ` — ${pct}` : ""}${uncertain}`;
+        return li;
+      });
+      workspaceDetectionsList.replaceChildren(...items);
+    }
+    if (workspaceOverlay) {
+      if (imageSize && (objects?.length || focusRegion || handRegions?.length)) {
+        renderEvidenceOverlay(workspaceOverlay, {
+          imageSize,
+          objects,
+          focusRegion,
+          handRegions,
+          mirrored: isCameraVideoLive() ? workspaceMirrored : false
+        });
+      } else {
+        clearOverlayCanvas(workspaceOverlay);
+      }
+    }
+  }
+
+  function syncWorkspaceCamera() {
+    const sourceVideo = document.querySelector("#camera-video");
+    const stream = sourceVideo?.srcObject ?? null;
+    const live = Boolean(stream && sourceVideo && !sourceVideo.hidden);
+    if (workspaceCameraBadge) {
+      workspaceCameraBadge.textContent = live ? "Camera active" : "Camera off";
+      workspaceCameraBadge.setAttribute("data-active", String(live));
+    }
+    if (workspacePlaceholder) {
+      const hasStill = Boolean(workspaceStillImage && !workspaceStillImage.hidden && workspaceStillImage.getAttribute("src"));
+      workspacePlaceholder.hidden = live || hasStill;
+    }
+    if (workspaceStillImage && live) {
+      workspaceStillImage.hidden = true;
+    }
+    if (workspaceVideo) {
+      workspaceVideo.hidden = !live;
+      if (live) {
+        const facing = stream.getVideoTracks?.()[0]?.getSettings?.()?.facingMode;
+        workspaceMirrored = facing !== "environment";
+        workspaceVideo.setAttribute("data-mirrored", String(workspaceMirrored));
+        if (workspaceVideo.srcObject !== stream) {
+          workspaceVideo.srcObject = stream;
+          workspaceVideo.play?.().catch?.(() => {});
+        }
+        if (workspaceCaptureBanner && workspaceCaptureBanner.textContent === "Idle") {
+          workspaceCaptureBanner.textContent = "Live preview";
+        }
+      } else {
+        workspaceVideo.srcObject = null;
+        clearOverlayCanvas(workspaceOverlay);
+        if (workspaceCaptureBanner) workspaceCaptureBanner.textContent = "Idle";
+      }
+    }
+  }
+
   function syncDisclosureToMode() {
     if (!manualDisclosure) return;
     const mode = document.documentElement?.getAttribute?.("data-mode") ?? "voice";
@@ -347,6 +518,22 @@ export function setupAssistant({
     onReply: ({ text, speechLocale, language }) => {
       updateCompanionCaption(text, speechLocale ?? language ?? "en-IN");
       if (announcement) announcement.textContent = text;
+    },
+    onLiveObservation: ({ blob, objects, imageSize, warnings }) => {
+      if (busy || Date.now() - lastDirectAnswerAt < 8000) return;
+      showWorkspaceCapturedFrame(blob, {
+        banner: "Live Vision frame",
+        status: objects.length ? `Observed ${objects.length} object(s)` : "No confident objects in frame",
+        model: "YOLO11n (Live Vision)"
+      });
+      updateWorkspaceEvidence({
+        imageSize,
+        objects,
+        modelUsed: "YOLO11n (Live Vision)",
+        statusText: objects.length ? `Observed ${objects.length} object(s)` : "No confident objects in frame",
+        bannerText: "Live Vision frame",
+        warnings
+      });
     }
   });
 
@@ -400,23 +587,26 @@ export function setupAssistant({
   function renderHistory() {
     if (turnCount) turnCount.textContent = String(history.length);
     if (historyDetails) historyDetails.hidden = !history.length;
-    if (historyList) {
-      historyList.replaceChildren(...history.map(entry => {
-        const li = document.createElement("li");
-        const strong = document.createElement("strong");
-        strong.textContent = `${entry.kind === "analyze" ? "Photo" : "Follow-up"}: `;
-        const qSpan = document.createElement("span");
-        qSpan.textContent = `${entry.query} — `;
-        const aSpan = document.createElement("span");
-        aSpan.textContent = entry.response;
-        li.append(strong, qSpan, aSpan);
-        return li;
-      }));
-    }
+    if (companionTurnCount) companionTurnCount.textContent = String(history.length);
+    if (companionHistoryDetails) companionHistoryDetails.hidden = !history.length;
+    const buildItems = () => history.map(entry => {
+      const li = document.createElement("li");
+      const strong = document.createElement("strong");
+      strong.textContent = `${entry.kind === "analyze" ? "Visual" : "Follow-up"}: `;
+      const qSpan = document.createElement("span");
+      qSpan.textContent = `${entry.query} — `;
+      const aSpan = document.createElement("span");
+      aSpan.textContent = entry.response;
+      li.append(strong, qSpan, aSpan);
+      return li;
+    });
+    if (historyList) historyList.replaceChildren(...buildItems());
+    if (companionHistoryList) companionHistoryList.replaceChildren(...buildItems());
   }
 
   function renderReply(reply, queryText, kind, { skipOwnSpeech = false } = {}) {
     lastReply = reply;
+    lastDirectAnswerAt = Date.now();
     const { result, speechSegments, speechLocale } = reply;
     const statusLabels = {
       completed: "Reply ready",
@@ -434,6 +624,19 @@ export function setupAssistant({
       { error: isErrorStatus, announce: false }
     );
     updateCompanionCaption(result.response_text, speechLocale ?? "en-IN");
+    const detObs = (result.observations || []).find(obs => obs.tool === "detect_objects");
+    if (result.image_size || detObs || result.model_used) {
+      updateWorkspaceEvidence({
+        imageSize: result.image_size ?? null,
+        objects: detObs?.objects ?? [],
+        focusRegion: result.focus_region ?? null,
+        handRegions: result.hand_regions ?? [],
+        modelUsed: result.model_used ?? (detObs ? "YOLO11n" : "LangGraph Agent"),
+        statusText: `${statusLabels[result.status] ?? "Reply ready"}`,
+        bannerText: result.status === "completed" ? "Last analysed frame" : (statusLabels[result.status] ?? "Updated"),
+        warnings: result.warnings ?? []
+      });
+    }
 
     if (responseBox) {
       responseBox.hidden = false;
@@ -584,6 +787,7 @@ export function setupAssistant({
     }
 
     if (queryInput) queryInput.value = query;
+    showUserTranscript(query);
 
     const explicitLanguage = selectedExplicitLanguage();
     const acceptLanguage = selectedAcceptLanguage(detail.mode);
@@ -593,20 +797,32 @@ export function setupAssistant({
     const ocrLanguages = selectedOcrProfile();
     const { signal } = detail;
 
-    // Pause Live Vision ambient updates while answering a direct user question.
+    // Pause Live Vision ambient updates immediately so they never interrupt direct user questions.
     const wasObserving = controller.isActive();
     if (wasObserving) controller.pauseObservation();
     stopSpeaking();
     busy = true;
     setStatus(strings.processing, { announce: false });
     updateCompanionCaption(strings.processing, statusLocale);
-    if (companionStateBadge) companionStateBadge.textContent = "Understanding";
+    if (companionStateBadge) companionStateBadge.textContent = "Thinking";
     detail.setOperation(strings.processing);
     detail.setStatus(strings.processing);
     updateSessionUI();
 
+    const slowProgressTimer = setTimeout(() => {
+      if (!busy || signal.aborted) return;
+      const slowCopy = statusLang === "hi" ? "तस्वीर का विश्लेषण अभी जारी है…"
+        : statusLang === "ta" ? "படத்தை இன்னும் பகுப்பாய்வு செய்கிறோம்…"
+        : "Still analysing the image…";
+      updateCompanionCaption(slowCopy, statusLocale);
+      if (!speechService.isMuted()) {
+        void speechService.speak(slowCopy, { lang: statusLocale, priority: "ambient", remember: false });
+      }
+    }, 2600);
+
     try {
       let currentPhoto = getPhoto();
+      const refersToPrevious = /\b(?:previous|earlier|repeat|again|in hindi|in tamil|in english|tell me again|read that again)\b/i.test(query);
 
       if (!agentAvailable) {
         detail.setOperation(strings.disabledFallback);
@@ -624,8 +840,46 @@ export function setupAssistant({
       let reply;
       let turnKind;
 
-      if (currentPhoto) {
-        if (hasFreshAnalyzedPhoto(currentPhoto)) {
+      // Phase L1.3 & L1.8: When the live camera is active and the user asks a direct visual
+      // question (not an explicit previous-photo reference), capture a FRESH frame immediately!
+      if (!refersToPrevious && isCameraVideoLive()) {
+        clearOverlayCanvas(workspaceOverlay);
+        if (workspaceCaptureBanner) workspaceCaptureBanner.textContent = "Capturing fresh frame…";
+        if (companionStateBadge) companionStateBadge.textContent = "Capturing";
+        const capture = await autoCaptureFrame({
+          video: document.querySelector("#camera-video"),
+          language: statusLang,
+          signal,
+          config: { maxAttempts: 4, pollIntervalMs: 220 },
+          onGuidance: ({ message }) => {
+            updateCompanionCaption(message, statusLocale);
+            if (workspaceGuidance) {
+              workspaceGuidance.hidden = false;
+              workspaceGuidance.textContent = message;
+            }
+            detail.setStatus(message);
+          }
+        });
+        if (signal.aborted) return;
+        showWorkspaceCapturedFrame(capture.blob, {
+          banner: "Analysing captured frame…",
+          status: `Analysing: “${query}”`,
+          model: "Hybrid Visual Agent"
+        });
+        if (companionStateBadge) companionStateBadge.textContent = "Analysing";
+        turnKind = "analyze";
+        reply = await client.analyze({
+          image: capture.blob,
+          query,
+          mode: "auto",
+          language: explicitLanguage,
+          acceptLanguage,
+          ocrLanguages,
+          signal
+        });
+        markPhotoAnalyzed(capture.blob);
+      } else if (currentPhoto) {
+        if (hasFreshAnalyzedPhoto(currentPhoto) && refersToPrevious) {
           turnKind = "followup";
           reply = await client.followup({
             query,
@@ -636,6 +890,31 @@ export function setupAssistant({
             signal
           });
           if (reply.result.status === "image_required" && !signal.aborted) {
+            showWorkspaceCapturedFrame(currentPhoto, { banner: "Analysing photo…", status: `Analysing: “${query}”` });
+            turnKind = "analyze";
+            reply = await client.analyze({
+              image: currentPhoto,
+              query,
+              mode: "auto",
+              language: explicitLanguage,
+              acceptLanguage,
+              ocrLanguages,
+              signal
+            });
+            markPhotoAnalyzed(currentPhoto);
+          }
+        } else if (hasFreshAnalyzedPhoto(currentPhoto)) {
+          turnKind = "followup";
+          reply = await client.followup({
+            query,
+            mode: "auto",
+            language: explicitLanguage,
+            acceptLanguage,
+            ocrLanguages,
+            signal
+          });
+          if (reply.result.status === "image_required" && !signal.aborted) {
+            showWorkspaceCapturedFrame(currentPhoto, { banner: "Analysing photo…", status: `Analysing: “${query}”` });
             turnKind = "analyze";
             reply = await client.analyze({
               image: currentPhoto,
@@ -649,6 +928,7 @@ export function setupAssistant({
             markPhotoAnalyzed(currentPhoto);
           }
         } else {
+          showWorkspaceCapturedFrame(currentPhoto, { banner: "Analysing photo…", status: `Analysing: “${query}”` });
           turnKind = "analyze";
           reply = await client.analyze({
             image: currentPhoto,
@@ -776,6 +1056,7 @@ export function setupAssistant({
       detail.setStatus(spokenError, true);
       if (!speechService.isMuted()) detail.speak(spokenError, { lang: statusLocale });
     } finally {
+      clearTimeout(slowProgressTimer);
       busy = false;
       updateSessionUI();
       if (wasObserving && controller.isActive()) {
@@ -845,9 +1126,18 @@ export function setupAssistant({
       return;
     }
 
+    const wasObserving = controller.isActive();
+    if (wasObserving) controller.pauseObservation();
     stopSpeaking();
     busy = true;
     setStatus(kind === "analyze" ? "Analyzing photo with AI assistant…" : "Sending follow-up question…");
+    if (kind === "analyze" && image) {
+      showWorkspaceCapturedFrame(image, {
+        banner: "Analysing photo…",
+        status: `Analysing: “${query}”`,
+        model: "Hybrid Visual Agent"
+      });
+    }
     updateSessionUI();
     try {
       const reply = kind === "analyze"
@@ -860,6 +1150,7 @@ export function setupAssistant({
     } finally {
       busy = false;
       updateSessionUI();
+      if (wasObserving && controller.isActive()) controller.resumeObservation();
     }
   }
 
@@ -1101,9 +1392,46 @@ export function setupAssistant({
     }
   });
 
+  document.addEventListener("visionassistant:camera-progress", () => {
+    syncWorkspaceCamera();
+  });
+
+  document.addEventListener("visionassistant:camera", () => {
+    syncWorkspaceCamera();
+  });
+
+  document.addEventListener("visionassistant:voice-status", event => {
+    const info = event?.detail;
+    if (!info) return;
+    if (info.listening && companionStateBadge) {
+      companionStateBadge.textContent = "Listening";
+      updateCompanionCaption("Listening… ask your question naturally.", selectedAcceptLanguage());
+    } else if (info.error && !busy) {
+      updateCompanionCaption(info.message, selectedAcceptLanguage());
+    }
+  });
+
+  workspaceCollapseBtn?.addEventListener("click", () => {
+    if (!workspaceBody) return;
+    const nextCollapsed = !workspaceBody.hidden;
+    workspaceBody.hidden = nextCollapsed;
+    workspaceCollapseBtn.setAttribute("aria-expanded", String(!nextCollapsed));
+    workspaceCollapseBtn.textContent = nextCollapsed ? "Show Camera" : "Collapse";
+  });
+
   document.addEventListener("visionassistant:image", event => {
-    if (!event.detail || (lastAnalyzedPhoto && lastAnalyzedPhoto.blob !== event.detail)) {
+    if (!event.detail) {
       lastAnalyzedPhoto = null;
+      clearOverlayCanvas(workspaceOverlay);
+    } else {
+      if (lastAnalyzedPhoto && lastAnalyzedPhoto.blob !== event.detail) {
+        lastAnalyzedPhoto = null;
+      }
+      showWorkspaceCapturedFrame(event.detail, {
+        banner: "Photo ready",
+        status: "Photo captured / uploaded and ready for questions.",
+        model: "—"
+      });
     }
   });
 
@@ -1120,8 +1448,11 @@ export function setupAssistant({
     stopSpeaking();
     wakeWord.setEnabled(false);
     client.cancel();
+    clearWorkspaceThumb();
     if (controller.isActive()) void controller.stopAssistance({ announce: false });
   });
+
+  syncWorkspaceCamera();
 
   applyCompanionPrefsToDOM();
   if (companionPrefs.wakeWord) wakeWord.setEnabled(true);
