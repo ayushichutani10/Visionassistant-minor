@@ -173,6 +173,7 @@ def test_asgi_result_carries_frame_id_captured_at_evidence_source_and_clarificat
                 )
                 assert r1.status_code == 200
                 b1 = r1.json()
+                assert b1["status"] == "completed"
                 assert b1["frame_id"] == "f1"
                 assert b1["captured_at"] is not None
                 assert b1["evidence_source"] == "vlm_description"

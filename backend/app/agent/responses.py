@@ -187,6 +187,8 @@ def compose(language: Language, status: Status, *, goal: Goal | None = None,
             elif isinstance(obs, DetectionObservation):
                 if contextual is not None:
                     say(contextual.spoken_text, "observation")
+                    if status == "no_result" and contextual.used_vlm and not contextual.uncertain:
+                        status = "completed"
                 else:
                     if "objects_uncertain" in warnings:
                         say(message(language, "objects_uncertain"), "warning")
