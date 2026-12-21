@@ -41,7 +41,7 @@ class DeterministicPlanner:
         if service is None:
             if (
                 decision.intent != "unsupported"
-                and decision.reason not in {"missing_query", "conflicting_intents", "help"}
+                and decision.reason not in {"missing_query", "help"}
                 and is_open_visual_question(planner_context.query)
                 and load_vlm_provider().enabled
             ):

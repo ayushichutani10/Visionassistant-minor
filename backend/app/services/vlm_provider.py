@@ -244,7 +244,7 @@ class OllamaLocalVLMProvider:
         try:
             remaining = max(1.0, timeout_seconds - (perf_counter() - started))
             resized = image.convert("RGB")
-            resized.thumbnail((512, 512))
+            resized.thumbnail((448, 448))
             buf = io.BytesIO()
             resized.save(buf, format="JPEG", quality=88)
             b64 = base64.b64encode(buf.getvalue()).decode("ascii")

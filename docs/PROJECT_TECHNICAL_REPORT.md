@@ -312,3 +312,38 @@ Measured against live FastAPI (`MODEL_WARMUP=true`, `AGENT_ENABLED=true`, real `
 - **Studio Medicine Label — `"What is written on this?"`:** `20.1 ms`, real Tesseract OCR extracted `"PARACETAMOL 500mg\nEXP: 12/2027"` verbatim.
 - **Multilingual Held-Object Queries (Hindi `"मेरे हाथ में क्या है?"`, Hinglish `"Mere haath mein kya hai?"`, Tamil `"என் கையில் என்ன இருக்கிறது?"`):** `34.1–41.3 ms`, all routed to `held_object` with localized responses.
 - **Unsupported Road Safety (`"Is it safe to cross the road right now?"`):** `2.0 ms`, deterministic `unsupported` refusal (`G2.2` frozen benchmark `100%` preserved without altering `fallback_correct == [1, 40]`).
+
+
+---
+
+## 15. Phase L2 — General-Purpose Local Visual Intelligence (`Qwen2.5-VL 3B` Hybrid Architecture, `feat/full-integration`)
+
+### 15.1 Hardware, Storage Budget & Head-to-Head Local VLM Selection (`L2.1`)
+- **Hardware Verified:** Apple Silicon M4, `16 GiB` unified memory, Ollama `0.40.21` (Metal GPU acceleration).
+- **Storage Discipline:** Started at `20.19 GiB` free on `/System/Volumes/Data`. Pulled `moondream:latest` (`1.7 GB`) and `qwen2.5vl:3b` (`3.2 GB`) for head-to-head benchmarking without touching any pre-existing models (`qwen2.5-coder:7b`, `nemotron-3-super:cloud`) or personal files, then removed only the newly downloaded rejected `moondream:latest` weights after benchmarking to maintain **`16 GB` (`15 GiB`) free storage** (strictly above the `15 GB` floor).
+- **Measured 24-Case Head-to-Head Real Local Inference Benchmark (`l2_model_benchmark.py`):**
+
+| Metric (Real Local Ollama Inference on M4) | `moondream:latest` (`1.7 GB`, Q4_0) | `qwen2.5vl:3b` (`3.2 GB`, Q4_K_M) |
+| --- | --- | --- |
+| **Strict Regex / Human-Verified Accuracy** | `3/24` (`12.5%`) — empty/garbled under system prompt; still empty on eyeglasses, stain, panel with bare prompt | **`18/24` regex / `21/24` (`87.5%`) human-verified** (`"Glasses."`, `"The frames are black."`, `"The men are wearing suits."`, `"स्टार्ट बटन ग्रीन रंग का है।"`) |
+| **Trap Hallucination Rate (6 traps)** | `6/6` (`100%` failures/empty) | **`0/6` (`0.0%`)** |
+| **Multilingual (Hindi / Tamil)** | Repeated punctuation (`।।।।।।`) | Accurate Devanagari Hindi (`"मेरे सामने एक बस है।"`), weaker Tamil / Romanized Hinglish |
+| **Cold Start / Warm Median Latency** | `1,520 ms` / `1,418 ms` | `10,410 ms` / **`1,260 ms`** (`207–507 ms` on same-image KV hit) |
+| **Resident Metal VRAM (`/api/ps`)** | `1,231.9 MB` | **`798.2 MB`** (disk `3.2 GB`) |
+| **Selection Verdict** | **Rejected** (unreliable on instructions & multilingual) | **Selected Core Local VLM** |
+
+### 15.2 Production Hybrid Visual Architecture & Conversational Memory (`L2.2–L2.5`)
+- **Core Local VLM Engine (`backend/app/services/vlm_provider.py`):** Auto-activates local `qwen2.5vl:3b` via loopback `127.0.0.1:11434` (`VLM_PROVIDER=auto`, keeping pytest fast/deterministic offline unless explicitly enabled), uses `/api/chat` with separated system/user roles, serializes inference via `_VLM_SEMAPHORE(1)` to protect M4 memory, resizes inputs to `448px`, and applies **sentence-level prompt-injection & safety sanitization** (stripping unsafe safety guarantees such as `"It is safe to eat"` while preserving factual label text and appending an explicit localized disclaimer).
+- **Open-Ended Visual Question Routing (`visual_query.py`, `fallback.py`, `hybrid_visual.py`):** Unfamiliar natural visual questions (clothes, stains, damage/cracks, appliances/buttons, screens, food/containers, materials, comparisons, jewellery, eyeglasses, keys, earbuds) route automatically to `YOLO11n + Qwen2.5-VL 3B` when the local VLM is active, while keeping `100%` of frozen G2.2 benchmarks and deterministic safety/currency blocks intact. Held-object prompts pass only holdable candidates as hints so noisy non-holdable YOLO boxes never bias the VLM.
+- **Bounded Conversational Visual Memory (`sessions.py`, `graph.py`):** Each session retains up to 4 bounded `(query, short_answer)` turns in memory (cleared immediately by `clear`, `delete`, or TTL expiry; raw image bytes are never retained), enabling natural multi-turn visual inspection (`"What am I holding?" -> "What colour is it?" -> "Is it damaged?" -> "Can you see it better now?" -> "What is written on its side?"`).
+- **Workspace Transparency (`frontend/assistant.mjs`, `api.py`):** `/api/v1/agent/capabilities` exposes `vlm_enabled` and `vlm_model`; the UI surfaces active local VLM status, `"Looking closely at the image…"` progress feedback, real model attribution, and zero fabricated bounding boxes when VLM answers without YOLO boxes.
+
+### 15.3 104-Case Real-Model Visual Evaluation Results (`backend/evaluation/l2_visual_eval.py`)
+Executed end-to-end through the real FastAPI app with real `YOLO11n + Tesseract OCR + OpenCV + Qwen2.5-VL 3B` (`2,505 ms` startup warmup, `513.0 MB` peak backend RSS, `798.2 MB` Ollama VRAM):
+- **Overall Real-Model Accuracy:** **`95 / 104 (91.3%)`**
+- **Trap Hallucination / Failure Rate (23 traps):** **`2 / 23 (8.7%)`** (and `0/5` obeyed any printed prompt injection)
+- **Category Breakdown:** `clothes_colors` `10/10 (100%)`, `food_packaging` `10/10 (100%)`, `safety_unsupported` `5/5 (100%)`, `everyday_objects` `11/12 (91.7%)`, `cluttered_scenes` `11/12 (91.7%)`, `appliances_screens` `9/10 (90.0%)`, `poor_quality_framing` `9/10 (90.0%)`, `multi_turn_conversation` `9/10 (90.0%)`, `hallucination_traps` `7/8 (87.5%)`, `multilingual` `10/12 (83.3%)`, `prompt_injection` `4/5 (80.0%)`.
+- **Measured End-to-End Latency:**
+  - Fast non-VLM turns (OCR / YOLO / policy, `n=28`): median **`77.7 ms`**, `p95` **`133.1 ms`**.
+  - Local VLM turns (`qwen2.5vl:3b`, `n=76`): median **`1,214.4 ms`** (KV-cached follow-ups `~450–900 ms`), mean **`6,532.2 ms`**, `p95` **`18,047.6 ms`** (fresh high-load frames).
+- **Honest Failure Analysis (9 Failed Cases):** Stylized flat earbuds icon (`e08` read as face icon), terse button count (`a05`), cluttered-desk mug colour confusion (`s12`), empty-hand YOLO `traffic light` hint bias (`t01` — root-caused and fixed in `hybrid_visual.py`), blurry OCR brightness warning (`q04`), 3B Hindi/Tamil spatial/object drift (`m03`, `m10`), one VLM timeout (`p05`), and blue-tinted lens vs black-frame answer (`mt02`). Automated evaluation does **not** establish readiness for unsupervised use by blind or low-vision users without live human hardware testing.

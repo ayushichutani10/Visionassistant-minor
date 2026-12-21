@@ -409,6 +409,9 @@ def evaluate_contextual_scene(
         ) != "confident"
         if provider.enabled and image is not None and (needs_vlm or intent.category == "held_object"):
             vlm_img, used_crop = _select_vlm_crop(image, analysis.focus_region, prefer_crop=bool(hand_regions))
+            # Pass ONLY holdable candidates as hints so noisy non-holdable YOLO boxes (e.g., traffic light / person)
+            # can never bias the VLM into hallucinating an object in an empty hand.
+            held_hint = _summarize_detections(list(analysis.held_candidates))
             vlm_res = provider.answer_visual_question(
                 vlm_img,
                 query,
@@ -416,7 +419,7 @@ def evaluate_contextual_scene(
                 focus_hint="Focus strictly on the object being held or shown close to the camera; ignore any person in the background; if the hand is empty, say the hand looks empty",
                 used_crop=used_crop,
                 conversation_history=conversation_history,
-                detected_summary=det_summary,
+                detected_summary=held_hint,
                 ocr_text=ocr_text,
                 quality_notes=quality_notes,
                 timeout_seconds=vlm_timeout_seconds,

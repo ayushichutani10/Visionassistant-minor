@@ -28,7 +28,7 @@ from .schemas import AgentPlan, ClarificationCode, Goal, PlannerContext, PlanRes
 from .tools.registry import EXECUTABLE_TOOLS
 from .workers import WorkerPool
 
-TURN_SECONDS = 20.0
+TURN_SECONDS = 25.0
 
 
 def loaded_models() -> dict[str, bool]:
@@ -184,7 +184,7 @@ async def _compose(state: State, runtime: Runtime[Turn]):
             if isinstance(saved_step.observation, DetectionObservation):
                 prev_objects.extend(saved_step.observation.data.objects)
         pil_img = state.get("context_image")
-        vlm_budget = max(1.5, min(14.0, turn.deadline - monotonic() - 0.5))
+        vlm_budget = max(1.5, min(20.0, turn.deadline - monotonic() - 0.5))
         try:
             contextual = await asyncio.to_thread(
                 evaluate_contextual_scene,

@@ -138,7 +138,7 @@ _GENERAL_VISUAL_QA_PATTERNS = re.compile(
     r"look like|looks like|what kind of|what type of|is this|is it|are these|are there|does this|does it|"
     r"can you check|tell me about|describe (?:the|this|it|my))\b|"
     r"(?:दाग|टूटा|खराब|बटन|स्क्रीन|कपड़े|शर्ट|अंदर क्या|कितने|कौन सा|तुलना|"
-    r"daag|toota|tuta|kharab|button|screen|kapde|andar kya|kitne|kaun sa|"
+    r"daag|toota|tuta|kharab|button|screen|kapde|andar kya|kitne|kaun sa|kis side|kis taraf|kis rang|"
     r"கறை|உடைந்த|பட்டன்|திரை|ஆடை|உள்ளே என்ன|எத்தனை|எந்த|ஒப்பிடு)",
     re.I,
 )
@@ -197,7 +197,7 @@ def is_open_visual_question(query: str | None) -> bool:
     # Natural English/Hindi/Tamil interrogative visual queries with >= 3 tokens.
     words = text.split()
     if len(words) >= 3 and re.search(
-        r"^(?:what|which|where|who|how|is|are|does|do|can|could|tell|describe|check|look|show)\b|"
+        r"^(?:what|which|where|who|how|am|is|are|does|do|can|could|tell|describe|check|look|show)\b|"
         r"(?:क्यों|क्या|कौन|कैसा|कैसी|कहाँ|कितने|बताओ|बताइए|देखो|"
         r"என்ன|எந்த|எப்படி|எங்கே|எத்தனை|சொல்லு|பாருங்கள்)",
         text,
