@@ -158,6 +158,21 @@ _NON_VISUAL_OR_UNSAFE_BLOCK = re.compile(
 )
 
 
+FramePolicy = Literal["fresh_frame", "earlier_image", "memory_only", "frame_comparison"]
+
+_DETAILED_PATTERNS = re.compile(
+    r"\b(?:in detail|detailed|describe everything|tell me more|more detail|full description)\b|"
+    r"विस्तार से|पूरी जानकारी|விரிவாக",
+    re.I,
+)
+_EARLIER_POLICY_PATTERNS = re.compile(
+    r"\b(?:previous (?:photo|image|object|frame)|earlier (?:photo|image|object|frame)|"
+    r"object i showed you earlier|thing i showed you earlier)\b|"
+    r"पिछली तस्वीर|पहले वाली|முந்தைய படம்",
+    re.I,
+)
+
+
 @dataclass(frozen=True)
 class VisualQueryIntent:
     category: VisualQueryCategory
@@ -165,6 +180,52 @@ class VisualQueryIntent:
     target_object: str | None = None
     target_in_coco: bool | None = None
     refers_to_active_subject: bool = False
+    frame_policy: FramePolicy = "fresh_frame"
+    detailed: bool = False
+
+
+def multilingual_visual_gloss(query: str, language: str) -> str | None:
+    """Return a concise English visual-grounding gloss for non-English/code-mixed queries (Phase L8.2).
+
+    Helps quantized 3B VLMs ground spatial directions, held objects, colours, and code-switched
+    Hinglish/Tanglish phrasing accurately before composing the localized response.
+    """
+    text = _normalize(query)
+    if not text:
+        return None
+    low = text.lower()
+    # Only emit a gloss when non-ASCII Hindi/Tamil or Hinglish/Tanglish markers are present.
+    has_non_ascii = any(ord(ch) > 127 for ch in text)
+    has_code_mix = bool(re.search(
+        r"\b(?:kya|hai|hain|mein|haath|rang|kis|yeh|ye|yah|ispe|likha|dikh|saamne|paas|wala|kaunsa|"
+        r"enna|irukku|theriyuthu|padam|kaiyil|idhu|indha|sollu|ezhuthi)\b",
+        low,
+    ))
+    if not has_non_ascii and not has_code_mix:
+        return None
+
+    hints: list[str] = []
+    if re.search(r"हाथ|haath|கையில்|kaiyil", low):
+        hints.append("focus on the object held in the user's hand (ignore the person behind it)")
+    if re.search(r"बाईं|bain|left|இடது|idathu", low):
+        hints.append("identify the object on the LEFT side of the image")
+    elif re.search(r"दाईं|dain|right|வலது|valathu", low):
+        hints.append("identify the object on the RIGHT side of the image")
+    if re.search(r"रंग|rang|colour|color|நிறம்", low):
+        hints.append("state the visible colour(s) of the requested object")
+    if re.search(r"लिखा|likha|எழுதி|ezhuthi|read|पढ़ो|படி", low):
+        hints.append("read the visible printed text accurately")
+    if re.search(r"दाग|daag|கறை|टूटा|tuta|toota|உடைந்த", low):
+        hints.append("check carefully for any visible stain, crack, or damage")
+    if re.search(r"पास|paas|अंधेरी|blur|ab dikh|अब दिख|இப்போது", low):
+        hints.append("assess visibility/framing and tell the user if the object is clear now or needs adjustment")
+    if re.search(r"बटन|button|பட்டன்", low):
+        hints.append("identify the requested appliance button label, colour, and position")
+    if not hints:
+        hints.append("describe the main visible objects and scene accurately")
+
+    target_name = {"hi": "natural Hindi (Devanagari)", "ta": "natural Tamil (Tamil script)"}.get(language, "concise English")
+    return f"Grounded visual task: {'; '.join(hints)}. Answer in {target_name} using accurate everyday object names."
 
 
 def _normalize(text: str | None) -> str:
@@ -214,16 +275,19 @@ def classify_visual_query(query: str | None) -> VisualQueryIntent:
         return VisualQueryIntent(category="followup_clarification", requires_fresh_frame=False)
 
     refers_active = bool(_PRONOUN_FOLLOWUP_PATTERNS.search(text))
+    detailed = bool(_DETAILED_PATTERNS.search(text))
+    earlier_ref = bool(_EARLIER_POLICY_PATTERNS.search(text))
+    default_policy: FramePolicy = "earlier_image" if earlier_ref else "fresh_frame"
 
     if _HELD_PATTERNS.search(text):
-        return VisualQueryIntent(category="held_object", requires_fresh_frame=True, refers_to_active_subject=refers_active)
+        return VisualQueryIntent(category="held_object", requires_fresh_frame=not earlier_ref, refers_to_active_subject=refers_active, frame_policy=default_policy, detailed=detailed)
 
     if _TEMPORAL_PATTERNS.search(text):
-        return VisualQueryIntent(category="temporal_comparison", requires_fresh_frame=True, refers_to_active_subject=True)
+        return VisualQueryIntent(category="temporal_comparison", requires_fresh_frame=True, refers_to_active_subject=True, frame_policy="frame_comparison", detailed=detailed)
 
     if _COLOR_PATTERNS.search(text):
-        explicit_previous = bool(re.search(r"\b(?:previous|earlier)\b", text, re.I))
-        return VisualQueryIntent(category="color_appearance", requires_fresh_frame=not explicit_previous, refers_to_active_subject=refers_active)
+        explicit_previous = earlier_ref or bool(re.search(r"\b(?:previous|earlier)\b", text, re.I))
+        return VisualQueryIntent(category="color_appearance", requires_fresh_frame=not explicit_previous, refers_to_active_subject=refers_active, frame_policy="earlier_image" if explicit_previous else "fresh_frame", detailed=detailed)
 
     loc_match = _LOCATION_PATTERNS.search(text)
     if loc_match:
@@ -231,23 +295,25 @@ def classify_visual_query(query: str | None) -> VisualQueryIntent:
         canonical, in_coco = _resolve_target(raw_target)
         return VisualQueryIntent(
             category="object_location",
-            requires_fresh_frame=True,
+            requires_fresh_frame=not earlier_ref,
             target_object=canonical,
             target_in_coco=in_coco,
             refers_to_active_subject=refers_active,
+            frame_policy=default_policy,
+            detailed=detailed,
         )
 
     if _PRODUCT_PATTERNS.search(text):
-        return VisualQueryIntent(category="product_identification", requires_fresh_frame=True, refers_to_active_subject=refers_active)
+        return VisualQueryIntent(category="product_identification", requires_fresh_frame=not earlier_ref, refers_to_active_subject=refers_active, frame_policy=default_policy, detailed=detailed)
 
     if _OCR_PATTERNS.search(text):
-        explicit_previous = bool(re.search(r"\b(?:previous|again|earlier|repeat)\b", text, re.I))
-        return VisualQueryIntent(category="ocr_text", requires_fresh_frame=not explicit_previous, refers_to_active_subject=refers_active)
+        explicit_previous = earlier_ref or bool(re.search(r"\b(?:previous|again|earlier|repeat)\b", text, re.I))
+        return VisualQueryIntent(category="ocr_text", requires_fresh_frame=not explicit_previous, refers_to_active_subject=refers_active, frame_policy="earlier_image" if explicit_previous else "fresh_frame", detailed=detailed)
 
     if _REFERENCED_PATTERNS.search(text):
-        return VisualQueryIntent(category="referenced_object", requires_fresh_frame=True, refers_to_active_subject=refers_active)
+        return VisualQueryIntent(category="referenced_object", requires_fresh_frame=not earlier_ref, refers_to_active_subject=refers_active, frame_policy=default_policy, detailed=detailed)
 
     if _GENERAL_VISUAL_QA_PATTERNS.search(text):
-        return VisualQueryIntent(category="general_visual_qa", requires_fresh_frame=True, refers_to_active_subject=refers_active)
+        return VisualQueryIntent(category="general_visual_qa", requires_fresh_frame=not earlier_ref, refers_to_active_subject=refers_active, frame_policy=default_policy, detailed=detailed)
 
-    return VisualQueryIntent(category="scene_description", requires_fresh_frame=True, refers_to_active_subject=refers_active)
+    return VisualQueryIntent(category="scene_description", requires_fresh_frame=not earlier_ref, refers_to_active_subject=refers_active, frame_policy=default_policy, detailed=detailed)

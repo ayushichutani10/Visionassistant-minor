@@ -15,8 +15,9 @@ from pydantic import Field, TypeAdapter
 
 from ..config import load_expiry_settings
 from ..language import Language
+from ..services.visual_memory import VisualMemory
 from .config import AgentSettings
-from .execution_models import StepExecution
+from .execution_models import DetectionObservation, OCRObservation, StepExecution
 from .followups import GOALS, resolve
 from .graph import TURN_SECONDS, _run_agent
 from .images import SessionImage
@@ -98,14 +99,14 @@ class _Entry:
     replay: bytes = b""
     expiry_day: date | None = None
     reused: bool = False
-    visual_context: tuple[tuple[str, str], ...] = ()
+    visual_memory: VisualMemory = field(default_factory=VisualMemory)
 
     def forget(self):
         self.evidence = self.replay = b""
         self.expiry_day = None
         self.reused = False
         self.recent = ()
-        self.visual_context = ()
+        self.visual_memory.clear()
         self.state = replace(self.state, captured=None, goal=None, pending=None, requested=None)
 
 
@@ -292,6 +293,7 @@ class MemorySessions:
         elif image is not None:
             # Retakes fence off all previous evidence even if inference later fails.
             entry.evidence = entry.replay = b""
+            entry.visual_memory.register_frame()
             state = replace(state, image_revision=state.image_revision + 1, captured=self._clock(),
                             pending=None, requested=None, goal=None)
         entry.state = state
@@ -308,7 +310,13 @@ class MemorySessions:
         else:
             response = await _run_agent(req, image, settings=self._settings, deadline=end,
                                         saved=saved, workers=self._workers,
-                                        conversation_history=entry.visual_context)
+                                        conversation_history=entry.visual_memory.as_pairs(),
+                                        visual_memory=entry.visual_memory)
+            if entry.visual_memory.current_frame_id is not None:
+                response = response.model_copy(update={
+                    "frame_id": entry.visual_memory.current_frame_id,
+                    "captured_at": entry.visual_memory.current_captured_at,
+                })
         reused = bool(saved and response.observations)
         if reused and response.status not in {"error", "timeout", "cancelled", "unavailable"}:
             prefix = _PREVIOUS[req.language]
@@ -356,15 +364,30 @@ class MemorySessions:
                           goal=goal, pending=response.clarification, requested=requested)
         entry.evidence, entry.replay, entry.recent = evidence, replay, recent
         if action in {"clear", "reset"}:
-            entry.visual_context = ()
+            entry.visual_memory.clear()
         elif (
             response.status in {"completed", "partial", "no_result"}
             and req.query.strip()
             and response.response_text.strip()
         ):
-            q_short = " ".join(req.query.strip().split())[:140]
-            a_short = " ".join(response.response_text.strip().split())[:220]
-            entry.visual_context = (*entry.visual_context, (q_short, a_short))[-4:]
+            det_labels: list[str] = []
+            ocr_snippet = ""
+            for item in response.observations:
+                obs = item.step.observation
+                if isinstance(obs, DetectionObservation):
+                    det_labels.extend(o.label for o in obs.data.objects)
+                elif isinstance(obs, OCRObservation) and obs.data.text:
+                    ocr_snippet = obs.data.text
+            entry.visual_memory.record_turn(
+                query=req.query,
+                response_text=response.response_text,
+                detected_objects=tuple(det_labels),
+                ocr_text=ocr_snippet,
+                focus_scope="hand_focus" if response.hand_regions else ("focus_region" if response.focus_region else "full_frame"),
+                evidence_source=response.evidence_source or "vlm_description",
+                frame_id=response.frame_id,
+                captured_at=response.captured_at,
+            )
         entry.expiry_day = evaluation_day if dated and replay else None
         entry.reused, entry.state = reused, updated
         return Reply(replace(updated), response, reused, False, (monotonic() - start) * 1000)

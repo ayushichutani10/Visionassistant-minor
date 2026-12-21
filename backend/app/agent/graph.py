@@ -15,6 +15,7 @@ from ..schemas import RoutingMetadata
 from ..services import detection, ocr
 from ..services.hybrid_visual import evaluate_contextual_scene
 from ..services.query_intents import plan_route
+from ..services.visual_memory import VisualMemory
 from ..services.visual_query import classify_visual_query
 from ..services.vlm_provider import load_vlm_provider
 from .config import AgentSettings
@@ -50,6 +51,7 @@ class Turn:
     saved: tuple[StepExecution, ...]
     workers: WorkerPool | None = None
     conversation_history: tuple[tuple[str, str], ...] = ()
+    visual_memory: VisualMemory | None = None
 
 
 class State(TypedDict, total=False):
@@ -91,9 +93,11 @@ async def _evaluate(state: State, runtime: Runtime[Turn]):
         image = turn.image.acquire_image()
         try:
             codes = tuple(w.code for w in image.quality.warnings)
-            update["quality"] = tuple(sorted(codes, key=lambda c: c == "blurry"))
-            update["clipped"] = bool(codes and image.quality.laplacian_variance == 0
-                                     and image.quality.mean_brightness in (0, 255))
+            clipped = bool(codes and image.quality.laplacian_variance == 0
+                           and image.quality.mean_brightness in (0, 255))
+            # Prefer reporting blur on genuinely blurry non-clipped photos (L3.1 q04), while keeping solid-white clipped as too_bright.
+            update["quality"] = tuple(sorted(codes, key=lambda c: c == "blurry" if clipped else c != "blurry"))
+            update["clipped"] = clipped
             if (
                 load_vlm_provider().enabled
                 or classify_visual_query(request.query).category in {
@@ -194,6 +198,7 @@ async def _compose(state: State, runtime: Runtime[Turn]):
                 image=pil_img,
                 previous_objects=prev_objects,
                 conversation_history=turn.conversation_history,
+                visual_memory=turn.visual_memory,
                 ocr_text=ocr_obs.data.text if ocr_obs is not None else None,
                 quality_notes=state.get("quality", ()),
                 vlm_timeout_seconds=vlm_budget,
@@ -252,7 +257,8 @@ async def _run_agent(request: PlannerContext, image: TrustedImageContext | None,
                      settings: AgentSettings | None, deadline: float | None,
                      provider: PlannerProvider | None = None, saved: tuple[StepExecution, ...] = (),
                      workers: WorkerPool | None = None,
-                     conversation_history: tuple[tuple[str, str], ...] = ()) -> Response:
+                     conversation_history: tuple[tuple[str, str], ...] = (),
+                     visual_memory: VisualMemory | None = None) -> Response:
     """Only the authorized session boundary supplies previously validated evidence."""
     started = monotonic()
     end = started + TURN_SECONDS
@@ -292,7 +298,7 @@ async def _run_agent(request: PlannerContext, image: TrustedImageContext | None,
         remaining = end - monotonic()
         if remaining <= 0:
             return fail("timeout", "turn_timeout")
-        turn = Turn(request, owned, settings, provider, end, route, progress, saved, workers, conversation_history)
+        turn = Turn(request, owned, settings, provider, end, route, progress, saved, workers, conversation_history, visual_memory)
         with tracing_context(enabled=False):
             async with asyncio.timeout(remaining):
                 output = await _GRAPH.ainvoke({"language": language}, context=turn,

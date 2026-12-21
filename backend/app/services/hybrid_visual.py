@@ -20,8 +20,15 @@ from .hand_localization import (
     detect_hand_regions,
     select_held_object_candidates,
 )
+from .image_quality import assess_image_quality
 from .visual_intelligence import assess_object_certainty, describe_scene_evidence
-from .visual_query import VisualQueryCategory, VisualQueryIntent, classify_visual_query
+from .visual_memory import EvidenceSource, VisualMemory
+from .visual_query import (
+    VisualQueryCategory,
+    VisualQueryIntent,
+    classify_visual_query,
+    multilingual_visual_gloss,
+)
 from .vlm_provider import ContextualVisualProvider, load_vlm_provider
 
 _POS_EN = {"left": "on your left", "center": "in the center", "right": "on your right"}
@@ -35,6 +42,9 @@ class HybridVisualOutcome:
     focus_region: BoundingBox | None
     hand_regions: tuple[BoundingBox, ...]
     uncertain: bool = False
+    evidence_source: EvidenceSource = "vlm_description"
+    camera_guidance: str | None = None
+    needs_clarification: bool = False
 
 
 def _article_en(label: str) -> str:
@@ -252,15 +262,31 @@ def evaluate_contextual_scene(
     image: Image.Image | None = None,
     previous_objects: list[DetectedObject] | None = None,
     conversation_history: tuple[tuple[str, str], ...] = (),
+    visual_memory: VisualMemory | None = None,
     ocr_text: str | None = None,
     quality_notes: tuple[str, ...] = (),
     vlm_provider: ContextualVisualProvider | None = None,
     vlm_timeout_seconds: float = 12.0,
 ) -> HybridVisualOutcome | None:
-    """Orchestrate YOLO, OpenCV hand/colour analysis, session memory, and local VLM reasoning."""
+    """Orchestrate YOLO, OpenCV hand/colour/quality analysis, visual memory, and local VLM reasoning."""
     intent = classify_visual_query(query)
     if intent.category in {"ocr_text", "product_identification", "followup_clarification"}:
         return None
+
+    # Phase L3.5: Conservative multi-object reference clarification when genuinely ambiguous.
+    if visual_memory is not None and intent.refers_to_active_subject:
+        ref = visual_memory.resolve_reference(query)
+        if ref.needs_clarification and ref.clarification_prompt:
+            return HybridVisualOutcome(
+                spoken_text=ref.clarification_prompt.get(language, ref.clarification_prompt["en"]),
+                query_category=intent.category,
+                model_used="Conversational Reference Resolver",
+                focus_region=None,
+                hand_regions=(),
+                uncertain=True,
+                evidence_source="uncertain",
+                needs_clarification=True,
+            )
 
     provider = vlm_provider if vlm_provider is not None else load_vlm_provider()
 
@@ -274,6 +300,23 @@ def evaluate_contextual_scene(
     hand_boxes = tuple(r.hand_box for r in hand_regions)
     det_summary = _summarize_detections(detections)
 
+    # Phase L5.1: Measurable image-quality & camera-positioning assessment.
+    q_report = assess_image_quality(image, detections) if image is not None else None
+    camera_guidance = q_report.guidance(language) if q_report is not None else None
+    merged_quality = tuple(dict.fromkeys((*quality_notes, *(q_report.warnings if q_report else ()))))
+
+    # Phase L8.2: Multilingual visual-grounding anchor + verified localized labels for non-English/code-mixed queries.
+    lang_gloss = multilingual_visual_gloss(query, language)
+    if lang_gloss and detections and language in {"hi", "ta"}:
+        localized_hints = ", ".join(
+            f"{o.label}={_localized_label(o.label, language)} ({o.position})"
+            for o in detections[:4]
+        )
+        lang_gloss = f"{lang_gloss} Verified localized terms: {localized_hints}."
+
+    def _with_gloss(base_hint: str) -> str:
+        return f"{base_hint}. {lang_gloss}" if lang_gloss else base_hint
+
     # Immediate honest dark-frame short-circuit so we never hallucinate in pitch-black frames.
     if image is not None and _mean_brightness(image) < 22.0:
         is_held = intent.category in {"held_object", "referenced_object"}
@@ -284,6 +327,8 @@ def evaluate_contextual_scene(
             focus_region=default_center_focus_region(detection_result.image_size.width, detection_result.image_size.height),
             hand_regions=hand_boxes,
             uncertain=True,
+            evidence_source="uncertain",
+            camera_guidance=camera_guidance,
         )
 
     if intent.category == "color_appearance" and image is not None:
@@ -295,11 +340,12 @@ def evaluate_contextual_scene(
                 vlm_img,
                 query,
                 language=language,
-                focus_hint="Describe the visible colour, pattern, and lighting caveats of the subject",
+                focus_hint=_with_gloss("Describe the visible colour, pattern, and lighting caveats of the specific requested subject (mention frame vs lens colours if distinct)"),
                 used_crop=used_crop,
                 conversation_history=conversation_history,
                 detected_summary=det_summary,
-                quality_notes=quality_notes,
+                quality_notes=merged_quality,
+                detailed=intent.detailed,
                 timeout_seconds=vlm_timeout_seconds,
             )
             if vlm_res is not None:
@@ -310,6 +356,8 @@ def evaluate_contextual_scene(
                     focus_region=focus,
                     hand_regions=hand_boxes,
                     uncertain=vlm_res.confidence_band == "uncertain",
+                    evidence_source="uncertain" if vlm_res.confidence_band == "uncertain" else "vlm_description",
+                    camera_guidance=camera_guidance,
                 )
         colour = analyze_dominant_colour(image, focus)
         return HybridVisualOutcome(
@@ -319,6 +367,8 @@ def evaluate_contextual_scene(
             focus_region=focus,
             hand_regions=hand_boxes,
             uncertain=False,
+            evidence_source="estimated_attribute",
+            camera_guidance=camera_guidance,
         )
 
     if intent.category == "object_location":
@@ -335,12 +385,13 @@ def evaluate_contextual_scene(
                 image,
                 query,
                 language=language,
-                focus_hint="State clearly if the requested item is visible and whether it is on the left, center, or right, or say if it is not visible",
+                focus_hint=_with_gloss("State clearly if the requested item is visible and whether it is on the left, center, or right, or say if it is not visible"),
                 used_crop=False,
                 conversation_history=conversation_history,
                 detected_summary=det_summary,
                 ocr_text=ocr_text,
-                quality_notes=quality_notes,
+                quality_notes=merged_quality,
+                detailed=intent.detailed,
                 timeout_seconds=vlm_timeout_seconds,
             )
             if vlm_res is not None:
@@ -351,6 +402,8 @@ def evaluate_contextual_scene(
                     focus_region=None,
                     hand_regions=hand_boxes,
                     uncertain=vlm_res.confidence_band == "uncertain",
+                    evidence_source="uncertain" if vlm_res.confidence_band == "uncertain" else "vlm_description",
+                    camera_guidance=camera_guidance,
                 )
         text, uncertain = _compose_object_location_response(intent, detections, language)
         focus = next((o.bounding_box for o in detections if target and o.label == target), None)
@@ -361,6 +414,8 @@ def evaluate_contextual_scene(
             focus_region=focus,
             hand_regions=hand_boxes,
             uncertain=uncertain,
+            evidence_source="uncertain" if uncertain else "object_detector",
+            camera_guidance=camera_guidance,
         )
 
     if intent.category == "temporal_comparison":
@@ -369,12 +424,13 @@ def evaluate_contextual_scene(
                 image,
                 query,
                 language=language,
-                focus_hint="Compare the current camera view with the recent conversation context; state honestly if the object is clearer, changed, or still unclear",
+                focus_hint=_with_gloss("Compare the current camera view with the recent conversation context; state honestly if the object is clearer, changed, or still unclear"),
                 used_crop=False,
                 conversation_history=conversation_history,
                 detected_summary=det_summary,
                 ocr_text=ocr_text,
-                quality_notes=quality_notes,
+                quality_notes=merged_quality,
+                detailed=intent.detailed,
                 timeout_seconds=vlm_timeout_seconds,
             )
             if vlm_res is not None:
@@ -385,6 +441,8 @@ def evaluate_contextual_scene(
                     focus_region=detections[0].bounding_box if detections else None,
                     hand_regions=hand_boxes,
                     uncertain=vlm_res.confidence_band == "uncertain",
+                    evidence_source="uncertain" if vlm_res.confidence_band == "uncertain" else "vlm_description",
+                    camera_guidance=camera_guidance,
                 )
         text, uncertain = _compose_temporal_response(detections, previous_objects or [], language)
         return HybridVisualOutcome(
@@ -394,6 +452,8 @@ def evaluate_contextual_scene(
             focus_region=detections[0].bounding_box if detections else None,
             hand_regions=hand_boxes,
             uncertain=uncertain,
+            evidence_source="uncertain" if uncertain else "object_detector",
+            camera_guidance=camera_guidance,
         )
 
     if intent.category in {"held_object", "referenced_object"}:
@@ -402,26 +462,23 @@ def evaluate_contextual_scene(
         vlm_uncertain = False
         model_used = "YOLO11n + Hand-Aware Focus" if hand_regions else "YOLO11n + Foreground Focus"
 
-        # Prefer local VLM whenever available for held/referenced objects (handles eyeglasses, keys,
-        # earbuds, pens, jewellery, and avoids mistaking background people for held items).
         needs_vlm = (not analysis.held_candidates) or assess_object_certainty(
             analysis.held_candidates[0].label, analysis.held_candidates[0].confidence
         ) != "confident"
         if provider.enabled and image is not None and (needs_vlm or intent.category == "held_object"):
             vlm_img, used_crop = _select_vlm_crop(image, analysis.focus_region, prefer_crop=bool(hand_regions))
-            # Pass ONLY holdable candidates as hints so noisy non-holdable YOLO boxes (e.g., traffic light / person)
-            # can never bias the VLM into hallucinating an object in an empty hand.
             held_hint = _summarize_detections(list(analysis.held_candidates))
             vlm_res = provider.answer_visual_question(
                 vlm_img,
                 query,
                 language=language,
-                focus_hint="Focus strictly on the object being held or shown close to the camera; ignore any person in the background; if the hand is empty, say the hand looks empty",
+                focus_hint=_with_gloss("Focus strictly on the object being held or shown close to the camera; ignore any person in the background; if the hand is empty, say the hand looks empty"),
                 used_crop=used_crop,
                 conversation_history=conversation_history,
                 detected_summary=held_hint,
                 ocr_text=ocr_text,
-                quality_notes=quality_notes,
+                quality_notes=merged_quality,
+                detailed=intent.detailed,
                 timeout_seconds=vlm_timeout_seconds,
             )
             if vlm_res is not None:
@@ -430,13 +487,17 @@ def evaluate_contextual_scene(
                 model_used = f"YOLO11n + Hand-Aware Focus + {vlm_res.provider}:{vlm_res.model}"
 
         text, fallback_uncertain = _compose_held_object_response(analysis, language, vlm_description=vlm_text, image=image)
+        is_uncertain = vlm_uncertain if vlm_text is not None else fallback_uncertain
+        src: EvidenceSource = "uncertain" if is_uncertain else ("vlm_description" if vlm_text is not None else "object_detector")
         return HybridVisualOutcome(
             spoken_text=text,
             query_category=intent.category,
             model_used=model_used,
             focus_region=analysis.focus_region,
             hand_regions=hand_boxes,
-            uncertain=vlm_uncertain if vlm_text is not None else fallback_uncertain,
+            uncertain=is_uncertain,
+            evidence_source=src,
+            camera_guidance=camera_guidance,
         )
 
     if intent.category in {"general_visual_qa", "scene_description"}:
@@ -454,12 +515,13 @@ def evaluate_contextual_scene(
                 vlm_img,
                 query,
                 language=language,
-                focus_hint=focus_hint,
+                focus_hint=_with_gloss(focus_hint),
                 used_crop=used_crop,
                 conversation_history=conversation_history,
                 detected_summary=det_summary,
                 ocr_text=ocr_text,
-                quality_notes=quality_notes,
+                quality_notes=merged_quality,
+                detailed=intent.detailed,
                 timeout_seconds=vlm_timeout_seconds,
             )
             if vlm_res is not None:
@@ -470,8 +532,9 @@ def evaluate_contextual_scene(
                     focus_region=focus,
                     hand_regions=hand_boxes,
                     uncertain=vlm_res.confidence_band == "uncertain",
+                    evidence_source="uncertain" if vlm_res.confidence_band == "uncertain" else "vlm_description",
+                    camera_guidance=camera_guidance,
                 )
-        # Graceful offline fallback if VLM is unavailable on a general_visual_qa question.
         if intent.category == "general_visual_qa":
             scene = describe_scene_evidence(detections, language) if detections else message(language, "objects_empty")
             if language == "hi":
@@ -487,6 +550,8 @@ def evaluate_contextual_scene(
                 focus_region=focus,
                 hand_regions=hand_boxes,
                 uncertain=True,
+                evidence_source="uncertain",
+                camera_guidance=camera_guidance,
             )
 
     return None

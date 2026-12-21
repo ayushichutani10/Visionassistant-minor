@@ -53,6 +53,10 @@ class Response(StrictModel):
     hand_regions: tuple[BoundingBox, ...] = ()
     model_used: str | None = None
     query_category: str | None = None
+    frame_id: str | None = None
+    captured_at: str | None = None
+    evidence_source: str | None = None
+    camera_guidance: str | None = None
 
 
 _COPY = {
@@ -205,18 +209,25 @@ def compose(language: Language, status: Status, *, goal: Goal | None = None,
                 say(message(language, "service_error"))
     image_size = None
     model_used = contextual.model_used if contextual is not None else None
+    evidence_source = contextual.evidence_source if contextual is not None else None
     for item in evidence:
         obs = item.step.observation
         if isinstance(obs, DetectionObservation):
             image_size = obs.data.image_size
             if model_used is None:
                 model_used = "YOLO11n"
+            if evidence_source is None:
+                evidence_source = "uncertain" if "objects_uncertain" in warnings else "object_detector"
         elif isinstance(obs, OCRObservation):
             image_size = image_size or obs.data.image_size
             if model_used is None:
                 model_used = "Tesseract OCR"
+            if evidence_source is None:
+                evidence_source = "ocr_text"
         elif isinstance(obs, ExpiryObservation) and model_used is None:
             model_used = "Tesseract OCR + Expiry Parser"
+            if evidence_source is None:
+                evidence_source = "ocr_text"
     return Response(language=language, status=status, goal=goal, observations=evidence, error_code=error,
                     clarification=clarification, recapture=recapture, warnings=tuple(dict.fromkeys(warnings)),
                     speech_segments=tuple(parts), response_text="\n".join(p.text for p in parts),
@@ -224,4 +235,6 @@ def compose(language: Language, status: Status, *, goal: Goal | None = None,
                     focus_region=contextual.focus_region if contextual is not None else None,
                     hand_regions=contextual.hand_regions if contextual is not None else (),
                     model_used=model_used,
-                    query_category=contextual.query_category if contextual is not None else None)
+                    query_category=contextual.query_category if contextual is not None else None,
+                    evidence_source=evidence_source,
+                    camera_guidance=contextual.camera_guidance if contextual is not None else None)

@@ -125,6 +125,10 @@ class Result(StrictModel):
     hand_regions: list[BoundingBox] = Field(default_factory=list)
     model_used: str | None = None
     query_category: str | None = None
+    frame_id: str | None = None
+    captured_at: str | None = None
+    evidence_source: str | None = None
+    camera_guidance: str | None = None
 
 
 def public_result(reply, request_id):
@@ -160,4 +164,6 @@ def public_result(reply, request_id):
                   earlier_photo=reply.reused, replayed=reply.replayed, processing_time_ms=reply.elapsed_ms,
                   image_size=response.image_size, focus_region=response.focus_region,
                   hand_regions=list(response.hand_regions), model_used=response.model_used,
-                  query_category=response.query_category)
+                  query_category=response.query_category,
+                  frame_id=response.frame_id, captured_at=response.captured_at,
+                  evidence_source=response.evidence_source, camera_guidance=response.camera_guidance)
