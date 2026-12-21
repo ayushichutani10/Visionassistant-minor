@@ -77,16 +77,16 @@ OBJECT_SYNONYMS: dict[str, tuple[str, bool]] = {
 _HELD_PATTERNS = re.compile(
     r"(?:in|on) my hands?|am i holding|i am holding|i m holding|holding right now|"
     r"visible in my hand|what am i showing(?: you)?|object in my hand|"
-    r"mere haath(?:on)? (?:mein|me|mai)|haath (?:mein|me) kya|"
-    r"मेरे हाथ(?:ों)? में|हाथ में क्या|"
-    r"என் கையில்|கையில் என்ன|en kai(?:yila|yil|la) enna",
+    r"mere haath(?:on)? (?:mein|me|mai)|haath (?:mein|me) (?:kya|kuch)|"
+    r"मेरे हाथ(?:ों)? में|हाथ में (?:क्या|कुछ)|"
+    r"என் கையில்|கையில் (?:என்ன|ஏதாவது)|en kai(?:yila|yil|la) (?:enna|edhavadhu)",
     re.I,
 )
 
 _COLOR_PATTERNS = re.compile(
     r"\b(?:what colou?rs?|which colou?r|colou?r of (?:this|the|it)|is (?:this|it) (?:red|blue|green|black|white|yellow|brown|pink|purple|orange|grey|gray)|"
     r"do these match|do they match)\b|"
-    r"(?:iska|yeh|ye|is) rang kya|कौन सा रंग|रंग क्या है|என்ன நிறம்|enna colour|enna color",
+    r"(?:iska|yeh|ye|is|kis) rang|कौन सा रंग|किस रंग|रंग क्या है|என்ன நிறம்|enna colou?r",
     re.I,
 )
 
@@ -114,10 +114,11 @@ _PRODUCT_PATTERNS = re.compile(
 )
 
 _OCR_PATTERNS = re.compile(
-    r"\b(?:what(?: is|'s| s) (?:written|printed)|read (?:this|it|the text|everything|aloud|label|sign|the side|its side|the bottle|bottle|the smaller text|smaller text|top heading|heading)|"
-    r"can you read (?:the )?(?:smaller text|small text|bottle|label|this|it)|"
-    r"written on (?:its|the|this) (?:side|bottle|label|packet|box)|ocr|scan text)\b|"
-    r"क्या लिखा है|kya likha hai|ispe kya likha|is par kya likha|side (?:par|pe|mein) kya likha|என்ன எழுதி|படியுங்கள்|படி",
+    r"\b(?:what(?: is|'s| s) (?:written|printed)|read (?:this|it|the |everything|aloud|label|sign|bottle)|"
+    r"can you read\b|"
+    r"written on (?:its|the|this) (?:side|bottle|label|packet|box|object|appliance)|ocr|scan text)\b|"
+    r"क्या लिखा है|kya likha hai|ispe kya likha|is par kya likha|side (?:par|pe|mein) kya likha|"
+    r"என்ன எழுதி|படியுங்கள்|படி|ezhudhi|ezhuthi",
     re.I,
 )
 
@@ -272,10 +273,20 @@ def is_open_visual_question(query: str | None) -> bool:
         return False
     if _GENERAL_VISUAL_QA_PATTERNS.search(text):
         return True
-    # Natural English/Hindi/Tamil interrogative visual queries with >= 3 tokens.
+    if (
+        _HELD_PATTERNS.search(text)
+        or _COLOR_PATTERNS.search(text)
+        or _OCR_PATTERNS.search(text)
+        or _PRODUCT_PATTERNS.search(text)
+        or _TEMPORAL_PATTERNS.search(text)
+        or _LOCATION_PATTERNS.search(text)
+    ):
+        return True
+    # Natural English/Hindi/Tamil/Hinglish/Tanglish interrogative visual queries with >= 3 tokens.
     words = text.split()
     if len(words) >= 3 and re.search(
-        r"^(?:what|which|where|who|how|am|is|are|does|do|can|could|tell|describe|check|look|show)\b|"
+        r"^(?:what|which|where|who|how|am|is|are|does|do|can|could|tell|describe|check|look|show|read)\b|"
+        r"\b(?:kya|kis|kaun|kaha|kahan|kitne|batao|dikh|enna|irukku|irukka|edhavadhu|ezhudhi|ezhuthi)\b|"
         r"(?:क्यों|क्या|कौन|कैसा|कैसी|कहाँ|कितने|बताओ|बताइए|देखो|"
         r"என்ன|எந்த|எப்படி|எங்கே|எத்தனை|சொல்லு|பாருங்கள்)",
         text,

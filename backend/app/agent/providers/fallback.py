@@ -3,7 +3,7 @@
 import re
 
 from ...services.query_intents import plan_route
-from ...services.visual_query import is_open_visual_question
+from ...services.visual_query import classify_visual_query, is_open_visual_question
 from ...services.vlm_provider import load_vlm_provider
 from ..schemas import (
     AVAILABLE_TOOLS, AgentPlan, PlannerContext, PlanResult, PlanStep, ToolArguments, ToolIdentifier,
@@ -45,7 +45,8 @@ class DeterministicPlanner:
                 and is_open_visual_question(planner_context.query)
                 and load_vlm_provider().enabled
             ):
-                service = "detection"
+                q_cat = classify_visual_query(planner_context.query).category
+                service = "ocr" if q_cat in {"ocr_text", "product_identification"} else "detection"
         if service is None:
             if decision.intent == "unsupported":
                 plan = AgentPlan(goal="unsupported_request", action="unsupported",

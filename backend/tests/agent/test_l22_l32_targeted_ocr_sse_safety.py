@@ -211,3 +211,44 @@ def test_l28_stt_status_and_l29_sse_streaming_and_l32_safety_precheck(monkeypatc
                 assert b_safe["observations"] == []
 
     asyncio.run(_run())
+
+
+def test_l34_post_eval_regression_vlm_no_result_upgrade_and_bottle_ocr_routing(monkeypatch):
+    from backend.app.agent.execution_models import DetectionObservation, StepExecution
+    from backend.app.agent.providers.fallback import DeterministicPlanner
+    from backend.app.agent.responses import Evidence, compose
+    from backend.app.agent.schemas import PlannerContext
+    from backend.app.schemas import ImageQuality
+    from backend.app.services.hybrid_visual import HybridVisualOutcome
+
+    # 1. Prevent AttributeError when YOLO returns 0 detections (no_result) and VLM answers cleanly.
+    det_obs = DetectionObservation(
+        data=DetectionResult(objects=[], count=0, image_size=ImageDimensions(width=640, height=480), response=""),
+        quality=ImageQuality(mean_brightness=128.0, laplacian_variance=80.0, blurry=False, too_dark=False, too_bright=False, warnings=[]),
+    )
+    step = StepExecution(step_id="s1", tool="detect_objects", status="no_result", observation=det_obs, processing_time_ms=10.0)
+    contextual = HybridVisualOutcome(
+        spoken_text="You are holding a white shampoo bottle.",
+        query_category="held_object",
+        model_used="YOLO11n + ollama_local:qwen2.5vl:3b",
+        focus_region=None,
+        hand_regions=(),
+        uncertain=False,
+        evidence_source="vlm_description",
+    )
+    resp = compose("en", "no_result", goal="describe_scene", evidence=(Evidence(step=step, assessment="empty"),), contextual=contextual)
+    assert resp.status == "completed"
+    assert "shampoo bottle" in resp.response_text
+
+    # 2. Reading queries like "Read the bottle label." and "What is written on it?" route to read_text (not detect_objects).
+    class _EnabledVLM:
+        enabled = True
+    monkeypatch.setattr("backend.app.agent.providers.fallback.load_vlm_provider", lambda: _EnabledVLM())
+    planner = DeterministicPlanner(paired_requests=True)
+
+    async def _check():
+        for q in ("Read the bottle label.", "What is written on it?", "What are the ingredients on this bottle?"):
+            res = await planner.plan(PlannerContext(query=q, image_available=True), ("detect_objects", "read_text", "check_expiry"), 1e12)
+            assert res.plan is not None and res.plan.goal == "read_text", f"Expected read_text for {q!r}, got {res.plan}"
+
+    asyncio.run(_check())

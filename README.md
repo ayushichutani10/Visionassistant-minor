@@ -18,8 +18,10 @@
   - Natural understanding across **English, Hindi, Tamil, Hinglish, and Tanglish** without requiring rigid command memorization.
   - Strict safety guarantees: `CURRENCY_ENABLED=false` (pending human verification of the 171 self-captured banknote dataset), `AGENT_CLOUD_ALLOWED=false`, loopback-only VLM host, and zero raw-image persistence.
 - **Voice-First Accessible Web PWA & Wearable-Ready Contracts:**
-  - Voice First, Low Vision, and Camera First modes with two-column transparent **Live Camera Workspace** (live preview, exact analysed frame, real model boxes, evidence provenance).
-  - Three awareness modes (`quiet`, `conversational`, `awareness`), natural voice interruption (`stop`, `repeat`, `speak slower/faster`, `pause`, `resume`), and modular providers (`frontend/speech-input.mjs`, `frontend/device-providers.mjs`, `backend/app/services/wearable_adapter.py`).
+  - Conversational-first interaction loop: clicking **Start Assistance** opens the camera and immediately begins conversational listening (suppressing unsolicited passive YOLO chatter in `conversational`/`quiet` modes; proactive scene-change announcements reserved strictly for `awareness` mode).
+  - Targeted bottle/product reading (Phase L24): high-resolution frame capture (`jpegQuality: 0.94`), foreground/hand cropping, 90°/270° rotated OCR retries, verbatim section extraction, and OCR + Local VLM (`qwen2.5vl:3b`) label fusion (`vlm_label_reading`).
+  - Optional bounded SSE sentence streaming (`POST /api/v1/companion/analyze/stream`), honest local STT status (`GET /api/v1/companion/stt/status`), mirrored front-camera left/right alignment (`X-Camera-Mirrored`), and collapsible Developer & Interaction Diagnostics inside the Live Camera Workspace.
+  - Voice First, Low Vision, and Camera First modes, natural voice interruption (`stop`, `repeat`, `speak slower/faster`, `pause`, `resume`), and modular providers (`frontend/speech-input.mjs`, `frontend/device-providers.mjs`, `backend/app/services/wearable_adapter.py`).
 
 ---
 
@@ -73,6 +75,7 @@ node --test frontend/tests/*.test.mjs
 ## Key Documentation
 - [Technical Report](docs/PROJECT_TECHNICAL_REPORT.md)
 - [Accessibility User Guide](docs/ACCESSIBILITY_USER_GUIDE.md)
+- [Developer & Accessibility Troubleshooting Guide](docs/TROUBLESHOOTING.md)
 - [Human & Physical Accessibility Test Protocol](docs/HUMAN_ACCESSIBILITY_TEST_PROTOCOL.md)
 - [Mobile, Activation, Wake Word & Smart Glasses Architecture](docs/MOBILE_AND_WEARABLE_ARCHITECTURE.md)
 - [Future Engineering Roadmap](docs/FUTURE_ROADMAP.md)

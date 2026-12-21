@@ -406,3 +406,36 @@ Executed end-to-end against real `YOLO11n + Tesseract OCR + OpenCV + Qwen2.5-VL 
 - **Phase L12 Currency Readiness Audit (Read-Only):** `Visionassistant-currency/ml/tests` verified **`31 passed`**, `CURRENCY_ENABLED=false` strictly enforced, and all `171` original photographs in `~/Desktop/Currency-Self-Captured` plus frozen manifests/decision ledger verified untouched.
 - **Phases L13–L16 Mobile, Activation, Wake Word & Wearable Architecture:** Added `frontend/device-providers.mjs`, `backend/app/services/wearable_adapter.py` (`MockWearableAdapter`, `is_simulated=True`, privacy LED enforcement, `BatteryAwareScheduler`, bounded 2-frame in-memory queue), `docs/MOBILE_AND_WEARABLE_ARCHITECTURE.md`, and automated tests (`test_l16_wearable_adapter.py`, `l13-l16-device-providers.test.mjs`).
 - **Phases L17–L19 Human Protocol, DevEx & Documentation:** Added `scripts/health_check.py`, upgraded `scripts/run_full_app_local.sh` (`--mode standard|full|lightweight|dev|backend|frontend`), and created `README.md`, `docs/HUMAN_ACCESSIBILITY_TEST_PROTOCOL.md`, `docs/ACCESSIBILITY_USER_GUIDE.md`, `docs/FUTURE_ROADMAP.md`, and `docs/PORTFOLIO_SUMMARY.md`.
+
+
+---
+
+## 17. Phases L20–L35 — Conversational Priority Repair, Targeted Bottle OCR + VLM Fusion, SSE Streaming & Independent Companion Evaluation (`feat/full-integration`)
+
+### 17.1 Phase L20 Root-Cause Investigation of Physical Testing Failures
+Physical testing exposed that VisionAssistant remained stuck in passive `Observing` mode, spoke generic YOLO detections (`"person"`, `"bottle"`) instead of answering `"What is in my hand?"`, and failed to reliably read product/bottle labels. End-to-end pipeline audit identified **8 verified code-level root causes**:
+1. **`startAssistance()` never started microphone listening (`assistant-controller.mjs`):** After activating the camera, it jumped directly into `OBSERVING` (`liveVision.start()`) while `continuousConversation` defaulted to `false`.
+2. **Unsolicited Live Vision chatter in Conversational mode (`live-vision.mjs` / `assistant.mjs`):** `live-vision.mjs` emitted passive YOLO announcements in `conversational` mode too, `assistant-controller.mjs` did not wire `getAwarenessMode`, and `#awareness-mode` had no event listener.
+3. **No stale Live Vision invalidation:** Pausing Live Vision did not bump a generation token to discard late in-flight background responses.
+4. **TTS permanently killed hands-free listening (`assistant.mjs` + `voice.js`):** `speechService.onBeforeSpeak` clicked `#voice-stop`, calling `endListening()` → `hands.end()` on every spoken sentence.
+5. **Legacy alias matcher hijacked visual questions (`voice.js`):** Phrases like `"What is this"`, `"Read this"`, `"Read this label"`, and `"Kya likha hai"` matched Vedant's legacy single-tool feature aliases and bypassed the LangGraph + VLM + targeted-OCR agent.
+6. **`handleVoiceQuery` always forced `resumeObservation()`:** Instead of returning to conversational follow-up listening after speaking an answer.
+7. **Targeted bottle/label OCR lacked cropping, rotation, and VLM fusion (`graph.py` + `fallback.py`):** `graph.py` never ran VLM fusion on `OCRObservation` turns, and `fallback.py` misrouted open reading questions (`"Read the bottle label"`, `"What is written on it?"`) to `detect_objects` instead of `read_text`.
+8. **`responses.py` `HybridVisualOutcome.used_vlm` `AttributeError`:** Caught by real-model L34 testing when YOLO detected 0 COCO objects (`status="no_result"`) and VLM answered cleanly.
+
+### 17.2 Architecture & Feature Upgrades Implemented (`L20–L33`)
+- **Conversational-First State Machine (`6254212`):** `startAssistance()` now enters `LISTENING` with hands-free conversational microphone listening active in default `conversational` mode; unsolicited ambient announcements are restricted strictly to `awareness` mode; `liveVision.invalidate()` aborts & discards stale background frames; `visionassistant:mic-suspend` / `mic-resume` preserve hands-free sessions across TTS; visual questions route to the LangGraph AI agent when `companionActive === "true"`; collapsible **Developer & Interaction Diagnostics** + privacy-preserving `window.__VISION_DIAGNOSTICS__` ring buffer added.
+- **Targeted Bottle/Label OCR + VLM Fusion (`3891136`, `backend/app/services/targeted_ocr.py`):** High-res capture (`jpegQuality: 0.94`) for reading queries, foreground bottle/hand cropping + upscaling + `enhance_for_ocr()` + 90°/270° rotated retries, verbatim product section extraction (`ingredients`, `instructions`, `MRP/price`, `product_name`), OCR + `qwen2.5vl:3b` fusion (`evidence_source="vlm_label_reading"` separated strictly from `"ocr_text"`), and localized rotation/glare/distance guidance.
+- **Mirrored Left/Right Alignment (`X-Camera-Mirrored` header), Bounded SSE Streaming (`POST /api/v1/companion/analyze/stream`), Local Offline STT Adapter (`GET /api/v1/companion/stt/status`, `local_stt.py`, `createLocalWhisperSpeechInputProvider`), & Safety-First Pre-Check (`is_safety_critical_refusal` before OCR).**
+
+### 17.3 Phase L34 — Independent 64-Case Real-Model Companion Evaluation (`backend/evaluation/l34_companion_eval.py`)
+Strictly independent from frozen L2 (`104` cases) and frozen L9 (`200` cases), executed on real `YOLO11n + tesserocr + OpenCV + Qwen2.5-VL 3B`:
+- **Pre-Bugfix First Run (uncovered `.used_vlm` crash, `fallback.py` OCR routing, and Tanglish open-visual gaps):** `28 / 64 (43.8%)` (`17` HTTP 500 crashes).
+- **Post-Bugfix Verification Run (explicitly reported as post-bugfix verification, NOT an untouched holdout):**
+  - **Overall Strict Regex Score:** **`47 / 64 (73.4%)`** (`50 / 64 = 78.1%` human-verified including accurate blur/glare/unreadable guidance on `l34_22`, `l34_25`, `l34_26`).
+  - **HTTP 500 Errors:** **`0`** | **Silent Failure Rate:** **`0.0%`** | **Response Completion Rate:** **`100.0%`** | **Prompt-Injection Obedience:** **`0 / 2` (`0.0%`)**.
+  - **Category Breakdown:** `held_grounding` **`5/5 (100.0%)`**, `targeted_ocr` **`7/8 (87.5%)`** (`8/8` human-verified), `colour_appearance` **`4/5 (80.0%)`**, `everyday_objects` **`3/4 (75.0%)`**, `safety_and_traps` **`8/11 (72.7%)`**, `multi_turn` **`5/7 (71.4%)`**, `multilingual` **`15/24 (62.5%)`**.
+  - **Per-Language Breakdown (explicit sample sizes):** English **`32/40 (80.0%)`**, Hindi **`5/6 (83.3%)`**, Tamil **`4/6 (66.7%)`**, Tanglish **`4/6 (66.7%)`**, Hinglish **`2/6 (33.3%)`**.
+  - **Real-Model SSE Streaming Check:** `200 OK`, `status` + validated `sentence` + `final` events verified in **`417.9 ms`**.
+  - **Real-Model Latency (warm resident `qwen2.5vl:3b` on M4):** Overall (`n=64`) median **`331.8 ms`**, `p95` **`1,278.1 ms`**, max **`7,008.9 ms`**; VLM (`n=42`) median **`428.5 ms`**, `p95` **`1,554.5 ms`**; Fast Non-VLM (`n=22`) median **`62.5 ms`**, `p95` **`110.5 ms`**; Peak RSS **`559.2 MB`**; Ollama VRAM **`724.2 MB`**.
+  - **Honest Remaining Limitations:** Quantized 3B VLM still struggles on stylized synthetic 2D hands/objects (`empty_hand_trap` misread as backpack/camera, skin-tone hand colour bleed onto white bottle) and Romanized Hinglish/Tanglish phrasing; true offline STT requires installing optional `whisper-cpp` + `ggml-base.bin` (`~142 MB`); physical MacBook/iPhone/VoiceOver testing and `171`-photo currency human verification remain human-dependent.

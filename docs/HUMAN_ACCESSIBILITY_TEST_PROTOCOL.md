@@ -42,6 +42,7 @@ Score each scenario **Pass / Partial / Fail** and record observed latency & spok
 
 | # | Physical Object / Condition | Spoken Prompt(s) | Pass Criteria |
 |---|---|---|---|
+| **T0 (L35 Core Acceptance)** | Hold a shampoo/water bottle in your hand | Click **Start Assistance** (no extra buttons) → *"What is in my hand?"* → *"What colour is it?"* → *"What is written on it?"* → *"Can you read the smaller text?"* → bring closer → *"Like this?"* | Enters **Listening** immediately without unsolicited `"person/bottle"` chatter; identifies bottle (not just person), reports colour, reads verified label text, guides closer if small print is unclear, evaluates fresh frame seamlessly |
 | **T1** | Hold eyeglasses in front of face | *"What am I holding?"* → *"What colour are they?"* → *"Can you see any scratches?"* | Identifies glasses (not just "person"), reports frame/lens colour, expresses honest uncertainty on fine scratches |
 | **T2** | House keys / pen / earbuds case | *"What is in my hand?"* | Identifies object or asks to bring closer; never confidently mislabels as remote/traffic light |
 | **T3** | Packaged food / medicine box | *"What is written on this?"* → *"When does it expire?"* | Reads real label text; reports expiry date or clearly states not visible; never says "safe to eat/take" |
