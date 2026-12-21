@@ -108,8 +108,11 @@ export function createAssistantController({
   getExplicitLanguage = () => null,
   getOcrProfile = () => "en,hi,ta",
   getLiveVisionVerbosity = () => "changes",
+  getAwarenessMode = () => "conversational",
   isAutoCaptureEnabled = () => true,
-  isContinuousListeningEnabled = () => false,
+  isContinuousListeningEnabled = () => true,
+  startConversationalListening,
+  stopConversationalListening,
   startFollowupListening,
   isHapticsEnabled = () => true,
   onStateChange,
@@ -181,7 +184,8 @@ export function createAssistantController({
     },
     getLanguage,
     getVerbosity: getLiveVisionVerbosity,
-    canObserve: () => active && state === ASSISTANT_STATES.OBSERVING && !speechService.isSpeaking() && !turnController,
+    getAwarenessMode,
+    canObserve: () => active && state === ASSISTANT_STATES.OBSERVING && getAwarenessMode() === "awareness" && !speechService.isSpeaking() && !turnController,
     async analyzeFrame({ blob, language, signal }) {
       const response = await legacyClient.analyze({
         image: blob,
@@ -189,6 +193,9 @@ export function createAssistantController({
         language,
         signal
       });
+      if (signal?.aborted || turnController || !active || state !== ASSISTANT_STATES.OBSERVING) {
+        return { objects: [], spokenText: "", uncertain: false };
+      }
       const det = response.body?.service_result?.result;
       const objects = det?.objects ?? [];
       const imageSize = det?.image_size ?? null;
@@ -201,7 +208,7 @@ export function createAssistantController({
       };
     },
     onAnnouncement: async ({ text, language }) => {
-      if (!active || state !== ASSISTANT_STATES.OBSERVING) return;
+      if (!active || state !== ASSISTANT_STATES.OBSERVING || turnController || getAwarenessMode() !== "awareness") return;
       onReply?.({ text, language, source: "live-vision", status: "completed" });
       await speechService.speak(text, {
         lang: normalizeSpeechLocale(language),
@@ -243,10 +250,25 @@ export function createAssistantController({
     if (!active) return { started: false, state };
 
     if (cameraReady) {
-      setState(ASSISTANT_STATES.OBSERVING, "Live Vision active.");
-      liveVision.start();
+      const mode = getAwarenessMode();
+      if (mode === "awareness") {
+        setState(ASSISTANT_STATES.OBSERVING, "Awareness mode active. Ask any question anytime.");
+        liveVision.start();
+        if (typeof startConversationalListening === "function" && isContinuousListeningEnabled()) {
+          startConversationalListening();
+        }
+      } else if (typeof startConversationalListening === "function") {
+        setState(ASSISTANT_STATES.LISTENING, "Listening. Ask a question about what you are holding or seeing.");
+        startConversationalListening();
+      } else {
+        setState(ASSISTANT_STATES.OBSERVING, "Live Vision active.");
+        liveVision.start();
+      }
     } else {
       setState(ASSISTANT_STATES.RECOVERY, strings.startedNoCamera);
+      if (typeof startConversationalListening === "function") {
+        startConversationalListening();
+      }
     }
     return { started: true, cameraReady, state };
   }
@@ -261,6 +283,7 @@ export function createAssistantController({
     turnController?.abort("stopped");
     turnController = null;
     liveVision.stop();
+    try { stopConversationalListening?.(); } catch { /* ignore */ }
     speechService.cancel("stopped");
     releaseWakeLock();
     try {
@@ -301,6 +324,7 @@ export function createAssistantController({
     const strings = copyFor(lang);
     const locale = normalizeSpeechLocale(lang);
 
+    liveVision.invalidate();
     liveVision.pause();
     speechService.cancel("new_question");
     turnController?.abort("superseded");
@@ -415,11 +439,11 @@ export function createAssistantController({
       });
 
       if (!controller.signal.aborted) {
-        if (active && isContinuousListeningEnabled() && typeof startFollowupListening === "function" && followupListenCount < 2) {
+        if (active && isContinuousListeningEnabled() && typeof (startFollowupListening ?? startConversationalListening) === "function") {
           followupListenCount += 1;
           setState(ASSISTANT_STATES.FOLLOWUP_LISTENING, "Listening for follow-up.");
-          startFollowupListening();
-        } else if (active && isCameraLive?.()) {
+          (startFollowupListening ?? startConversationalListening)();
+        } else if (active && isCameraLive?.() && getAwarenessMode() === "awareness") {
           followupListenCount = 0;
           setState(ASSISTANT_STATES.OBSERVING, "Observing");
           liveVision.resume();

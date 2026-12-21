@@ -99,7 +99,7 @@ export function createLiveVision({
   encodeFrame,
   getLanguage = () => "en",
   getVerbosity = () => "changes", // "off" | "changes" | "detailed"
-  getAwarenessMode = () => AWARENESS_MODES.CONVERSATIONAL,
+  getAwarenessMode = () => AWARENESS_MODES.AWARENESS,
   canObserve = () => true,
   onAnnouncement,
   onObservation,
@@ -113,6 +113,7 @@ export function createLiveVision({
   let running = false;
   let paused = false;
   let inFlight = false;
+  let generation = 0;
   let timerId = null;
   let activeController = null;
   let prevGray = null;
@@ -192,17 +193,18 @@ export function createLiveVision({
     }
 
     inFlight = true;
+    const myGen = generation;
     const controller = new AbortController();
     activeController = controller;
     const startedAt = now();
     try {
       const blob = await encodeFrame(settings.jpegQuality);
-      if (!running || paused || controller.signal.aborted) return;
+      if (!running || paused || controller.signal.aborted || myGen !== generation) return;
 
       lastUploadedGray = gray;
       const language = getLanguage();
       const response = await analyzeFrame({ blob, language, signal: controller.signal });
-      if (!running || paused || controller.signal.aborted) return;
+      if (!running || paused || controller.signal.aborted || myGen !== generation) return;
 
       const elapsed = Math.max(0, now() - startedAt);
       metrics.inferencesRun += 1;
@@ -226,7 +228,9 @@ export function createLiveVision({
       const sceneChanged = summary.signature !== lastSignature && (Boolean(summary.signature) || lastLabels.length > 0);
       const cooldownElapsed = (currentTime - lastAnnouncementAt) >= settings.announcementCooldownMs;
 
-      if (activeMode !== AWARENESS_MODES.QUIET && verbosity !== "off" && sceneChanged && cooldownElapsed && canObserve() && !paused) {
+      // Only proactive Awareness mode emits unsolicited ambient scene announcements.
+      // Quiet and Conversational modes prioritize direct user questions without passive chatter.
+      if (activeMode === AWARENESS_MODES.AWARENESS && verbosity !== "off" && sceneChanged && cooldownElapsed && canObserve() && !paused && myGen === generation) {
         const hadLabels = lastLabels.length > 0;
         lastSignature = summary.signature;
         lastLabels = summary.labels ?? [];
@@ -281,7 +285,13 @@ export function createLiveVision({
 
     pause() {
       paused = true;
+      generation += 1;
       activeController?.abort("paused");
+    },
+
+    invalidate() {
+      generation += 1;
+      activeController?.abort("superseded_by_user");
     },
 
     resume() {
@@ -293,6 +303,7 @@ export function createLiveVision({
     stop() {
       running = false;
       paused = false;
+      generation += 1;
       if (timerId !== null) {
         cancelSchedule(timerId);
         timerId = null;

@@ -333,7 +333,7 @@ export function createAgentClient({
     if (turnRecord.kind === "analyze") {
       path = "/api/v1/agent/analyze";
       const form = new FormData();
-      const { image, query, mode, language, ocrLanguages } = turnRecord.payload;
+      const { image, query, mode, language, ocrLanguages, mirrored } = turnRecord.payload;
       const ext = image.type === "image/png" ? "png" : image.type === "image/webp" ? "webp" : "jpg";
       form.append("image", image, image.name || `capture.${ext}`);
       form.set("session_id", turnRecord.sessionId);
@@ -343,6 +343,7 @@ export function createAgentClient({
       form.set("mode", mode);
       if (language) form.set("language", language);
       if (ocrLanguages) form.set("ocr_languages", ocrLanguages);
+      if (typeof mirrored === "boolean") form.set("mirrored", String(mirrored));
       body = form;
     } else {
       path = "/api/v1/agent/followup";
@@ -476,7 +477,7 @@ export function createAgentClient({
       return this.getSessionInfo();
     },
 
-    async analyze({ image, query, mode = "auto", language, acceptLanguage, ocrLanguages, signal, timeoutMs: requestTimeoutMs = timeoutMs } = {}) {
+    async analyze({ image, query, mode = "auto", language, acceptLanguage, ocrLanguages, mirrored, signal, timeoutMs: requestTimeoutMs = timeoutMs } = {}) {
       if (!(image instanceof Blob) || image.size === 0) {
         throw new AgentClientError("invalid_request", { message: "Capture or upload a photo before asking about it." });
       }
@@ -501,10 +502,97 @@ export function createAgentClient({
         sessionId: session.id,
         requestId: generateUuidV4(uuid),
         expectedRevision: session.revision,
-        payload: { image, query: cleanQuery, mode, language: cleanLang, acceptLanguage: cleanAccept, ocrLanguages: cleanOcr },
+        payload: { image, query: cleanQuery, mode, language: cleanLang, acceptLanguage: cleanAccept, ocrLanguages: cleanOcr, mirrored },
         createdAt: now()
       };
       return executeTurn(turnRecord, { signal, requestTimeoutMs });
+    },
+
+    async analyzeStream({ image, query, mode = "auto", language, acceptLanguage, ocrLanguages, mirrored, onSentence, onStatus, signal, timeoutMs: requestTimeoutMs = timeoutMs } = {}) {
+      if (!(image instanceof Blob) || image.size === 0) {
+        throw new AgentClientError("invalid_request", { message: "Capture or upload a photo before asking about it." });
+      }
+      if (image.size > maxUploadBytes) throw new AgentClientError("too_large");
+      const cleanQuery = checkQuery(query);
+      const cleanLang = normalizeLanguage(language);
+      const cleanAccept = normalizeLanguage(acceptLanguage ?? language);
+      const cleanOcr = normalizeOcrLanguages(ocrLanguages);
+      if (!session) {
+        await this.startSession({ signal, language: cleanAccept });
+      }
+      const form = new FormData();
+      const ext = image.type === "image/png" ? "png" : image.type === "image/webp" ? "webp" : "jpg";
+      form.append("image", image, image.name || `capture.${ext}`);
+      form.set("session_id", session.id);
+      form.set("request_id", generateUuidV4(uuid));
+      form.set("expected_revision", String(session.revision));
+      form.set("query", cleanQuery);
+      form.set("mode", mode);
+      if (cleanLang) form.set("language", cleanLang);
+      if (cleanOcr) form.set("ocr_languages", cleanOcr);
+      if (typeof mirrored === "boolean") form.set("mirrored", String(mirrored));
+
+      const headers = { Authorization: `Bearer ${session.token}`, Accept: "text/event-stream" };
+      const acceptLang = acceptLanguageHeader(cleanAccept);
+      if (acceptLang) headers["Accept-Language"] = acceptLang;
+
+      const controller = new AbortController();
+      activeController = controller;
+      const timer = setTimeout(() => controller.abort("timeout"), requestTimeoutMs);
+      const onAbort = () => controller.abort("cancelled");
+      signal?.addEventListener("abort", onAbort, { once: true });
+      try {
+        const response = await fetchImpl(`${root}/api/v1/agent/analyze/stream`, {
+          method: "POST",
+          headers,
+          body: form,
+          credentials: "omit",
+          cache: "no-store",
+          redirect: "error",
+          signal: controller.signal
+        });
+        if (!response.ok || !response.body || typeof response.body.getReader !== "function") {
+          const fallbackBody = await response.json().catch(() => null);
+          throw mapPublicError(response.status, fallbackBody);
+        }
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let finalPayload = null;
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split("\n\n");
+          buffer = frames.pop() ?? "";
+          for (const frame of frames) {
+            const eventMatch = /^event:\s*(\S+)/m.exec(frame);
+            const dataLine = frame.split("\n").filter(l => l.startsWith("data:")).map(l => l.slice(5).trim()).join("\n");
+            if (!dataLine) continue;
+            let parsed;
+            try { parsed = JSON.parse(dataLine); } catch { continue; }
+            const kind = eventMatch?.[1] ?? "message";
+            if (kind === "status") onStatus?.(parsed);
+            else if (kind === "sentence" && parsed?.text) onSentence?.(parsed);
+            else if (kind === "final") finalPayload = parsed;
+          }
+        }
+        if (!finalPayload || !isResultEnvelope(finalPayload)) {
+          throw new AgentClientError("malformed_response", { status: response.status });
+        }
+        updateRevision(finalPayload.revision);
+        lastTurn = null;
+        return {
+          status: response.status,
+          result: finalPayload,
+          speechLocale: SPEECH_LOCALES[finalPayload.language] ?? "en-IN",
+          speechSegments: buildAgentSpeechSegments(finalPayload, cleanOcr)
+        };
+      } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+        if (activeController === controller) activeController = null;
+      }
     },
 
     async followup({ query, mode = "auto", language, acceptLanguage, ocrLanguages, signal, timeoutMs: requestTimeoutMs = timeoutMs } = {}) {

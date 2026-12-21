@@ -16,11 +16,24 @@ const COMPANION_PREFS_KEY = "visionassistant.companion";
 const DEFAULT_COMPANION_PREFS = {
   volume: 1,
   preferredVoice: "",
+  awarenessMode: "conversational",
   liveVisionVerbosity: "changes",
   autoCapture: true,
-  continuousConversation: false,
+  continuousConversation: true,
   wakeWord: false
 };
+
+const READING_QUERY_RE = /\b(?:read|written|label|bottle|text|ingredient|direction|instruction|mrp|price|expir|pack|packet|smaller text|heading|sign|menu|receipt|medicine|likha|padho|vaasi|padi)\b|लिखा|पढ़|पढ़|எழுத|படி/i;
+
+function recordDiagnosticEvent(entry) {
+  try {
+    const store = globalThis.__VISION_DIAGNOSTICS__ ?? (globalThis.__VISION_DIAGNOSTICS__ = []);
+    store.push({ at: new Date().toISOString(), ...entry });
+    if (store.length > 30) store.splice(0, store.length - 30);
+  } catch {
+    // Non-fatal in locked environments.
+  }
+}
 
 const LOCALIZED_VOICE_STATUS = {
   en: {
@@ -195,9 +208,14 @@ export function setupAssistant({
   const workspaceGuidance = document.querySelector("#workspace-guidance");
   const awarenessModeSelect = document.querySelector("#awareness-mode");
   const workspaceDetectionsList = document.querySelector("#workspace-detections-list");
+  const workspaceTurnSource = document.querySelector("#workspace-turn-source");
+  const workspaceIntent = document.querySelector("#workspace-intent");
+  const workspaceLatency = document.querySelector("#workspace-latency");
+  const workspaceMicState = document.querySelector("#workspace-mic-state");
   let workspaceThumbUrl = null;
   let workspaceMirrored = true;
   let lastDirectAnswerAt = 0;
+  let activeVoiceTurnToken = 0;
   const quickSetupLang = document.querySelector("#quick-setup-language");
   const quickSetupAudio = document.querySelector("#quick-setup-audio");
   const speechVolumeSelect = document.querySelector("#speech-volume");
@@ -214,6 +232,7 @@ export function setupAssistant({
     if (saved && typeof saved === "object") {
       if ([0.5, 0.75, 1].includes(Number(saved.volume))) companionPrefs.volume = Number(saved.volume);
       if (typeof saved.preferredVoice === "string") companionPrefs.preferredVoice = saved.preferredVoice;
+      if (["quiet", "conversational", "awareness"].includes(saved.awarenessMode)) companionPrefs.awarenessMode = saved.awarenessMode;
       if (["changes", "detailed", "off"].includes(saved.liveVisionVerbosity)) companionPrefs.liveVisionVerbosity = saved.liveVisionVerbosity;
       if (typeof saved.autoCapture === "boolean") companionPrefs.autoCapture = saved.autoCapture;
       if (typeof saved.continuousConversation === "boolean") companionPrefs.continuousConversation = saved.continuousConversation;
@@ -226,6 +245,7 @@ export function setupAssistant({
   function applyCompanionPrefsToDOM() {
     if (speechVolumeSelect) speechVolumeSelect.value = String(companionPrefs.volume);
     if (speechVoiceSelect) speechVoiceSelect.value = companionPrefs.preferredVoice;
+    if (awarenessModeSelect) awarenessModeSelect.value = companionPrefs.awarenessMode;
     if (liveVisionVerbositySelect) liveVisionVerbositySelect.value = companionPrefs.liveVisionVerbosity;
     if (autoCaptureToggle) autoCaptureToggle.checked = companionPrefs.autoCapture;
     if (continuousToggle) continuousToggle.checked = companionPrefs.continuousConversation;
@@ -254,14 +274,15 @@ export function setupAssistant({
     getPreferredVoiceName: () => companionPrefs.preferredVoice,
     onBeforeSpeak: () => {
       wakeWord.pause();
-      // Prevent self-recognition echo by stopping active mic if listening.
-      const stopMicBtn = document.querySelector("#voice-stop");
-      if (stopMicBtn && stopMicBtn.getAttribute("aria-disabled") === "false") {
-        stopMicBtn.click();
-      }
+      // Phase L20/L27: Suspend active mic cleanly without destroying hands-free listening!
+      document.dispatchEvent(new CustomEvent("visionassistant:mic-suspend"));
+      if (workspaceMicState) workspaceMicState.textContent = "Paused (assistant speaking)";
     },
     onAfterSpeak: () => {
       if (companionPrefs.wakeWord) wakeWord.resume();
+      if (controller.isActive() && !busy && companionPrefs.continuousConversation) {
+        document.dispatchEvent(new CustomEvent("visionassistant:mic-resume"));
+      }
     },
     onStatusChange: state => {
       if (!companionServiceNote) return;
@@ -513,29 +534,46 @@ export function setupAssistant({
     getExplicitLanguage: selectedExplicitLanguage,
     getOcrProfile: selectedOcrProfile,
     getLiveVisionVerbosity: () => companionPrefs.liveVisionVerbosity,
+    getAwarenessMode: () => companionPrefs.awarenessMode,
     isAutoCaptureEnabled: () => companionPrefs.autoCapture,
     isContinuousListeningEnabled: () => companionPrefs.continuousConversation,
+    startConversationalListening: () => {
+      document.dispatchEvent(new CustomEvent("visionassistant:start-conversational-listening"));
+      if (workspaceMicState) workspaceMicState.textContent = "Listening (conversational)";
+    },
+    stopConversationalListening: () => {
+      document.dispatchEvent(new CustomEvent("visionassistant:stop-conversational-listening"));
+      if (workspaceMicState) workspaceMicState.textContent = "Off";
+    },
     startFollowupListening: () => {
-      const micBtn = document.querySelector("#microphone");
-      if (micBtn && micBtn.getAttribute("aria-disabled") !== "true") micBtn.click();
+      document.dispatchEvent(new CustomEvent("visionassistant:start-conversational-listening"));
+      if (workspaceMicState) workspaceMicState.textContent = "Listening for follow-up";
     },
     isHapticsEnabled: () => {
       const toggle = document.querySelector("#haptic-feedback");
       return toggle ? toggle.checked !== false : true;
     },
     onStateChange: ({ state, label, active, detail }) => {
+      if (document.documentElement?.dataset) {
+        document.documentElement.dataset.companionActive = String(Boolean(active));
+      }
+      recordDiagnosticEvent({ stage: "state_change", state, active });
       if (companionStateBadge) companionStateBadge.textContent = label;
       if (assistToggleBtn) assistToggleBtn.setAttribute("aria-pressed", String(active));
       if (assistToggleLabel) assistToggleLabel.textContent = active ? "Stop Assistance" : "Start Assistance";
       if (companionPreviewBar) companionPreviewBar.hidden = !active;
       if (companionLiveIndicator) {
         companionLiveIndicator.textContent =
-          state === ASSISTANT_STATES.PAUSED ? "Live Vision paused" : "Live Vision observing";
+          companionPrefs.awarenessMode === "awareness"
+            ? (state === ASSISTANT_STATES.PAUSED ? "Awareness paused" : "Awareness mode active")
+            : companionPrefs.awarenessMode === "quiet"
+              ? "Quiet mode (ask anytime)"
+              : "Conversational mode (listening)";
       }
       if (assistPauseBtn) {
-        assistPauseBtn.textContent = state === ASSISTANT_STATES.PAUSED ? "Resume Observing" : "Pause Observing";
+        assistPauseBtn.textContent = state === ASSISTANT_STATES.PAUSED ? "Resume" : "Pause";
       }
-      if (detail && [ASSISTANT_STATES.STARTING, ASSISTANT_STATES.CAMERA_GUIDANCE, ASSISTANT_STATES.RECOVERY].includes(state)) {
+      if (detail && [ASSISTANT_STATES.STARTING, ASSISTANT_STATES.LISTENING, ASSISTANT_STATES.CAMERA_GUIDANCE, ASSISTANT_STATES.RECOVERY].includes(state)) {
         updateCompanionCaption(detail, selectedAcceptLanguage());
       }
     },
@@ -544,9 +582,10 @@ export function setupAssistant({
       if (announcement) announcement.textContent = text;
     },
     onLiveObservation: ({ blob, objects, imageSize, warnings }) => {
-      if (busy || Date.now() - lastDirectAnswerAt < 8000) return;
+      if (busy || companionPrefs.awarenessMode !== "awareness" || Date.now() - lastDirectAnswerAt < 12000) return;
+      if (workspaceTurnSource) workspaceTurnSource.textContent = "Passive Awareness Observation";
       showWorkspaceCapturedFrame(blob, {
-        banner: "Live Vision frame",
+        banner: "Awareness observation",
         status: objects.length ? `Observed ${objects.length} object(s)` : "No confident objects in frame",
         model: "YOLO11n (Live Vision)"
       });
@@ -555,7 +594,7 @@ export function setupAssistant({
         objects,
         modelUsed: "YOLO11n (Live Vision)",
         statusText: objects.length ? `Observed ${objects.length} object(s)` : "No confident objects in frame",
-        bannerText: "Live Vision frame",
+        bannerText: "Awareness observation",
         warnings
       });
     }
@@ -834,13 +873,20 @@ export function setupAssistant({
       }
       if (directCtrl.action === "mode_quiet" || directCtrl.action === "mode_conversational" || directCtrl.action === "mode_awareness") {
         const mode = directCtrl.action.replace("mode_", "");
-        if (awarenessModeSelect) awarenessModeSelect.value = mode;
-        companionPrefs.liveVisionVerbosity = mode === "quiet" ? "off" : mode === "awareness" ? "detailed" : "changes";
+        saveCompanionPrefs({
+          awarenessMode: mode,
+          liveVisionVerbosity: mode === "quiet" ? "off" : mode === "awareness" ? "detailed" : "changes"
+        });
+        controller.liveVision.setAwarenessMode(mode);
+        if (controller.isActive()) {
+          if (mode === "awareness") controller.liveVision.start();
+          else controller.liveVision.stop();
+        }
         const msg = mode === "quiet"
           ? "Quiet mode enabled. I will only answer your direct questions."
           : mode === "awareness"
             ? "Awareness mode enabled. I will announce meaningful visible scene changes."
-            : "Conversational mode enabled.";
+            : "Conversational mode enabled. Ask any question anytime.";
         updateCompanionCaption(msg, statusLocale);
         detail.speak(msg, { lang: statusLocale });
         return;
@@ -867,11 +913,19 @@ export function setupAssistant({
     const ocrLanguages = selectedOcrProfile();
     const { signal } = detail;
 
-    // Pause Live Vision ambient updates immediately so they never interrupt direct user questions.
+    // Phase L20/L21: Invalidate & suspend background Live Vision immediately so passive
+    // observation NEVER races with or overwrites a direct user question.
+    const turnToken = ++activeVoiceTurnToken;
+    const turnStartedAt = Date.now();
+    const isReadingQuery = READING_QUERY_RE.test(query);
     const wasObserving = controller.isActive();
+    controller.liveVision.invalidate();
     if (wasObserving) controller.pauseObservation();
     stopSpeaking();
     busy = true;
+    recordDiagnosticEvent({ stage: "voice_query_start", turnToken, readingQuery: isReadingQuery, awarenessMode: companionPrefs.awarenessMode });
+    if (workspaceTurnSource) workspaceTurnSource.textContent = "Conversational Request";
+    if (workspaceIntent) workspaceIntent.textContent = isReadingQuery ? "Targeted reading / OCR" : "Conversational visual Q&A";
     setStatus(strings.processing, { announce: false });
     updateCompanionCaption(strings.processing, statusLocale);
     if (companionStateBadge) companionStateBadge.textContent = "Thinking";
@@ -920,7 +974,11 @@ export function setupAssistant({
           video: document.querySelector("#camera-video"),
           language: statusLang,
           signal,
-          config: { maxAttempts: 4, pollIntervalMs: 220 },
+          config: {
+            maxAttempts: isReadingQuery ? 5 : 4,
+            pollIntervalMs: 220,
+            jpegQuality: isReadingQuery ? 0.94 : 0.88
+          },
           onGuidance: ({ message }) => {
             updateCompanionCaption(message, statusLocale);
             if (workspaceGuidance) {
@@ -930,17 +988,17 @@ export function setupAssistant({
             detail.setStatus(message);
           }
         });
-        if (signal.aborted) return;
+        if (signal.aborted || turnToken !== activeVoiceTurnToken) return;
         showWorkspaceCapturedFrame(capture.blob, {
-          banner: "Analysing captured frame…",
+          banner: isReadingQuery ? "Analysing high-res label frame…" : "Analysing captured frame…",
           status: `Analysing: “${query}”`,
           model: "Hybrid Visual Agent"
         });
         const isSlowVlmTurn = query.trim().length > 0;
-      if (workspaceAnalysisStatus && isSlowVlmTurn) {
-        workspaceAnalysisStatus.textContent = `Looking closely at the image for: “${query}”`;
-      }
-      if (companionStateBadge) companionStateBadge.textContent = "Analysing";
+        if (workspaceAnalysisStatus && isSlowVlmTurn) {
+          workspaceAnalysisStatus.textContent = `Looking closely at the image for: “${query}”`;
+        }
+        if (companionStateBadge) companionStateBadge.textContent = "Analysing";
         turnKind = "analyze";
         reply = await client.analyze({
           image: capture.blob,
@@ -949,6 +1007,7 @@ export function setupAssistant({
           language: explicitLanguage,
           acceptLanguage,
           ocrLanguages,
+          mirrored: workspaceMirrored,
           signal
         });
         markPhotoAnalyzed(capture.blob);
@@ -1090,12 +1149,25 @@ export function setupAssistant({
         }
       }
 
-      if (signal.aborted) return;
+      if (signal.aborted || turnToken !== activeVoiceTurnToken) return;
+      const elapsedMs = Date.now() - turnStartedAt;
+      if (workspaceTurnSource) workspaceTurnSource.textContent = "Conversational Answer";
+      if (workspaceIntent) workspaceIntent.textContent = reply.result.query_category || reply.result.goal || "visual_qa";
+      if (workspaceLatency) workspaceLatency.textContent = `${elapsedMs} ms`;
+      recordDiagnosticEvent({
+        stage: "voice_query_complete",
+        turnToken,
+        status: reply.result.status,
+        intent: reply.result.query_category || reply.result.goal || null,
+        modelUsed: reply.result.model_used || null,
+        latencyMs: elapsedMs
+      });
       renderReply(reply, query, turnKind, { skipOwnSpeech: true });
       const ok = ["completed", "partial"].includes(reply.result.status);
       detail.cue(ok ? "success" : "error");
       detail.setStatus(reply.result.response_text, !ok && ["error", "unavailable", "timeout"].includes(reply.result.status));
       if (!speechService.isMuted()) {
+        if (companionStateBadge) companionStateBadge.textContent = "Speaking";
         detail.speak(reply.result.response_text, {
           lang: reply.speechLocale,
           segments: reply.speechSegments
@@ -1134,7 +1206,14 @@ export function setupAssistant({
       busy = false;
       updateSessionUI();
       if (wasObserving && controller.isActive()) {
-        controller.resumeObservation();
+        if (companionPrefs.awarenessMode === "awareness") {
+          controller.resumeObservation();
+        } else {
+          if (companionStateBadge) companionStateBadge.textContent = "Listening for Follow-up";
+          if (companionPrefs.continuousConversation) {
+            document.dispatchEvent(new CustomEvent("visionassistant:mic-resume"));
+          }
+        }
       } else if (companionStateBadge && !controller.isActive()) {
         companionStateBadge.textContent = "Ready";
       }
@@ -1444,6 +1523,19 @@ export function setupAssistant({
 
   speechVolumeSelect?.addEventListener("change", () => saveCompanionPrefs({ volume: Number(speechVolumeSelect.value) || 1 }));
   speechVoiceSelect?.addEventListener("change", () => saveCompanionPrefs({ preferredVoice: speechVoiceSelect.value }));
+  awarenessModeSelect?.addEventListener("change", () => {
+    const mode = awarenessModeSelect.value;
+    if (!["quiet", "conversational", "awareness"].includes(mode)) return;
+    saveCompanionPrefs({
+      awarenessMode: mode,
+      liveVisionVerbosity: mode === "quiet" ? "off" : mode === "awareness" ? "detailed" : "changes"
+    });
+    controller.liveVision.setAwarenessMode(mode);
+    if (controller.isActive()) {
+      if (mode === "awareness") controller.liveVision.start();
+      else controller.liveVision.stop();
+    }
+  });
   liveVisionVerbositySelect?.addEventListener("change", () => saveCompanionPrefs({ liveVisionVerbosity: liveVisionVerbositySelect.value }));
   autoCaptureToggle?.addEventListener("change", () => saveCompanionPrefs({ autoCapture: autoCaptureToggle.checked }));
   continuousToggle?.addEventListener("change", () => saveCompanionPrefs({ continuousConversation: continuousToggle.checked }));
@@ -1480,7 +1572,10 @@ export function setupAssistant({
   document.addEventListener("visionassistant:voice-status", event => {
     const info = event?.detail;
     if (!info) return;
-    if (info.listening && companionStateBadge) {
+    if (workspaceMicState) {
+      workspaceMicState.textContent = info.listening ? "Listening" : (info.error ? `Error: ${info.message}` : "Standby");
+    }
+    if (info.listening && companionStateBadge && !busy) {
       companionStateBadge.textContent = "Listening";
       updateCompanionCaption("Listening… ask your question naturally.", selectedAcceptLanguage());
     } else if (info.error && !busy) {

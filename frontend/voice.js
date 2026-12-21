@@ -558,7 +558,13 @@ function finishListening(current) {
   if (current.transcript && !current.message) {
     const { normalized, intents } = interpretCommand(current.transcript);
     voiceDiagnostic("command interpreted", { raw: current.transcript, normalized, intents });
-    if (intents.length) {
+    const companionActive = document.documentElement?.dataset?.companionActive === "true";
+    const isVisualFeatureOnly = intents.length > 0 && intents.every(i => features.has(i));
+    // Phase L20/L22: When the unified conversational assistant is active, visual questions
+    // ("What is this", "Read this label", "What is in front of me", "Kya likha hai", etc.)
+    // route to the LangGraph + Local VLM + Targeted OCR conversational agent instead of legacy
+    // single-tool clicks, while local UI/camera controls remain deterministic and instant.
+    if (intents.length && !(companionActive && isVisualFeatureOnly)) {
       hands.commandReceived();
       cue("recognized");
       setMicrophoneState("Microphone off. Command recognized.");
@@ -625,6 +631,10 @@ function finishListening(current) {
     return;
   }
   const code = current.errorCode ?? "no-speech";
+  if (current.suspendedForSpeech) {
+    setMicrophoneState("Microphone paused while assistant speaks.");
+    return;
+  }
   if (hands.active && !current.stopping && code === "no-speech" && hands.retrySilence()) {
     setMicrophoneState("Hands-free session active. Waiting for the next command.");
     scheduleRestart();
@@ -936,6 +946,49 @@ document.addEventListener("visionassistant:result", event => {
 });
 document.addEventListener("visionassistant:tutorial", () => {
   if (hands.active || session || pendingStart) endListening();
+});
+
+// Phase L20/L27: Suspend & resume conversational microphone cleanly across TTS playback
+// without destroying the active hands-free session (`hands.end()`).
+let micSuspendedTimer = null;
+document.addEventListener("visionassistant:mic-suspend", () => {
+  clearTimeout(micSuspendedTimer);
+  if (pendingStart !== undefined) {
+    clearTimeout(pendingStart);
+    pendingStart = undefined;
+  }
+  const current = session;
+  if (current && !current.stopping) {
+    current.stopping = true;
+    current.suspendedForSpeech = true;
+    current.transcript = "";
+    clearTimeout(current.timer);
+    try { current.recognition.abort(); } catch { /* ignore */ }
+  }
+});
+document.addEventListener("visionassistant:mic-resume", () => {
+  clearTimeout(micSuspendedTimer);
+  if (!hands.active || leaving || document.hidden) return;
+  micSuspendedTimer = setTimeout(() => {
+    if (!hands.active || session || pendingStart || naturalQuery || cameraCommand || imageAnalysis.busy) return;
+    if (utterance || synthesis?.speaking || synthesis?.pending) return;
+    beginListening(true);
+  }, 220);
+});
+document.addEventListener("visionassistant:start-conversational-listening", () => {
+  if (!Recognition || !window.isSecureContext || leaving || document.hidden) return;
+  if (session || pendingStart || naturalQuery || cameraCommand || imageAnalysis.busy) return;
+  if (!hands.active) {
+    hands.start(Math.max(Number(handsTimeout?.value || 60000), 60000));
+  }
+  if (utterance || synthesis?.speaking || synthesis?.pending) return;
+  beginListening(true);
+});
+document.addEventListener("visionassistant:stop-conversational-listening", () => {
+  clearTimeout(micSuspendedTimer);
+  if (session || pendingStart || hands.active) {
+    endListening("Conversational listening stopped.");
+  }
 });
 
 function cleanUpSpeech(message) {
