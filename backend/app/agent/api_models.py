@@ -70,6 +70,8 @@ class Capabilities(StrictModel):
     detector_loaded: bool
     detector_warmed: bool = False
     expiry_configured: bool
+    vlm_enabled: bool = False
+    vlm_model: str | None = None
     currency: Literal[False] = False
     cloud_planning: Literal[False] = False
     max_upload_bytes: int

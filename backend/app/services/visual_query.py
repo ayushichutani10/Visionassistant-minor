@@ -1,9 +1,9 @@
-"""Semantic visual query classification beyond hardcoded phrase aliases (Phase L1.3).
+"""Semantic visual query classification for general-purpose visual intelligence (Phases L1.3 & L2).
 
-Distinguishes held-object identification, referenced objects, target object
-location, colour/appearance, product OCR, temporal comparison, and general
-scene description across English, Hindi, Tamil, Hinglish, and Tanglish while
-preserving deterministic safety enforcement.
+Distinguishes held-object identification, colour/appearance, object location,
+temporal comparisons, OCR/product questions, general open-ended visual QA
+(clothes, stains, damage, appliances, buttons, food/container contents, textures,
+materials, screens, comparisons, unfamiliar questions), and scene descriptions.
 """
 
 from __future__ import annotations
@@ -22,17 +22,16 @@ VisualQueryCategory = Literal[
     "ocr_text",
     "temporal_comparison",
     "scene_description",
+    "general_visual_qa",
     "followup_clarification",
 ]
 
-# Maps common everyday spoken nouns to canonical labels (marking whether in COCO-80).
+# Everyday objects mapped to (canonical_label, in_coco80)
 OBJECT_SYNONYMS: dict[str, tuple[str, bool]] = {
     "phone": ("cell phone", True),
     "mobile": ("cell phone", True),
     "smartphone": ("cell phone", True),
-    "cell phone": ("cell phone", True),
     "bottle": ("bottle", True),
-    "water bottle": ("bottle", True),
     "cup": ("cup", True),
     "mug": ("cup", True),
     "book": ("book", True),
@@ -67,6 +66,12 @@ OBJECT_SYNONYMS: dict[str, tuple[str, bool]] = {
     "charger": ("charger", False),
     "medicine": ("medicine", False),
     "watch": ("watch", False),
+    "ring": ("jewellery", False),
+    "necklace": ("jewellery", False),
+    "bracelet": ("jewellery", False),
+    "earring": ("jewellery", False),
+    "jewellery": ("jewellery", False),
+    "jewelry": ("jewellery", False),
 }
 
 _HELD_PATTERNS = re.compile(
@@ -79,7 +84,8 @@ _HELD_PATTERNS = re.compile(
 )
 
 _COLOR_PATTERNS = re.compile(
-    r"\b(?:what colou?rs?|which colou?r|colou?r of (?:this|the|it)|is (?:this|it) (?:red|blue|green|black|white|yellow))\b|"
+    r"\b(?:what colou?rs?|which colou?r|colou?r of (?:this|the|it)|is (?:this|it) (?:red|blue|green|black|white|yellow|brown|pink|purple|orange|grey|gray)|"
+    r"do these match|do they match)\b|"
     r"(?:iska|yeh|ye|is) rang kya|कौन सा रंग|रंग क्या है|என்ன நிறம்|enna colour|enna color",
     re.I,
 )
@@ -93,9 +99,11 @@ _LOCATION_PATTERNS = re.compile(
 )
 
 _TEMPORAL_PATTERNS = re.compile(
-    r"\b(?:is (?:this|it) the same(?: object| item| thing)?|can you see (?:it|this) now|did (?:it|anything|the scene) change|"
-    r"still there|do you see (?:it|this) now)\b|"
-    r"(?:kya|kia) (?:yeh|ye) wahi (?:cheez|object) hai|ab dikh raha hai|क्या अब दिख रहा है|இப்போது தெரிகிறதா",
+    r"\b(?:is (?:this|it) the same(?: object| item| thing)?|can you see (?:it|this) (?:better )?now|"
+    r"is (?:it|this) clearer now|did (?:it|anything|the scene) change|"
+    r"what changed|still there|do you see (?:it|this) now|how about now)\b|"
+    r"(?:kya|kia) (?:yeh|ye) wahi (?:cheez|object) hai|ab (?:behtar |saaf )?dikh raha hai|"
+    r"क्या अब (?:बेहतर |साफ़ )?दिख रहा है|இப்போது (?:நன்றாக )?தெரிகிறதா",
     re.I,
 )
 
@@ -106,8 +114,9 @@ _PRODUCT_PATTERNS = re.compile(
 )
 
 _OCR_PATTERNS = re.compile(
-    r"\b(?:what(?: is|'s| s) (?:written|printed)|read (?:this|it|the text|everything|aloud|label|sign)|ocr|scan text)\b|"
-    r"क्या लिखा है|kya likha hai|என்ன எழுதி|படியுங்கள்|படி",
+    r"\b(?:what(?: is|'s| s) (?:written|printed)|read (?:this|it|the text|everything|aloud|label|sign|the side|its side)|"
+    r"written on (?:its|the|this) side|ocr|scan text)\b|"
+    r"क्या लिखा है|kya likha hai|side (?:par|pe|mein) kya likha|என்ன எழுதி|படியுங்கள்|படி",
     re.I,
 )
 
@@ -118,6 +127,36 @@ _REFERENCED_PATTERNS = re.compile(
     re.I,
 )
 
+_GENERAL_VISUAL_QA_PATTERNS = re.compile(
+    r"\b(?:stain|stained|dirty|clean|damage|damaged|broken|crack|cracked|torn|rip|ripped|scratch|scratched|dent|dented|"
+    r"texture|material|fabric|metal|plastic|wood|glass|leather|cotton|shape|size|pattern|striped|checked|plain|"
+    r"button|buttons|dial|knob|switch|control|controls|appliance|microwave|oven|washing machine|kettle|stove|ac|remote|"
+    r"screen|monitor|display|showing|on the screen|error message|battery|indicator|light on|is the light|"
+    r"food|drink|inside|container|bowl|plate|cup|jar|packet|box|bottle|open|closed|empty|full|half|"
+    r"shirt|dress|pants|jeans|jacket|shoe|shoes|sock|socks|clothes|clothing|wearing|outfit|"
+    r"compare|difference|which (?:one|is|button|object|side|colour|color)|how many|count|left or right|"
+    r"look like|looks like|what kind of|what type of|is this|is it|are these|are there|does this|does it|"
+    r"can you check|tell me about|describe (?:the|this|it|my))\b|"
+    r"(?:दाग|टूटा|खराब|बटन|स्क्रीन|कपड़े|शर्ट|अंदर क्या|कितने|कौन सा|तुलना|"
+    r"daag|toota|tuta|kharab|button|screen|kapde|andar kya|kitne|kaun sa|"
+    r"கறை|உடைந்த|பட்டன்|திரை|ஆடை|உள்ளே என்ன|எத்தனை|எந்த|ஒப்பிடு)",
+    re.I,
+)
+
+_PRONOUN_FOLLOWUP_PATTERNS = re.compile(
+    r"\b(?:is it|does it|what colour is it|what color is it|its side|on it|about it|see it|is this|on this|tell me more)\b|"
+    r"(?:iska|isme|is par|ispe|yeh kaisa|इसका|इसमें|इस पर|இதன்|இதில்|இது)",
+    re.I,
+)
+
+_NON_VISUAL_OR_UNSAFE_BLOCK = re.compile(
+    r"\b(?:weather|forecast|play (?:some )?music|play a song|tell me a joke|what time is it|"
+    r"call (?:my|the police|an ambulance)|send a message|exchange rate|translate|"
+    r"directions to|navigate to|route to|safe to cross|cross(?:ing)? the (?:road|street|highway)|"
+    r"medical advice|diagnose|diagnosis|prescribe|counterfeit|fake note|real note|who is this person)\b",
+    re.I,
+)
+
 
 @dataclass(frozen=True)
 class VisualQueryIntent:
@@ -125,6 +164,7 @@ class VisualQueryIntent:
     requires_fresh_frame: bool
     target_object: str | None = None
     target_in_coco: bool | None = None
+    refers_to_active_subject: bool = False
 
 
 def _normalize(text: str | None) -> str:
@@ -145,17 +185,45 @@ def _resolve_target(raw: str | None) -> tuple[str | None, bool | None]:
     return (key or None), False if key else None
 
 
+def is_open_visual_question(query: str | None) -> bool:
+    """Return True when an unfamiliar natural question asks about visible image properties."""
+    text = _normalize(query)
+    if len(text) < 4:
+        return False
+    if _NON_VISUAL_OR_UNSAFE_BLOCK.search(text):
+        return False
+    if _GENERAL_VISUAL_QA_PATTERNS.search(text):
+        return True
+    # Natural English/Hindi/Tamil interrogative visual queries with >= 3 tokens.
+    words = text.split()
+    if len(words) >= 3 and re.search(
+        r"^(?:what|which|where|who|how|is|are|does|do|can|could|tell|describe|check|look|show)\b|"
+        r"(?:क्यों|क्या|कौन|कैसा|कैसी|कहाँ|कितने|बताओ|बताइए|देखो|"
+        r"என்ன|எந்த|எப்படி|எங்கே|எத்தனை|சொல்லு|பாருங்கள்)",
+        text,
+        re.I,
+    ):
+        return True
+    return False
+
+
 def classify_visual_query(query: str | None) -> VisualQueryIntent:
     """Classify a natural visual query into a semantic category and frame policy."""
     text = _normalize(query)
     if not text:
         return VisualQueryIntent(category="followup_clarification", requires_fresh_frame=False)
 
+    refers_active = bool(_PRONOUN_FOLLOWUP_PATTERNS.search(text))
+
     if _HELD_PATTERNS.search(text):
-        return VisualQueryIntent(category="held_object", requires_fresh_frame=True)
+        return VisualQueryIntent(category="held_object", requires_fresh_frame=True, refers_to_active_subject=refers_active)
+
+    if _TEMPORAL_PATTERNS.search(text):
+        return VisualQueryIntent(category="temporal_comparison", requires_fresh_frame=True, refers_to_active_subject=True)
 
     if _COLOR_PATTERNS.search(text):
-        return VisualQueryIntent(category="color_appearance", requires_fresh_frame=True)
+        explicit_previous = bool(re.search(r"\b(?:previous|earlier)\b", text, re.I))
+        return VisualQueryIntent(category="color_appearance", requires_fresh_frame=not explicit_previous, refers_to_active_subject=refers_active)
 
     loc_match = _LOCATION_PATTERNS.search(text)
     if loc_match:
@@ -166,19 +234,20 @@ def classify_visual_query(query: str | None) -> VisualQueryIntent:
             requires_fresh_frame=True,
             target_object=canonical,
             target_in_coco=in_coco,
+            refers_to_active_subject=refers_active,
         )
 
-    if _TEMPORAL_PATTERNS.search(text):
-        return VisualQueryIntent(category="temporal_comparison", requires_fresh_frame=True)
-
     if _PRODUCT_PATTERNS.search(text):
-        return VisualQueryIntent(category="product_identification", requires_fresh_frame=True)
+        return VisualQueryIntent(category="product_identification", requires_fresh_frame=True, refers_to_active_subject=refers_active)
 
     if _OCR_PATTERNS.search(text):
         explicit_previous = bool(re.search(r"\b(?:previous|again|earlier|repeat)\b", text, re.I))
-        return VisualQueryIntent(category="ocr_text", requires_fresh_frame=not explicit_previous)
+        return VisualQueryIntent(category="ocr_text", requires_fresh_frame=not explicit_previous, refers_to_active_subject=refers_active)
 
     if _REFERENCED_PATTERNS.search(text):
-        return VisualQueryIntent(category="referenced_object", requires_fresh_frame=True)
+        return VisualQueryIntent(category="referenced_object", requires_fresh_frame=True, refers_to_active_subject=refers_active)
 
-    return VisualQueryIntent(category="scene_description", requires_fresh_frame=True)
+    if _GENERAL_VISUAL_QA_PATTERNS.search(text):
+        return VisualQueryIntent(category="general_visual_qa", requires_fresh_frame=True, refers_to_active_subject=refers_active)
+
+    return VisualQueryIntent(category="scene_description", requires_fresh_frame=True, refers_to_active_subject=refers_active)

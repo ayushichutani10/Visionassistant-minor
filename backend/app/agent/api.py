@@ -15,6 +15,7 @@ from starlette._utils import get_route_path
 from ..config import load_detection_settings, load_expiry_settings, load_ocr_settings
 from ..language import LANGUAGE_CODES, message, normalize_ocr_languages, parse_accept_language
 from ..services import detection, ocr
+from ..services.vlm_provider import vlm_runtime_status
 from ..services.image_validation import ImageValidationError
 from .api_models import Capabilities, Cleared, Created, PublicError, Result, TurnRequest, public_result
 from .schemas import PlannerContext, SessionError
@@ -197,12 +198,16 @@ async def capabilities(request: Request) -> Capabilities:
         configured = True
     except (ValueError, OSError, KeyError):
         pass
+    vlm = vlm_runtime_status()
     return Capabilities(enabled=request.app.state.agent is not None, languages=["en", "hi", "ta"],
                         ocr_languages_available=available, detection_weights_available=weights,
                         ocr_reader_loaded=ocr.is_loaded(),
                         detector_loaded=detection.is_loaded(),
                         detector_warmed=detection.is_warmed(),
-                        expiry_configured=configured, max_upload_bytes=min(10*MIB, request.app.state.settings.max_upload_bytes))
+                        expiry_configured=configured,
+                        vlm_enabled=bool(vlm["enabled"]),
+                        vlm_model=vlm["model"],
+                        max_upload_bytes=min(10*MIB, request.app.state.settings.max_upload_bytes))
 
 
 @router.post("/sessions", status_code=201)

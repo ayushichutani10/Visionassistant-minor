@@ -98,12 +98,14 @@ class _Entry:
     replay: bytes = b""
     expiry_day: date | None = None
     reused: bool = False
+    visual_context: tuple[tuple[str, str], ...] = ()
 
     def forget(self):
         self.evidence = self.replay = b""
         self.expiry_day = None
         self.reused = False
         self.recent = ()
+        self.visual_context = ()
         self.state = replace(self.state, captured=None, goal=None, pending=None, requested=None)
 
 
@@ -305,7 +307,8 @@ class MemorySessions:
             response = compose(req.language, "clarification_required", clarification="ambiguous_query")
         else:
             response = await _run_agent(req, image, settings=self._settings, deadline=end,
-                                        saved=saved, workers=self._workers)
+                                        saved=saved, workers=self._workers,
+                                        conversation_history=entry.visual_context)
         reused = bool(saved and response.observations)
         if reused and response.status not in {"error", "timeout", "cancelled", "unavailable"}:
             prefix = _PREVIOUS[req.language]
@@ -352,6 +355,16 @@ class MemorySessions:
         updated = replace(state, revision=state.revision + 1, activity=now, language=language,
                           goal=goal, pending=response.clarification, requested=requested)
         entry.evidence, entry.replay, entry.recent = evidence, replay, recent
+        if action in {"clear", "reset"}:
+            entry.visual_context = ()
+        elif (
+            response.status in {"completed", "partial", "no_result"}
+            and req.query.strip()
+            and response.response_text.strip()
+        ):
+            q_short = " ".join(req.query.strip().split())[:140]
+            a_short = " ".join(response.response_text.strip().split())[:220]
+            entry.visual_context = (*entry.visual_context, (q_short, a_short))[-4:]
         entry.expiry_day = evaluation_day if dated and replay else None
         entry.reused, entry.state = reused, updated
         return Reply(replace(updated), response, reused, False, (monotonic() - start) * 1000)

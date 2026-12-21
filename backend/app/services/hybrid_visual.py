@@ -1,9 +1,8 @@
-"""Hybrid visual intelligence orchestrator (Phases L1.2, L1.4, L1.5, L1.6).
+"""Hybrid visual intelligence orchestrator (Phases L1.2–L1.6 & L2).
 
-Combines fast YOLO detections, OpenCV/MediaPipe hand-aware localization,
-foreground dominant-colour analysis, temporal scene comparison, and an optional
-local VLM provider into honest, evidence-grounded EN/HI/TA spoken responses.
-Never mistakes a detected `person` for the object held in the user's hand.
+Combines fast YOLO11n object detection, OpenCV hand-aware localization, HSV colour
+analysis, Tesseract OCR hints, bounded conversational visual memory, and the local
+Vision-Language Model (VLM) provider into concise, honest EN/HI/TA spoken responses.
 """
 
 from __future__ import annotations
@@ -14,7 +13,7 @@ from PIL import Image
 
 from ..coco_labels import COCO_LABELS
 from ..language import Language, message
-from ..schemas import BoundingBox, DetectedObject, DetectionResult, ImageDimensions
+from ..schemas import BoundingBox, DetectedObject, DetectionResult
 from .hand_localization import (
     analyze_dominant_colour,
     default_center_focus_region,
@@ -44,6 +43,59 @@ def _article_en(label: str) -> str:
 
 def _localized_label(label: str, lang: Language) -> str:
     return COCO_LABELS.get(label, {}).get(lang, label)
+
+
+def _mean_brightness(image: Image.Image) -> float:
+    gray = image.convert("L")
+    hist = gray.histogram()
+    total = max(1, sum(hist))
+    return sum(i * c for i, c in enumerate(hist)) / total
+
+
+def _dark_image_message(lang: Language, *, held: bool = False) -> str:
+    if held:
+        if lang == "hi":
+            return "तस्वीर बहुत अंधेरी है, इसलिए मैं आपके हाथ की वस्तु नहीं पहचान पा रहा हूँ। कृपया बेहतर रोशनी में आकर दोबारा पूछें।"
+        if lang == "ta":
+            return "படம் மிகவும் இருட்டாக இருப்பதால் உங்கள் கையில் உள்ள பொருளை அடையாளம் காண முடியவில்லை. தயவுசெய்து வெளிச்சமான இடத்தில் மீண்டும் முயற்சிக்கவும்."
+        return "The image is too dark to identify what is in your hand. Please move towards better lighting and try again."
+    if lang == "hi":
+        return "तस्वीर बहुत अंधेरी है, इसलिए मैं स्पष्ट रूप से नहीं देख पा रहा हूँ। कृपया बेहतर रोशनी में आकर दोबारा प्रयास करें।"
+    if lang == "ta":
+        return "படம் மிகவும் இருட்டாக இருப்பதால் தெளிவாகப் பார்க்க முடியவில்லை. தயவுசெய்து வெளிச்சமான இடத்தில் மீண்டும் முயற்சிக்கவும்."
+    return "The image is too dark to see clearly. Please move towards better lighting and try again."
+
+
+def _summarize_detections(detections: list[DetectedObject]) -> str | None:
+    if not detections:
+        return None
+    parts = [f"{obj.label} ({obj.position}, {obj.confidence:.2f})" for obj in detections[:6]]
+    return ", ".join(parts)
+
+
+def _select_vlm_crop(
+    image: Image.Image,
+    focus_region: BoundingBox | None,
+    *,
+    prefer_crop: bool,
+) -> tuple[Image.Image, bool]:
+    if not prefer_crop or focus_region is None:
+        return image, False
+    w, h = image.size
+    box_w = focus_region.x_max - focus_region.x_min
+    box_h = focus_region.y_max - focus_region.y_min
+    area_ratio = (box_w * box_h) / max(1.0, float(w * h))
+    # Only crop when the focus box is meaningfully localized (15%..80% of frame)
+    # so we never cut off wide objects or degenerate tiny slivers.
+    if area_ratio < 0.15 or area_ratio > 0.80:
+        return image, False
+    pad_x = box_w * 0.12
+    pad_y = box_h * 0.12
+    x1 = max(0, int(focus_region.x_min - pad_x))
+    y1 = max(0, int(focus_region.y_min - pad_y))
+    x2 = min(w, max(x1 + 2, int(focus_region.x_max + pad_x)))
+    y2 = min(h, max(y1 + 2, int(focus_region.y_max + pad_y)))
+    return image.crop((x1, y1, x2, y2)), True
 
 
 def _compose_held_object_response(
@@ -82,17 +134,8 @@ def _compose_held_object_response(
             "or it could be an everyday item outside my local object list. Please bring it slightly closer to the camera."
         ), True
 
-    if image is not None:
-        gray = image.convert("L")
-        hist = gray.histogram()
-        total = max(1, sum(hist))
-        mean_luma = sum(i * c for i, c in enumerate(hist)) / total
-        if mean_luma < 35.0:
-            if lang == "hi":
-                return "तस्वीर बहुत अंधेरी है, इसलिए मैं आपके हाथ की वस्तु नहीं पहचान पा रहा हूँ। कृपया बेहतर रोशनी में आकर दोबारा पूछें।", True
-            if lang == "ta":
-                return "படம் மிகவும் இருட்டாக இருப்பதால் உங்கள் கையில் உள்ள பொருளை அடையாளம் காண முடியவில்லை. தயவுசெய்து வெளிச்சமான இடத்தில் மீண்டும் முயற்சிக்கவும்.", True
-            return "The image is too dark to identify what is in your hand. Please move towards better lighting and try again.", True
+    if image is not None and _mean_brightness(image) < 35.0:
+        return _dark_image_message(lang, held=True), True
 
     # Never report the user (`person`) as the held object!
     if analysis.person_visible:
@@ -208,47 +251,141 @@ def evaluate_contextual_scene(
     *,
     image: Image.Image | None = None,
     previous_objects: list[DetectedObject] | None = None,
+    conversation_history: tuple[tuple[str, str], ...] = (),
+    ocr_text: str | None = None,
+    quality_notes: tuple[str, ...] = (),
     vlm_provider: ContextualVisualProvider | None = None,
+    vlm_timeout_seconds: float = 12.0,
 ) -> HybridVisualOutcome | None:
-    """Apply contextual visual reasoning when the user asks a targeted visual question."""
+    """Orchestrate YOLO, OpenCV hand/colour analysis, session memory, and local VLM reasoning."""
     intent = classify_visual_query(query)
-    if intent.category in {"scene_description", "ocr_text", "product_identification", "followup_clarification"}:
+    if intent.category in {"ocr_text", "product_identification", "followup_clarification"}:
+        return None
+
+    provider = vlm_provider if vlm_provider is not None else load_vlm_provider()
+
+    # Keep fast YOLO scene_description path untouched when local VLM is disabled.
+    if intent.category == "scene_description" and not (provider.enabled and image is not None):
         return None
 
     detections = list(detection_result.objects)
     person_boxes = [obj.bounding_box for obj in detections if obj.label == "person"]
     hand_regions = detect_hand_regions(image, person_boxes=person_boxes) if image is not None else []
     hand_boxes = tuple(r.hand_box for r in hand_regions)
-    provider = vlm_provider if vlm_provider is not None else load_vlm_provider()
+    det_summary = _summarize_detections(detections)
+
+    # Immediate honest dark-frame short-circuit so we never hallucinate in pitch-black frames.
+    if image is not None and _mean_brightness(image) < 22.0:
+        is_held = intent.category in {"held_object", "referenced_object"}
+        return HybridVisualOutcome(
+            spoken_text=_dark_image_message(language, held=is_held),
+            query_category=intent.category,
+            model_used="Image Quality Guard (Low Lighting)",
+            focus_region=default_center_focus_region(detection_result.image_size.width, detection_result.image_size.height),
+            hand_regions=hand_boxes,
+            uncertain=True,
+        )
 
     if intent.category == "color_appearance" and image is not None:
-        held = select_held_object_candidates(detections, hand_regions, detection_result.image_size)
-        focus = held.held_candidates[0].bounding_box if held.held_candidates else (
-            held.focus_region or default_center_focus_region(detection_result.image_size.width, detection_result.image_size.height)
-        )
-        colour = analyze_dominant_colour(image, region=focus)
+        analysis = select_held_object_candidates(detections, hand_regions, detection_result.image_size)
+        focus = analysis.held_candidates[0].bounding_box if analysis.held_candidates else analysis.focus_region
+        if provider.enabled:
+            vlm_img, used_crop = _select_vlm_crop(image, focus, prefer_crop=bool(hand_regions or analysis.held_candidates))
+            vlm_res = provider.answer_visual_question(
+                vlm_img,
+                query,
+                language=language,
+                focus_hint="Describe the visible colour, pattern, and lighting caveats of the subject",
+                used_crop=used_crop,
+                conversation_history=conversation_history,
+                detected_summary=det_summary,
+                quality_notes=quality_notes,
+                timeout_seconds=vlm_timeout_seconds,
+            )
+            if vlm_res is not None:
+                return HybridVisualOutcome(
+                    spoken_text=vlm_res.description,
+                    query_category="color_appearance",
+                    model_used=f"YOLO11n + {vlm_res.model} (Local VLM)",
+                    focus_region=focus,
+                    hand_regions=hand_boxes,
+                    uncertain=vlm_res.confidence_band == "uncertain",
+                )
+        colour = analyze_dominant_colour(image, focus)
         return HybridVisualOutcome(
             spoken_text=colour.localized[language],
             query_category="color_appearance",
             model_used="YOLO11n + HSV Colour Analysis",
-            focus_region=colour.region,
+            focus_region=focus,
             hand_regions=hand_boxes,
             uncertain=False,
         )
 
     if intent.category == "object_location":
+        target = intent.target_object
+        confident_match = next(
+            (
+                obj for obj in detections
+                if target and obj.label == target and assess_object_certainty(obj.label, obj.confidence) == "confident"
+            ),
+            None,
+        )
+        if confident_match is None and provider.enabled and image is not None:
+            vlm_res = provider.answer_visual_question(
+                image,
+                query,
+                language=language,
+                focus_hint="State clearly if the requested item is visible and whether it is on the left, center, or right, or say if it is not visible",
+                used_crop=False,
+                conversation_history=conversation_history,
+                detected_summary=det_summary,
+                ocr_text=ocr_text,
+                quality_notes=quality_notes,
+                timeout_seconds=vlm_timeout_seconds,
+            )
+            if vlm_res is not None:
+                return HybridVisualOutcome(
+                    spoken_text=vlm_res.description,
+                    query_category="object_location",
+                    model_used=f"YOLO11n + {vlm_res.model} (Local VLM)",
+                    focus_region=None,
+                    hand_regions=hand_boxes,
+                    uncertain=vlm_res.confidence_band == "uncertain",
+                )
         text, uncertain = _compose_object_location_response(intent, detections, language)
-        matches = [o for o in detections if o.label == intent.target_object]
+        focus = next((o.bounding_box for o in detections if target and o.label == target), None)
         return HybridVisualOutcome(
             spoken_text=text,
             query_category="object_location",
             model_used="YOLO11n Object Localization",
-            focus_region=matches[0].bounding_box if matches else None,
+            focus_region=focus,
             hand_regions=hand_boxes,
             uncertain=uncertain,
         )
 
     if intent.category == "temporal_comparison":
+        if provider.enabled and image is not None:
+            vlm_res = provider.answer_visual_question(
+                image,
+                query,
+                language=language,
+                focus_hint="Compare the current camera view with the recent conversation context; state honestly if the object is clearer, changed, or still unclear",
+                used_crop=False,
+                conversation_history=conversation_history,
+                detected_summary=det_summary,
+                ocr_text=ocr_text,
+                quality_notes=quality_notes,
+                timeout_seconds=vlm_timeout_seconds,
+            )
+            if vlm_res is not None:
+                return HybridVisualOutcome(
+                    spoken_text=vlm_res.description,
+                    query_category="temporal_comparison",
+                    model_used=f"YOLO11n + {vlm_res.model} (Temporal Context)",
+                    focus_region=detections[0].bounding_box if detections else None,
+                    hand_regions=hand_boxes,
+                    uncertain=vlm_res.confidence_band == "uncertain",
+                )
         text, uncertain = _compose_temporal_response(detections, previous_objects or [], language)
         return HybridVisualOutcome(
             spoken_text=text,
@@ -262,37 +399,91 @@ def evaluate_contextual_scene(
     if intent.category in {"held_object", "referenced_object"}:
         analysis = select_held_object_candidates(detections, hand_regions, detection_result.image_size)
         vlm_text = None
+        vlm_uncertain = False
         model_used = "YOLO11n + Hand-Aware Focus" if hand_regions else "YOLO11n + Foreground Focus"
 
-        # If a local VLM provider is opted-in and YOLO has no confident held object, query VLM on the focused crop!
+        # Prefer local VLM whenever available for held/referenced objects (handles eyeglasses, keys,
+        # earbuds, pens, jewellery, and avoids mistaking background people for held items).
         needs_vlm = (not analysis.held_candidates) or assess_object_certainty(
             analysis.held_candidates[0].label, analysis.held_candidates[0].confidence
         ) != "confident"
-        if needs_vlm and provider.enabled and image is not None:
-            crop_img = image
-            used_crop = False
-            if analysis.focus_region is not None:
-                b = analysis.focus_region
-                crop_img = image.crop((int(b.x_min), int(b.y_min), max(int(b.x_min) + 1, int(b.x_max)), max(int(b.y_min) + 1, int(b.y_max))))
-                used_crop = True
+        if provider.enabled and image is not None and (needs_vlm or intent.category == "held_object"):
+            vlm_img, used_crop = _select_vlm_crop(image, analysis.focus_region, prefer_crop=bool(hand_regions))
             vlm_res = provider.answer_visual_question(
-                crop_img,
+                vlm_img,
                 query,
-                focus_hint="the object being held or shown close to the camera (ignore the person in the background)",
+                language=language,
+                focus_hint="Focus strictly on the object being held or shown close to the camera; ignore any person in the background; if the hand is empty, say the hand looks empty",
                 used_crop=used_crop,
+                conversation_history=conversation_history,
+                detected_summary=det_summary,
+                ocr_text=ocr_text,
+                quality_notes=quality_notes,
+                timeout_seconds=vlm_timeout_seconds,
             )
             if vlm_res is not None:
                 vlm_text = vlm_res.description
+                vlm_uncertain = vlm_res.confidence_band == "uncertain"
                 model_used = f"YOLO11n + Hand-Aware Focus + {vlm_res.provider}:{vlm_res.model}"
 
-        text, uncertain = _compose_held_object_response(analysis, language, vlm_description=vlm_text, image=image)
+        text, fallback_uncertain = _compose_held_object_response(analysis, language, vlm_description=vlm_text, image=image)
         return HybridVisualOutcome(
             spoken_text=text,
             query_category=intent.category,
             model_used=model_used,
             focus_region=analysis.focus_region,
             hand_regions=hand_boxes,
-            uncertain=uncertain,
+            uncertain=vlm_uncertain if vlm_text is not None else fallback_uncertain,
         )
+
+    if intent.category in {"general_visual_qa", "scene_description"}:
+        analysis = select_held_object_candidates(detections, hand_regions, detection_result.image_size)
+        use_hand_focus = bool(intent.refers_to_active_subject and hand_regions)
+        focus = analysis.focus_region if use_hand_focus else None
+        if provider.enabled and image is not None:
+            vlm_img, used_crop = _select_vlm_crop(image, focus, prefer_crop=use_hand_focus)
+            focus_hint = (
+                "Answer the user's question directly about the subject from the recent conversation or foreground"
+                if intent.refers_to_active_subject
+                else "Answer the user's visual question directly and concisely based only on visible evidence"
+            )
+            vlm_res = provider.answer_visual_question(
+                vlm_img,
+                query,
+                language=language,
+                focus_hint=focus_hint,
+                used_crop=used_crop,
+                conversation_history=conversation_history,
+                detected_summary=det_summary,
+                ocr_text=ocr_text,
+                quality_notes=quality_notes,
+                timeout_seconds=vlm_timeout_seconds,
+            )
+            if vlm_res is not None:
+                return HybridVisualOutcome(
+                    spoken_text=vlm_res.description,
+                    query_category=intent.category,
+                    model_used=f"{vlm_res.model} (Local VLM)" + (" + YOLO11n" if detections else ""),
+                    focus_region=focus,
+                    hand_regions=hand_boxes,
+                    uncertain=vlm_res.confidence_band == "uncertain",
+                )
+        # Graceful offline fallback if VLM is unavailable on a general_visual_qa question.
+        if intent.category == "general_visual_qa":
+            scene = describe_scene_evidence(detections, language) if detections else message(language, "objects_empty")
+            if language == "hi":
+                note = f"{scene} इस विवरण के लिए स्थानीय विज़न-लैंग्वेज मॉडल आवश्यक है।"
+            elif language == "ta":
+                note = f"{scene} இந்த நுணுக்கமான கேள்விக்கு உள்ளூர் விஷன்-மொழி மாதிரி தேவை."
+            else:
+                note = f"{scene} Detailed visual inspection requires the local vision-language model to be active."
+            return HybridVisualOutcome(
+                spoken_text=note,
+                query_category="general_visual_qa",
+                model_used="YOLO11n (Offline Fallback)",
+                focus_region=focus,
+                hand_regions=hand_boxes,
+                uncertain=True,
+            )
 
     return None

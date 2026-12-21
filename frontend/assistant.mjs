@@ -866,7 +866,11 @@ export function setupAssistant({
           status: `Analysing: “${query}”`,
           model: "Hybrid Visual Agent"
         });
-        if (companionStateBadge) companionStateBadge.textContent = "Analysing";
+        const isSlowVlmTurn = query.trim().length > 0;
+      if (workspaceAnalysisStatus && isSlowVlmTurn) {
+        workspaceAnalysisStatus.textContent = `Looking closely at the image for: “${query}”`;
+      }
+      if (companionStateBadge) companionStateBadge.textContent = "Analysing";
         turnKind = "analyze";
         reply = await client.analyze({
           image: capture.blob,
@@ -1081,19 +1085,22 @@ export function setupAssistant({
         ? "Ready"
         : readyRes.body.warmup_status === "warming" ? "Warming up models" : "Not ready";
       const currencyText = caps.currency ? "Currency enabled" : "Currency disabled";
+      const vlmText = caps.vlm_enabled ? `Local VLM: ${caps.vlm_model || "active"}` : "Local VLM offline (YOLO + OCR)";
       const agentText = caps.enabled ? "AI Assistant enabled" : "AI Assistant disabled (Quick Actions available)";
-      const summary = `${readyText} · ${agentText} · ${currencyText}`;
+      const summary = `${readyText} · ${agentText} · ${vlmText} · ${currencyText}`;
       if (backendBadge) backendBadge.textContent = summary;
       if (backendReadinessStatus) {
         backendReadinessStatus.textContent = `${url}: ${summary}. Max upload: ${Math.round((caps.max_upload_bytes || 10485760) / (1024 * 1024))} MB.`;
       }
       if (capabilityNote) {
         capabilityNote.textContent = caps.enabled
-          ? `Connected to ${url}. Supports English, Hindi, Tamil, Hinglish, and Tanglish OCR, object detection, expiry checking, and voice follow-ups. Currency recognition is currently disabled.`
+          ? `Connected to ${url}. ${vlmText}. Supports general visual Q&A, OCR, object detection, expiry checking, and multilingual voice follow-ups. Currency recognition is currently disabled.`
           : `Connected to ${url}, but AGENT_ENABLED is false. Single-photo analysis remains available.`;
       }
       if (companionServiceNote && !speechService.isMuted()) {
-        companionServiceNote.textContent = readyRes.body.ready ? "Ready · Audio on" : "Warming up…";
+        companionServiceNote.textContent = readyRes.body.ready
+          ? (caps.vlm_enabled ? `Ready · ${caps.vlm_model || "Local VLM"} · Audio on` : "Ready · Audio on")
+          : "Warming up…";
       }
     } catch (error) {
       const msg = error instanceof AgentClientError

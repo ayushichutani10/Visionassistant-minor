@@ -3,6 +3,8 @@
 import re
 
 from ...services.query_intents import plan_route
+from ...services.visual_query import is_open_visual_question
+from ...services.vlm_provider import load_vlm_provider
 from ..schemas import (
     AVAILABLE_TOOLS, AgentPlan, PlannerContext, PlanResult, PlanStep, ToolArguments, ToolIdentifier,
 )
@@ -36,6 +38,14 @@ class DeterministicPlanner:
                     paired = True
                     service = "expiry" if "expiry" in services else "detection"
                     decision = next(route for route in routes if route.selected_service == "ocr")
+        if service is None:
+            if (
+                decision.intent != "unsupported"
+                and decision.reason not in {"missing_query", "conflicting_intents", "help"}
+                and is_open_visual_question(planner_context.query)
+                and load_vlm_provider().enabled
+            ):
+                service = "detection"
         if service is None:
             if decision.intent == "unsupported":
                 plan = AgentPlan(goal="unsupported_request", action="unsupported",

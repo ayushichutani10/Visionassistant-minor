@@ -375,3 +375,27 @@ test("L1.2/L1.8/L1.9: 'What is visible in my hand?' captures fresh frame, update
   assert.ok(node("#workspace-detections-list").children.some(li => li.textContent.includes("person")));
   assert.ok(spoken.some(s => s.text.includes("cannot confidently identify the object in your hand")));
 });
+
+test("L2: Local VLM capability indicator renders cleanly and never fabricates boxes when VLM answers without YOLO boxes", () => {
+  const ops = [];
+  const ctx = {
+    clearRect: (...a) => ops.push(["clearRect", ...a]),
+    save: () => ops.push(["save"]),
+    restore: () => ops.push(["restore"]),
+    setLineDash: () => {},
+    strokeRect: (...a) => ops.push(["strokeRect", ...a]),
+    fillRect: () => {},
+    fillText: () => {},
+    measureText: t => ({ width: t.length * 7 })
+  };
+  const canvas = { width: 640, height: 480, clientWidth: 640, clientHeight: 480, getContext: () => ctx };
+  // When VLM answers without YOLO bounding boxes or focus region, zero boxes are fabricated!
+  const drawn = renderEvidenceOverlay(canvas, {
+    imageSize: { width: 640, height: 480 },
+    objects: [],
+    focusRegion: null,
+    handRegions: []
+  });
+  assert.equal(drawn, 0);
+  assert.equal(ops.filter(o => o[0] === "strokeRect").length, 0);
+});

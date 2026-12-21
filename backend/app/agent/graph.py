@@ -16,8 +16,9 @@ from ..services import detection, ocr
 from ..services.hybrid_visual import evaluate_contextual_scene
 from ..services.query_intents import plan_route
 from ..services.visual_query import classify_visual_query
+from ..services.vlm_provider import load_vlm_provider
 from .config import AgentSettings
-from .execution_models import DetectionObservation, ExecutionResult, StepExecution
+from .execution_models import DetectionObservation, ExecutionResult, OCRObservation, StepExecution
 from .executor import ExecutionEngine
 from .image_context import TrustedImageContext
 from .planner import plan_request
@@ -27,7 +28,7 @@ from .schemas import AgentPlan, ClarificationCode, Goal, PlannerContext, PlanRes
 from .tools.registry import EXECUTABLE_TOOLS
 from .workers import WorkerPool
 
-TURN_SECONDS = 15.0
+TURN_SECONDS = 20.0
 
 
 def loaded_models() -> dict[str, bool]:
@@ -48,6 +49,7 @@ class Turn:
     progress: list[StepExecution]
     saved: tuple[StepExecution, ...]
     workers: WorkerPool | None = None
+    conversation_history: tuple[tuple[str, str], ...] = ()
 
 
 class State(TypedDict, total=False):
@@ -92,7 +94,13 @@ async def _evaluate(state: State, runtime: Runtime[Turn]):
             update["quality"] = tuple(sorted(codes, key=lambda c: c == "blurry"))
             update["clipped"] = bool(codes and image.quality.laplacian_variance == 0
                                      and image.quality.mean_brightness in (0, 255))
-            if classify_visual_query(request.query).category in {"held_object", "referenced_object", "color_appearance"}:
+            if (
+                load_vlm_provider().enabled
+                or classify_visual_query(request.query).category in {
+                    "held_object", "referenced_object", "color_appearance",
+                    "general_visual_qa", "temporal_comparison", "object_location",
+                }
+            ):
                 update["context_image"] = image.original.copy()
         finally:
             turn.image.release_image()
@@ -166,19 +174,29 @@ async def _compose(state: State, runtime: Runtime[Turn]):
         (item.step.observation for item in evidence if isinstance(item.step.observation, DetectionObservation)),
         None,
     )
+    ocr_obs = next(
+        (item.step.observation for item in evidence if isinstance(item.step.observation, OCRObservation)),
+        None,
+    )
     if det_obs is not None and turn.request.query.strip():
         prev_objects = []
         for saved_step in turn.saved:
             if isinstance(saved_step.observation, DetectionObservation):
                 prev_objects.extend(saved_step.observation.data.objects)
         pil_img = state.get("context_image")
+        vlm_budget = max(1.5, min(14.0, turn.deadline - monotonic() - 0.5))
         try:
-            contextual = evaluate_contextual_scene(
+            contextual = await asyncio.to_thread(
+                evaluate_contextual_scene,
                 turn.request.query,
                 det_obs.data,
                 state["language"],
                 image=pil_img,
                 previous_objects=prev_objects,
+                conversation_history=turn.conversation_history,
+                ocr_text=ocr_obs.data.text if ocr_obs is not None else None,
+                quality_notes=state.get("quality", ()),
+                vlm_timeout_seconds=vlm_budget,
             )
         finally:
             if pil_img is not None:
@@ -233,7 +251,8 @@ async def run_agent(request: PlannerContext, image: TrustedImageContext | None =
 async def _run_agent(request: PlannerContext, image: TrustedImageContext | None, *,
                      settings: AgentSettings | None, deadline: float | None,
                      provider: PlannerProvider | None = None, saved: tuple[StepExecution, ...] = (),
-                     workers: WorkerPool | None = None) -> Response:
+                     workers: WorkerPool | None = None,
+                     conversation_history: tuple[tuple[str, str], ...] = ()) -> Response:
     """Only the authorized session boundary supplies previously validated evidence."""
     started = monotonic()
     end = started + TURN_SECONDS
@@ -273,7 +292,7 @@ async def _run_agent(request: PlannerContext, image: TrustedImageContext | None,
         remaining = end - monotonic()
         if remaining <= 0:
             return fail("timeout", "turn_timeout")
-        turn = Turn(request, owned, settings, provider, end, route, progress, saved, workers)
+        turn = Turn(request, owned, settings, provider, end, route, progress, saved, workers, conversation_history)
         with tracing_context(enabled=False):
             async with asyncio.timeout(remaining):
                 output = await _GRAPH.ainvoke({"language": language}, context=turn,
