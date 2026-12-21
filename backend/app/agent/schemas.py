@@ -51,6 +51,7 @@ class PlannerContext(StrictModel):
     language: Language | None = None
     image_available: bool = False
     ocr_languages: tuple[Language, ...] | None = Field(default=None, min_length=1, max_length=3)
+    mirrored: bool = False
     # A trusted caller must provide a reviewed, non-sensitive query explicitly.
     # This is deliberately separate from the local query and excluded from dumps.
     approved_cloud_query: str | None = Field(default=None, min_length=1, max_length=2000,

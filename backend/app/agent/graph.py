@@ -14,9 +14,11 @@ from ..language import Language, inferred_language
 from ..schemas import RoutingMetadata
 from ..services import detection, ocr
 from ..services.hybrid_visual import evaluate_contextual_scene
+from ..services.product_ocr import requested_product_section
 from ..services.query_intents import plan_route
+from ..services.targeted_ocr import TargetedReadingOutcome, read_targeted_label, should_enhance_reading
 from ..services.visual_memory import VisualMemory
-from ..services.visual_query import classify_visual_query
+from ..services.visual_query import classify_visual_query, is_safety_critical_refusal
 from ..services.vlm_provider import load_vlm_provider
 from .config import AgentSettings
 from .execution_models import DetectionObservation, ExecutionResult, OCRObservation, StepExecution
@@ -85,7 +87,7 @@ async def _evaluate(state: State, runtime: Runtime[Turn]):
     update: State = {}
     if decision.selected_service == "currency":
         return {**update, "status": "unsupported", "goal": "recognize_currency", "error": "tool_unavailable"}
-    if decision.intent == "unsupported":
+    if decision.intent == "unsupported" or is_safety_critical_refusal(request.query):
         return {**update, "status": "unsupported", "clarification": "unsupported_request"}
     if request.mode == "auto" and not request.query.strip():
         return {**update, "status": "clarification_required", "clarification": "missing_query"}
@@ -98,11 +100,14 @@ async def _evaluate(state: State, runtime: Runtime[Turn]):
             # Prefer reporting blur on genuinely blurry non-clipped photos (L3.1 q04), while keeping solid-white clipped as too_bright.
             update["quality"] = tuple(sorted(codes, key=lambda c: c == "blurry" if clipped else c != "blurry"))
             update["clipped"] = clipped
+            q_cat = classify_visual_query(request.query).category
             if (
                 load_vlm_provider().enabled
-                or classify_visual_query(request.query).category in {
+                or decision.selected_service == "ocr"
+                or q_cat in {
                     "held_object", "referenced_object", "color_appearance",
                     "general_visual_qa", "temporal_comparison", "object_location",
+                    "ocr_text", "product_identification",
                 }
             ):
                 update["context_image"] = image.original.copy()
@@ -174,6 +179,7 @@ async def _compose(state: State, runtime: Runtime[Turn]):
     proposal = state.get("proposal")
     evidence = state.get("evidence", ())
     contextual = None
+    targeted_reading: TargetedReadingOutcome | None = None
     det_obs = next(
         (item.step.observation for item in evidence if isinstance(item.step.observation, DetectionObservation)),
         None,
@@ -182,14 +188,14 @@ async def _compose(state: State, runtime: Runtime[Turn]):
         (item.step.observation for item in evidence if isinstance(item.step.observation, OCRObservation)),
         None,
     )
-    if det_obs is not None and turn.request.query.strip():
-        prev_objects = []
-        for saved_step in turn.saved:
-            if isinstance(saved_step.observation, DetectionObservation):
-                prev_objects.extend(saved_step.observation.data.objects)
-        pil_img = state.get("context_image")
-        vlm_budget = max(1.5, min(20.0, turn.deadline - monotonic() - 0.5))
-        try:
+    pil_img = state.get("context_image")
+    try:
+        if det_obs is not None and turn.request.query.strip():
+            prev_objects = []
+            for saved_step in turn.saved:
+                if isinstance(saved_step.observation, DetectionObservation):
+                    prev_objects.extend(saved_step.observation.data.objects)
+            vlm_budget = max(1.5, min(20.0, turn.deadline - monotonic() - 0.5))
             contextual = await asyncio.to_thread(
                 evaluate_contextual_scene,
                 turn.request.query,
@@ -201,18 +207,50 @@ async def _compose(state: State, runtime: Runtime[Turn]):
                 visual_memory=turn.visual_memory,
                 ocr_text=ocr_obs.data.text if ocr_obs is not None else None,
                 quality_notes=state.get("quality", ()),
+                mirrored=turn.request.mirrored,
                 vlm_timeout_seconds=vlm_budget,
             )
-        finally:
-            if pil_img is not None:
-                try:
-                    pil_img.close()
-                except Exception:
-                    pass
+        elif (
+            ocr_obs is not None
+            and state.get("goal") == "read_text"
+            and pil_img is not None
+            and turn.request.query.strip()
+            and (load_vlm_provider().enabled or requested_product_section(turn.request.query) is not None)
+        ):
+            base_text = ocr_obs.data.text or ""
+            confs = [r.confidence for r in ocr_obs.data.regions] or [0.0]
+            avg_conf = sum(confs) / len(confs)
+            if should_enhance_reading(turn.request.query, base_text, avg_conf):
+                vlm_budget = max(1.5, min(18.0, turn.deadline - monotonic() - 0.5))
+                ocr_langs = turn.request.ocr_languages or ("en",)
+                prev_dets = []
+                for saved_step in turn.saved:
+                    if isinstance(saved_step.observation, DetectionObservation):
+                        prev_dets.extend(saved_step.observation.data.objects)
+                targeted_reading = await asyncio.to_thread(
+                    read_targeted_label,
+                    pil_img,
+                    turn.request.query,
+                    state["language"],
+                    base_ocr_text=base_text,
+                    ocr_confidence=avg_conf,
+                    ocr_languages=ocr_langs,
+                    detections=prev_dets or None,
+                    quality_notes=state.get("quality", ()),
+                    conversation_history=turn.conversation_history,
+                    mirrored=turn.request.mirrored,
+                    vlm_timeout_seconds=vlm_budget,
+                )
+    finally:
+        if pil_img is not None:
+            try:
+                pil_img.close()
+            except Exception:
+                pass
     response = compose(state["language"], state["status"], goal=state.get("goal"),
                        error=state.get("error"), quality=state.get("quality", ()),
                        evidence=evidence, clarification=state.get("clarification"),
-                       contextual=contextual)
+                       contextual=contextual, targeted_reading=targeted_reading)
     if proposal:
         response = response.model_copy(update={"planner": proposal.provider,
                                                "fallback_reason": proposal.fallback_error_code})

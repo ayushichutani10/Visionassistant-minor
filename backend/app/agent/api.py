@@ -1,12 +1,13 @@
 """Opt-in, local-only agent routes. Authorization precedes all upload processing."""
 
 import asyncio
+import json
 import re
 from typing import Annotated
 
 from fastapi import APIRouter, Header, Request, Response, Security
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.routing import APIRoute
 from fastapi.security import HTTPBearer
 from starlette.requests import ClientDisconnect
@@ -15,7 +16,8 @@ from starlette._utils import get_route_path
 from ..config import load_detection_settings, load_expiry_settings, load_ocr_settings
 from ..language import LANGUAGE_CODES, message, normalize_ocr_languages, parse_accept_language
 from ..services import detection, ocr
-from ..services.vlm_provider import vlm_runtime_status
+from ..services.local_stt import stt_runtime_status
+from ..services.vlm_provider import sanitize_vlm_text, vlm_runtime_status
 from ..services.image_validation import ImageValidationError
 from .api_models import Capabilities, Cleared, Created, PublicError, Result, TurnRequest, public_result
 from .schemas import PlannerContext, SessionError
@@ -112,7 +114,7 @@ class AgentRoute(APIRoute):
                 same_origin = f"{request.url.scheme}://{request.url.netloc}"
                 if origin and origin != same_origin and origin not in request.app.state.settings.cors_origins:
                     raise Problem(403, "origin_denied")
-                if self.name != "capabilities":
+                if self.name not in {"capabilities", "stt_status"}:
                     if runtime is None:
                         raise Problem(503, "agent_disabled")
                     # Retain the original store across shutdown or a new lifespan.
@@ -130,7 +132,7 @@ class AgentRoute(APIRoute):
                         raise Problem(429, "capacity")
                     runtime.ingress += 1
                     admitted = True
-                    if self.name not in {"analyze_image", "followup"}:
+                    if self.name not in {"analyze_image", "analyze_image_stream", "followup"}:
                         async with asyncio.timeout(5) as budget:
                             async for chunk in limited(request, 1024):
                                 if chunk:
@@ -177,6 +179,7 @@ class AgentRoute(APIRoute):
 
 
 router = APIRouter(prefix="/api/v1/agent", tags=["Agent"], route_class=AgentRoute, responses=_ERRORS)
+companion_router = APIRouter(prefix="/api/v1/companion", tags=["Companion"], route_class=AgentRoute, responses=_ERRORS)
 
 
 @router.get("/capabilities")
@@ -208,6 +211,12 @@ async def capabilities(request: Request) -> Capabilities:
                         vlm_enabled=bool(vlm["enabled"]),
                         vlm_model=vlm["model"],
                         max_upload_bytes=min(10*MIB, request.app.state.settings.max_upload_bytes))
+
+
+@companion_router.get("/stt/status")
+async def stt_status() -> dict:
+    """Honest local offline Speech-to-Text availability status (Phase L28)."""
+    return stt_runtime_status()
 
 
 @router.post("/sessions", status_code=201)
@@ -268,7 +277,14 @@ async def turn(request, response, upload):
         store = current(request)
         try:
             profile = normalize_ocr_languages(data.ocr_languages) if data.ocr_languages is not None else None
-            context = PlannerContext(query=data.query, language=data.language, mode=data.mode, ocr_languages=profile)
+            mirrored = request.headers.get("x-camera-mirrored", "").strip().lower() in {"true", "1", "yes"}
+            context = PlannerContext(
+                query=data.query,
+                language=data.language,
+                mode=data.mode,
+                ocr_languages=profile,
+                mirrored=mirrored,
+            )
         except ValueError:
             raise Problem(422, "invalid_request") from None
         watcher = asyncio.create_task(watch_disconnect(request, asyncio.current_task()))
@@ -296,6 +312,46 @@ _TURN_ERRORS = {code: {"model": Result | PublicError} for code in (500, 503, 504
 @router.post("/analyze", dependencies=_AUTH, openapi_extra=schema(True), responses=_TURN_ERRORS)
 async def analyze_image(request: Request, response: Response) -> Result:
     return await turn(request, response, True)
+
+
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?।])\s+")
+_NO_STREAM_GOALS = {"check_expiry", "read_text_and_check_expiry", "recognize_currency", "unsupported_request"}
+
+
+@companion_router.post("/analyze/stream", dependencies=_AUTH, openapi_extra=schema(True), responses=_TURN_ERRORS)
+async def analyze_image_stream(request: Request, response: Response) -> StreamingResponse:
+    """Bounded SSE sentence-streaming endpoint (Phase L29).
+
+    Only streams validated, sanitized non-medical/non-expiry sentences before emitting the
+    complete `Result` JSON envelope on `event: final`.
+    """
+    result = await turn(request, response, True)
+    payload = result.model_dump()
+    allow_sentences = (
+        result.status in {"completed", "partial"}
+        and (getattr(result, "query_category", None) not in _NO_STREAM_GOALS)
+        and not any(obs.tool == "check_expiry" for obs in result.observations)
+        and bool(result.response_text.strip())
+    )
+
+    async def event_stream():
+        yield f"event: status\ndata: {json.dumps({'stage': 'ready', 'model_used': result.model_used})}\n\n"
+        if allow_sentences:
+            sentences = [s.strip() for s in _SENTENCE_SPLIT_RE.split(result.response_text.strip()) if s.strip()]
+            for idx, sentence in enumerate(sentences):
+                safe = sanitize_vlm_text(sentence, language=result.language)
+                if safe:
+                    yield (
+                        f"event: sentence\ndata: "
+                        f"{json.dumps({'index': idx, 'text': safe, 'language': result.language}, ensure_ascii=False)}\n\n"
+                    )
+        yield f"event: final\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.post("/followup", dependencies=_AUTH, openapi_extra=schema(False), responses=_TURN_ERRORS)

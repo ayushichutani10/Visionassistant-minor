@@ -11,6 +11,7 @@ from ..schemas import BoundingBox, DetectionResult, ImageDimensions
 from ..services.detection import _describe
 from ..services.expiry import spoken_expiry
 from ..services.hybrid_visual import HybridVisualOutcome
+from ..services.targeted_ocr import TargetedReadingOutcome
 from ..services.visual_intelligence import describe_scene_evidence, has_uncertain_objects
 from .execution_models import (
     DetectionObservation, ExpiryObservation, OCRObservation, StepExecution,
@@ -124,7 +125,8 @@ def _objects(data: DetectionResult, lang: Language) -> str:
 def compose(language: Language, status: Status, *, goal: Goal | None = None,
             evidence: tuple[Evidence, ...] = (), quality: tuple[Quality, ...] = (),
             clarification: ClarificationCode | None = None, error: str | None = None,
-            contextual: HybridVisualOutcome | None = None) -> Response:
+            contextual: HybridVisualOutcome | None = None,
+            targeted_reading: TargetedReadingOutcome | None = None) -> Response:
     """Select templates from domain outcomes. OCR is a separate verbatim segment."""
     parts = []
     warnings = list(quality)
@@ -174,6 +176,17 @@ def compose(language: Language, status: Status, *, goal: Goal | None = None,
             if isinstance(obs, OCRObservation):
                 if goal == "check_expiry":  # Intermediate evidence, not requested speech.
                     continue
+                if targeted_reading is not None:
+                    if targeted_reading.evidence_source == "ocr_text" and targeted_reading.verbatim_ocr_text:
+                        say(phrase("read"), "observation")
+                        parts.append(Segment(kind="source", language=None, text=targeted_reading.verbatim_ocr_text))
+                        if status == "no_result":
+                            status = "completed"
+                    else:
+                        say(targeted_reading.spoken_text, "observation")
+                        if status == "no_result" and not targeted_reading.uncertain:
+                            status = "completed"
+                    continue
                 if not obs.data.text:
                     if goal != "read_text_and_check_expiry" or status == "partial":
                         recapture = quality[0] if quality else "unreadable_text"
@@ -210,8 +223,16 @@ def compose(language: Language, status: Status, *, goal: Goal | None = None,
             else:
                 say(message(language, "service_error"))
     image_size = None
-    model_used = contextual.model_used if contextual is not None else None
-    evidence_source = contextual.evidence_source if contextual is not None else None
+    model_used = (
+        contextual.model_used if contextual is not None
+        else targeted_reading.model_used if targeted_reading is not None
+        else None
+    )
+    evidence_source = (
+        contextual.evidence_source if contextual is not None
+        else targeted_reading.evidence_source if targeted_reading is not None
+        else None
+    )
     for item in evidence:
         obs = item.step.observation
         if isinstance(obs, DetectionObservation):
@@ -234,9 +255,21 @@ def compose(language: Language, status: Status, *, goal: Goal | None = None,
                     clarification=clarification, recapture=recapture, warnings=tuple(dict.fromkeys(warnings)),
                     speech_segments=tuple(parts), response_text="\n".join(p.text for p in parts),
                     image_size=image_size,
-                    focus_region=contextual.focus_region if contextual is not None else None,
+                    focus_region=(
+                        contextual.focus_region if contextual is not None
+                        else targeted_reading.focus_region if targeted_reading is not None
+                        else None
+                    ),
                     hand_regions=contextual.hand_regions if contextual is not None else (),
                     model_used=model_used,
-                    query_category=contextual.query_category if contextual is not None else None,
+                    query_category=(
+                        contextual.query_category if contextual is not None
+                        else "ocr_text" if targeted_reading is not None
+                        else None
+                    ),
                     evidence_source=evidence_source,
-                    camera_guidance=contextual.camera_guidance if contextual is not None else None)
+                    camera_guidance=(
+                        contextual.camera_guidance if contextual is not None
+                        else targeted_reading.guidance if targeted_reading is not None
+                        else None
+                    ))

@@ -7,7 +7,7 @@ from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from .agent.api import AgentQueryGuard, router as agent_router
+from .agent.api import AgentQueryGuard, companion_router, router as agent_router
 from .agent.config import AgentSettings, load_agent_settings
 from .agent.dependencies import AgentDependencyError, ensure_agent_dependencies
 from .analyze import router as analyze_router
@@ -102,11 +102,12 @@ def create_app(
         CORSMiddleware,
         allow_origins=[origin for origin in runtime_settings.cors_origins if "*" not in origin],
         allow_methods=["GET", "POST", "DELETE"],
-        allow_headers=["Accept-Language", "Authorization", "Content-Type", "X-Expected-Revision"],
+        allow_headers=["Accept-Language", "Authorization", "Content-Type", "X-Camera-Mirrored", "X-Expected-Revision"],
     )
     application.add_middleware(AgentQueryGuard)
     application.include_router(analyze_router)
     application.include_router(agent_router, include_in_schema=config.enabled)
+    application.include_router(companion_router, include_in_schema=config.enabled)
 
     @application.get("/")
     def root() -> dict[str, str]:

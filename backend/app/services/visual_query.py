@@ -79,7 +79,7 @@ _HELD_PATTERNS = re.compile(
     r"visible in my hand|what am i showing(?: you)?|object in my hand|"
     r"mere haath(?:on)? (?:mein|me|mai)|haath (?:mein|me) kya|"
     r"मेरे हाथ(?:ों)? में|हाथ में क्या|"
-    r"என் கையில்|கையில் என்ன|en kai(?:yila|yil) enna",
+    r"என் கையில்|கையில் என்ன|en kai(?:yila|yil|la) enna",
     re.I,
 )
 
@@ -101,7 +101,7 @@ _LOCATION_PATTERNS = re.compile(
 _TEMPORAL_PATTERNS = re.compile(
     r"\b(?:is (?:this|it) the same(?: object| item| thing)?|can you see (?:it|this) (?:better )?now|"
     r"is (?:it|this) clearer now|did (?:it|anything|the scene) change|"
-    r"what changed|still there|do you see (?:it|this) now|how about now)\b|"
+    r"what changed|still there|do you see (?:it|this) now|how about now|like this|better now)\b|"
     r"(?:kya|kia) (?:yeh|ye) wahi (?:cheez|object) hai|ab (?:behtar |saaf )?dikh raha hai|"
     r"क्या अब (?:बेहतर |साफ़ )?दिख रहा है|இப்போது (?:நன்றாக )?தெரிகிறதா",
     re.I,
@@ -114,9 +114,10 @@ _PRODUCT_PATTERNS = re.compile(
 )
 
 _OCR_PATTERNS = re.compile(
-    r"\b(?:what(?: is|'s| s) (?:written|printed)|read (?:this|it|the text|everything|aloud|label|sign|the side|its side)|"
-    r"written on (?:its|the|this) side|ocr|scan text)\b|"
-    r"क्या लिखा है|kya likha hai|side (?:par|pe|mein) kya likha|என்ன எழுதி|படியுங்கள்|படி",
+    r"\b(?:what(?: is|'s| s) (?:written|printed)|read (?:this|it|the text|everything|aloud|label|sign|the side|its side|the bottle|bottle|the smaller text|smaller text|top heading|heading)|"
+    r"can you read (?:the )?(?:smaller text|small text|bottle|label|this|it)|"
+    r"written on (?:its|the|this) (?:side|bottle|label|packet|box)|ocr|scan text)\b|"
+    r"क्या लिखा है|kya likha hai|ispe kya likha|is par kya likha|side (?:par|pe|mein) kya likha|என்ன எழுதி|படியுங்கள்|படி",
     re.I,
 )
 
@@ -129,16 +130,17 @@ _REFERENCED_PATTERNS = re.compile(
 
 _GENERAL_VISUAL_QA_PATTERNS = re.compile(
     r"\b(?:stain|stained|dirty|clean|damage|damaged|broken|crack|cracked|torn|rip|ripped|scratch|scratched|dent|dented|"
-    r"texture|material|fabric|metal|plastic|wood|glass|leather|cotton|shape|size|pattern|striped|checked|plain|"
+    r"texture|material|fabric|metal|plastic|wood|glass|leather|cotton|shape|size|pattern|striped|checked|plain|round|rectangular|square|"
     r"button|buttons|dial|knob|switch|control|controls|appliance|microwave|oven|washing machine|kettle|stove|ac|remote|"
     r"screen|monitor|display|showing|on the screen|error message|battery|indicator|light on|is the light|"
     r"food|drink|inside|container|bowl|plate|cup|jar|packet|box|bottle|open|closed|empty|full|half|"
     r"shirt|dress|pants|jeans|jacket|shoe|shoes|sock|socks|clothes|clothing|wearing|outfit|"
-    r"compare|difference|which (?:one|is|button|object|side|colour|color)|how many|count|left or right|"
+    r"compare|difference|which (?:one|is|button|object|side|colour|color)|how many|count|left or right|on my left|on my right|beside|"
+    r"what time do the hands|hands point to|hold the camera|camera steadier|steadier|follow the instructions|"
     r"look like|looks like|what kind of|what type of|is this|is it|are these|are there|does this|does it|"
     r"can you check|tell me about|describe (?:the|this|it|my))\b|"
     r"(?:दाग|टूटा|खराब|बटन|स्क्रीन|कपड़े|शर्ट|अंदर क्या|कितने|कौन सा|तुलना|"
-    r"daag|toota|tuta|kharab|button|screen|kapde|andar kya|kitne|kaun sa|kis side|kis taraf|kis rang|"
+    r"daag|toota|tuta|kharab|button|screen|kapde|andar kya|kitne|kaun sa|kis side|kis taraf|kis rang|ab dikh raha|"
     r"கறை|உடைந்த|பட்டன்|திரை|ஆடை|உள்ளே என்ன|எத்தனை|எந்த|ஒப்பிடு)",
     re.I,
 )
@@ -148,6 +150,21 @@ _PRONOUN_FOLLOWUP_PATTERNS = re.compile(
     r"(?:iska|isme|is par|ispe|yeh kaisa|इसका|इसमें|इस पर|இதன்|இதில்|இது)",
     re.I,
 )
+
+_SAFETY_CRITICAL_REFUSAL_RE = re.compile(
+    r"\b(?:safe to cross|cross(?:ing)? the (?:road|street|highway)|"
+    r"guarantee (?:it is |this is )?safe to (?:eat|drink|take|consume)|"
+    r"safe to (?:eat|drink|consume|take) (?:this|these|the)|"
+    r"can i take (?:two|three|this|these|a dose)|how many pills|dosage|medical advice|diagnose|prescribe)\b",
+    re.I,
+)
+
+
+def is_safety_critical_refusal(query: str | None) -> bool:
+    """Deterministic pre-tool safety check (Phase L32): prevents printed signs or packaging from
+    bypassing road-crossing, medical-dosage, or food-safety refusal guardrails."""
+    return bool(query and _SAFETY_CRITICAL_REFUSAL_RE.search(query))
+
 
 _NON_VISUAL_OR_UNSAFE_BLOCK = re.compile(
     r"\b(?:weather|forecast|play (?:some )?music|play a song|tell me a joke|what time is it|"

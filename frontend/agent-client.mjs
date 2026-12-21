@@ -343,7 +343,7 @@ export function createAgentClient({
       form.set("mode", mode);
       if (language) form.set("language", language);
       if (ocrLanguages) form.set("ocr_languages", ocrLanguages);
-      if (typeof mirrored === "boolean") form.set("mirrored", String(mirrored));
+      if (mirrored === true) headers["X-Camera-Mirrored"] = "true";
       body = form;
     } else {
       path = "/api/v1/agent/followup";
@@ -530,9 +530,9 @@ export function createAgentClient({
       form.set("mode", mode);
       if (cleanLang) form.set("language", cleanLang);
       if (cleanOcr) form.set("ocr_languages", cleanOcr);
-      if (typeof mirrored === "boolean") form.set("mirrored", String(mirrored));
 
       const headers = { Authorization: `Bearer ${session.token}`, Accept: "text/event-stream" };
+      if (mirrored === true) headers["X-Camera-Mirrored"] = "true";
       const acceptLang = acceptLanguageHeader(cleanAccept);
       if (acceptLang) headers["Accept-Language"] = acceptLang;
 
@@ -542,7 +542,7 @@ export function createAgentClient({
       const onAbort = () => controller.abort("cancelled");
       signal?.addEventListener("abort", onAbort, { once: true });
       try {
-        const response = await fetchImpl(`${root}/api/v1/agent/analyze/stream`, {
+        const response = await fetchImpl(`${root}/api/v1/companion/analyze/stream`, {
           method: "POST",
           headers,
           body: form,

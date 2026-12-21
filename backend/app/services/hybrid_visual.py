@@ -254,6 +254,12 @@ def _compose_temporal_response(
     return f"Yes, I can now see {_article_en(curr_non_person[0])}.", False
 
 
+def _mirror_position(pos: str, mirrored: bool) -> str:
+    if not mirrored:
+        return pos
+    return {"left": "right", "right": "left"}.get(pos, pos)
+
+
 def evaluate_contextual_scene(
     query: str,
     detection_result: DetectionResult,
@@ -265,6 +271,7 @@ def evaluate_contextual_scene(
     visual_memory: VisualMemory | None = None,
     ocr_text: str | None = None,
     quality_notes: tuple[str, ...] = (),
+    mirrored: bool = False,
     vlm_provider: ContextualVisualProvider | None = None,
     vlm_timeout_seconds: float = 12.0,
 ) -> HybridVisualOutcome | None:
@@ -294,14 +301,18 @@ def evaluate_contextual_scene(
     if intent.category == "scene_description" and not (provider.enabled and image is not None):
         return None
 
-    detections = list(detection_result.objects)
+    detections = [
+        obj.model_copy(update={"position": _mirror_position(obj.position, mirrored)})
+        if mirrored else obj
+        for obj in detection_result.objects
+    ]
     person_boxes = [obj.bounding_box for obj in detections if obj.label == "person"]
     hand_regions = detect_hand_regions(image, person_boxes=person_boxes) if image is not None else []
     hand_boxes = tuple(r.hand_box for r in hand_regions)
     det_summary = _summarize_detections(detections)
 
-    # Phase L5.1: Measurable image-quality & camera-positioning assessment.
-    q_report = assess_image_quality(image, detections) if image is not None else None
+    # Phase L5.1 & L23: Measurable image-quality & camera-positioning assessment (mirrored-aware).
+    q_report = assess_image_quality(image, detections, mirrored=mirrored) if image is not None else None
     camera_guidance = q_report.guidance(language) if q_report is not None else None
     merged_quality = tuple(dict.fromkeys((*quality_notes, *(q_report.warnings if q_report else ()))))
 

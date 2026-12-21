@@ -163,3 +163,48 @@ export function createAdapterSpeechInputProvider({
     }
   };
 }
+
+/**
+ * Phase L28: Pluggable Local Whisper STT provider contract.
+ * Probes `/api/v1/agent/stt/status` honestly — never claims offline support when no local
+ * Whisper runtime is installed on the host.
+ */
+export function createLocalWhisperSpeechInputProvider({
+  backendUrl = "http://127.0.0.1:8000",
+  fetchImpl = globalThis.fetch
+} = {}) {
+  let available = false;
+  let providerName = null;
+
+  return {
+    kind: SPEECH_PROVIDER_KINDS.LOCAL_WHISPER,
+    isOfflineCapable: () => available,
+    usesVendorService: () => !available,
+    providerName: () => providerName,
+
+    async probe() {
+      if (typeof fetchImpl !== "function") {
+        available = false;
+        return { available: false, is_offline_capable: false, fallback: SPEECH_PROVIDER_KINDS.BROWSER_WEB_SPEECH };
+      }
+      try {
+        const res = await fetchImpl(`${String(backendUrl).replace(/\/$/, "")}/api/v1/companion/stt/status`, {
+          method: "GET",
+          credentials: "omit",
+          cache: "no-store"
+        });
+        if (!res.ok) {
+          available = false;
+          return { available: false, is_offline_capable: false, fallback: SPEECH_PROVIDER_KINDS.BROWSER_WEB_SPEECH };
+        }
+        const body = await res.json();
+        available = Boolean(body?.available && body?.is_offline_capable);
+        providerName = body?.provider ?? null;
+        return body;
+      } catch {
+        available = false;
+        return { available: false, is_offline_capable: false, fallback: SPEECH_PROVIDER_KINDS.BROWSER_WEB_SPEECH };
+      }
+    }
+  };
+}
