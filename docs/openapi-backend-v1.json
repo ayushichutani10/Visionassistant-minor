@@ -1,0 +1,3415 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Visionassistant-minor",
+    "description": "Backend API for the Visionassistant-minor visual assistance project.",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/v1/analyze": {
+      "post": {
+        "summary": "Analyze",
+        "operationId": "analyze_api_v1_analyze_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_analyze_api_v1_analyze_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AnalyzeResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/QueryGuidanceResponse"
+                    }
+                  ],
+                  "title": "Response Analyze Api V1 Analyze Post"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyzeError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request Entity Too Large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyzeError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyzeError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyzeError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyzeError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Recognition service failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyzeResponse"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Recognition service is not implemented",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyzeResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agent/capabilities": {
+      "get": {
+        "tags": [
+          "Agent"
+        ],
+        "summary": "Capabilities",
+        "operationId": "capabilities_api_v1_agent_capabilities_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Capabilities"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request Entity Too Large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agent/sessions": {
+      "post": {
+        "tags": [
+          "Agent"
+        ],
+        "summary": "Create Session",
+        "operationId": "create_session_api_v1_agent_sessions_post",
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Created"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request Entity Too Large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agent/sessions/{session_id}/clear": {
+      "post": {
+        "tags": [
+          "Agent"
+        ],
+        "summary": "Clear Session",
+        "operationId": "clear_session_api_v1_agent_sessions__session_id__clear_post",
+        "security": [
+          {
+            "AgentSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "X-Expected-Revision",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "X-Expected-Revision"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cleared"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        }
+      }
+    },
+    "/api/v1/agent/sessions/{session_id}": {
+      "delete": {
+        "tags": [
+          "Agent"
+        ],
+        "summary": "Delete Session",
+        "operationId": "delete_session_api_v1_agent_sessions__session_id__delete",
+        "security": [
+          {
+            "AgentSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "X-Expected-Revision",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "X-Expected-Revision"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        }
+      }
+    },
+    "/api/v1/agent/analyze": {
+      "post": {
+        "tags": [
+          "Agent"
+        ],
+        "summary": "Analyze Image",
+        "operationId": "analyze_image_api_v1_agent_analyze_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "session_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{43}$",
+                    "title": "Session Id"
+                  },
+                  "request_id": {
+                    "type": "string",
+                    "maxLength": 36,
+                    "minLength": 36,
+                    "format": "uuid",
+                    "title": "Request Id"
+                  },
+                  "expected_revision": {
+                    "type": "integer",
+                    "maximum": 9007199254740991.0,
+                    "minimum": 0.0,
+                    "title": "Expected Revision"
+                  },
+                  "query": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "minLength": 1,
+                    "title": "Query"
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "ocr",
+                      "currency",
+                      "expiry",
+                      "object"
+                    ],
+                    "title": "Mode",
+                    "default": "auto"
+                  },
+                  "language": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "en",
+                          "hi",
+                          "ta"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Language"
+                  },
+                  "ocr_languages": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 17
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Ocr Languages",
+                    "description": "Comma-separated document languages, e.g. en,hi"
+                  },
+                  "image": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "session_id",
+                  "request_id",
+                  "expected_revision",
+                  "query",
+                  "image"
+                ],
+                "title": "TurnRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request Entity Too Large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Result"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PublicError"
+                    }
+                  ],
+                  "title": "Response 500 Analyze Image Api V1 Agent Analyze Post"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Result"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PublicError"
+                    }
+                  ],
+                  "title": "Response 503 Analyze Image Api V1 Agent Analyze Post"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Result"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PublicError"
+                    }
+                  ],
+                  "title": "Response 504 Analyze Image Api V1 Agent Analyze Post"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "AgentSession": []
+          }
+        ]
+      }
+    },
+    "/api/v1/agent/followup": {
+      "post": {
+        "tags": [
+          "Agent"
+        ],
+        "summary": "Followup",
+        "operationId": "followup_api_v1_agent_followup_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "session_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{43}$",
+                    "title": "Session Id"
+                  },
+                  "request_id": {
+                    "type": "string",
+                    "maxLength": 36,
+                    "minLength": 36,
+                    "format": "uuid",
+                    "title": "Request Id"
+                  },
+                  "expected_revision": {
+                    "type": "integer",
+                    "maximum": 9007199254740991.0,
+                    "minimum": 0.0,
+                    "title": "Expected Revision"
+                  },
+                  "query": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "minLength": 1,
+                    "title": "Query"
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "ocr",
+                      "currency",
+                      "expiry",
+                      "object"
+                    ],
+                    "title": "Mode",
+                    "default": "auto"
+                  },
+                  "language": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "en",
+                          "hi",
+                          "ta"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Language"
+                  },
+                  "ocr_languages": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 17
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Ocr Languages",
+                    "description": "Comma-separated document languages, e.g. en,hi"
+                  }
+                },
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "session_id",
+                  "request_id",
+                  "expected_revision",
+                  "query"
+                ],
+                "title": "TurnRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request Entity Too Large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Result"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PublicError"
+                    }
+                  ],
+                  "title": "Response 500 Followup Api V1 Agent Followup Post"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Result"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PublicError"
+                    }
+                  ],
+                  "title": "Response 503 Followup Api V1 Agent Followup Post"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Result"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PublicError"
+                    }
+                  ],
+                  "title": "Response 504 Followup Api V1 Agent Followup Post"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "AgentSession": []
+          }
+        ]
+      }
+    },
+    "/api/v1/companion/stt/status": {
+      "get": {
+        "tags": [
+          "Companion"
+        ],
+        "summary": "Stt Status",
+        "description": "Honest local offline Speech-to-Text availability status (Phase L28 & A8).",
+        "operationId": "stt_status_api_v1_companion_stt_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Stt Status Api V1 Companion Stt Status Get"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request Entity Too Large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/companion/stt/transcribe": {
+      "post": {
+        "tags": [
+          "Companion"
+        ],
+        "summary": "Stt Transcribe",
+        "description": "Bounded local offline WAV/PCM transcription with silence & noise validation (Phase A8).",
+        "operationId": "stt_transcribe_api_v1_companion_stt_transcribe_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request Entity Too Large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "AgentSession": []
+          }
+        ]
+      }
+    },
+    "/api/v1/companion/guidance": {
+      "post": {
+        "tags": [
+          "Companion"
+        ],
+        "summary": "Companion Guidance",
+        "description": "Fast structured camera positioning & capture-readiness guidance for Vedant (Phase A6).",
+        "operationId": "companion_guidance_api_v1_companion_guidance_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Companion Guidance Api V1 Companion Guidance Post"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request Entity Too Large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "AgentSession": []
+          }
+        ]
+      }
+    },
+    "/api/v1/companion/observe": {
+      "post": {
+        "tags": [
+          "Companion"
+        ],
+        "summary": "Companion Observe",
+        "description": "Continuous visual observation with dHash deduplication, conservative tracking, and opt-in proactive events (Phases A11 & A12).\n\nNever invokes the local VLM on passive camera frames.",
+        "operationId": "companion_observe_api_v1_companion_observe_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Companion Observe Api V1 Companion Observe Post"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request Entity Too Large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "AgentSession": []
+          }
+        ]
+      }
+    },
+    "/api/v1/companion/analyze/stream": {
+      "post": {
+        "tags": [
+          "Companion"
+        ],
+        "summary": "Analyze Image Stream",
+        "description": "Bounded SSE sentence-streaming endpoint (Phase L29).\n\nOnly streams validated, sanitized non-medical/non-expiry sentences before emitting the\ncomplete `Result` JSON envelope on `event: final`.",
+        "operationId": "analyze_image_stream_api_v1_companion_analyze_stream_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "session_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{43}$",
+                    "title": "Session Id"
+                  },
+                  "request_id": {
+                    "type": "string",
+                    "maxLength": 36,
+                    "minLength": 36,
+                    "format": "uuid",
+                    "title": "Request Id"
+                  },
+                  "expected_revision": {
+                    "type": "integer",
+                    "maximum": 9007199254740991.0,
+                    "minimum": 0.0,
+                    "title": "Expected Revision"
+                  },
+                  "query": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "minLength": 1,
+                    "title": "Query"
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "ocr",
+                      "currency",
+                      "expiry",
+                      "object"
+                    ],
+                    "title": "Mode",
+                    "default": "auto"
+                  },
+                  "language": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "en",
+                          "hi",
+                          "ta"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Language"
+                  },
+                  "ocr_languages": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 17
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Ocr Languages",
+                    "description": "Comma-separated document languages, e.g. en,hi"
+                  },
+                  "image": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "session_id",
+                  "request_id",
+                  "expected_revision",
+                  "query",
+                  "image"
+                ],
+                "title": "TurnRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request Entity Too Large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Result"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PublicError"
+                    }
+                  ],
+                  "title": "Response 500 Analyze Image Stream Api V1 Companion Analyze Stream Post"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Result"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PublicError"
+                    }
+                  ],
+                  "title": "Response 503 Analyze Image Stream Api V1 Companion Analyze Stream Post"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Result"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PublicError"
+                    }
+                  ],
+                  "title": "Response 504 Analyze Image Stream Api V1 Companion Analyze Stream Post"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "AgentSession": []
+          }
+        ]
+      }
+    },
+    "/": {
+      "get": {
+        "summary": "Root",
+        "operationId": "root__get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Root  Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "summary": "Health",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Health Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "summary": "Readiness",
+        "operationId": "readiness_health_ready_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AnalyzeError": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "error",
+            "title": "Status",
+            "default": "error"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "AnalyzeError"
+      },
+      "AnalyzeResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "not_implemented",
+              "error",
+              "clarification_required"
+            ],
+            "title": "Status"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "ocr",
+              "currency",
+              "expiry",
+              "object"
+            ],
+            "title": "Mode"
+          },
+          "image": {
+            "$ref": "#/components/schemas/ImageMetadata"
+          },
+          "processed_size": {
+            "$ref": "#/components/schemas/ImageDimensions"
+          },
+          "quality": {
+            "$ref": "#/components/schemas/ImageQuality"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "spoken_response": {
+            "type": "string",
+            "title": "Spoken Response"
+          },
+          "service_result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ServiceResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "clarification": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Clarification"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "routing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoutingMetadata"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "language": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LanguageMetadata"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "mode",
+          "image",
+          "processed_size",
+          "quality",
+          "message",
+          "spoken_response"
+        ],
+        "title": "AnalyzeResponse"
+      },
+      "Body_analyze_api_v1_analyze_post": {
+        "properties": {
+          "image": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "binary",
+                "contentMediaType": "application/octet-stream"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "ocr",
+              "currency",
+              "expiry",
+              "object"
+            ],
+            "title": "Mode",
+            "default": "auto"
+          },
+          "query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query",
+            "description": "Optional user query for recognition"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language",
+            "description": "Preferred response language"
+          },
+          "ocr_languages": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ocr Languages",
+            "description": "Comma-separated document OCR languages"
+          }
+        },
+        "type": "object",
+        "title": "Body_analyze_api_v1_analyze_post"
+      },
+      "BoundingBox": {
+        "properties": {
+          "x_min": {
+            "type": "number",
+            "title": "X Min"
+          },
+          "y_min": {
+            "type": "number",
+            "title": "Y Min"
+          },
+          "x_max": {
+            "type": "number",
+            "title": "X Max"
+          },
+          "y_max": {
+            "type": "number",
+            "title": "Y Max"
+          }
+        },
+        "type": "object",
+        "required": [
+          "x_min",
+          "y_min",
+          "x_max",
+          "y_max"
+        ],
+        "title": "BoundingBox"
+      },
+      "Capabilities": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "languages": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "en",
+                "hi",
+                "ta"
+              ]
+            },
+            "type": "array",
+            "title": "Languages"
+          },
+          "ocr_languages_available": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "en",
+                "hi",
+                "ta"
+              ]
+            },
+            "type": "array",
+            "title": "Ocr Languages Available"
+          },
+          "detection_weights_available": {
+            "type": "boolean",
+            "title": "Detection Weights Available"
+          },
+          "ocr_reader_loaded": {
+            "type": "boolean",
+            "title": "Ocr Reader Loaded"
+          },
+          "detector_loaded": {
+            "type": "boolean",
+            "title": "Detector Loaded"
+          },
+          "detector_warmed": {
+            "type": "boolean",
+            "title": "Detector Warmed",
+            "default": false
+          },
+          "expiry_configured": {
+            "type": "boolean",
+            "title": "Expiry Configured"
+          },
+          "vlm_enabled": {
+            "type": "boolean",
+            "title": "Vlm Enabled",
+            "default": false
+          },
+          "vlm_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vlm Model"
+          },
+          "currency": {
+            "type": "boolean",
+            "const": false,
+            "title": "Currency",
+            "default": false
+          },
+          "cloud_planning": {
+            "type": "boolean",
+            "const": false,
+            "title": "Cloud Planning",
+            "default": false
+          },
+          "max_upload_bytes": {
+            "type": "integer",
+            "title": "Max Upload Bytes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enabled",
+          "languages",
+          "ocr_languages_available",
+          "detection_weights_available",
+          "ocr_reader_loaded",
+          "detector_loaded",
+          "expiry_configured",
+          "max_upload_bytes"
+        ],
+        "title": "Capabilities"
+      },
+      "Clarification": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "clarification_required",
+            "title": "Status",
+            "default": "clarification_required"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "missing_query",
+              "ambiguous_query",
+              "conflicting_intents"
+            ],
+            "title": "Reason"
+          },
+          "spoken_response": {
+            "type": "string",
+            "title": "Spoken Response"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason",
+          "spoken_response"
+        ],
+        "title": "Clarification"
+      },
+      "Cleared": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "title": "Session Id"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "status": {
+            "type": "string",
+            "const": "cleared",
+            "title": "Status",
+            "default": "cleared"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "session_id",
+          "revision"
+        ],
+        "title": "Cleared"
+      },
+      "Created": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "title": "Session Id"
+          },
+          "token": {
+            "type": "string",
+            "title": "Token"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "idle_seconds": {
+            "type": "integer",
+            "title": "Idle Seconds"
+          },
+          "lifetime_seconds": {
+            "type": "integer",
+            "title": "Lifetime Seconds"
+          },
+          "evidence_seconds": {
+            "type": "integer",
+            "title": "Evidence Seconds"
+          },
+          "retry_seconds": {
+            "type": "integer",
+            "title": "Retry Seconds"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "session_id",
+          "token",
+          "revision",
+          "idle_seconds",
+          "lifetime_seconds",
+          "evidence_seconds",
+          "retry_seconds"
+        ],
+        "title": "Created"
+      },
+      "ImageDimensions": {
+        "properties": {
+          "width": {
+            "type": "integer",
+            "title": "Width"
+          },
+          "height": {
+            "type": "integer",
+            "title": "Height"
+          }
+        },
+        "type": "object",
+        "required": [
+          "width",
+          "height"
+        ],
+        "title": "ImageDimensions"
+      },
+      "ImageMetadata": {
+        "properties": {
+          "width": {
+            "type": "integer",
+            "title": "Width"
+          },
+          "height": {
+            "type": "integer",
+            "title": "Height"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "JPEG",
+              "PNG",
+              "WEBP"
+            ],
+            "title": "Format"
+          }
+        },
+        "type": "object",
+        "required": [
+          "width",
+          "height",
+          "format"
+        ],
+        "title": "ImageMetadata"
+      },
+      "ImageQuality": {
+        "properties": {
+          "laplacian_variance": {
+            "type": "number",
+            "title": "Laplacian Variance"
+          },
+          "mean_brightness": {
+            "type": "number",
+            "title": "Mean Brightness"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/QualityWarning"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "laplacian_variance",
+          "mean_brightness",
+          "warnings"
+        ],
+        "title": "ImageQuality"
+      },
+      "JsonValue": {},
+      "LanguageMetadata": {
+        "properties": {
+          "requested": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "en",
+                  "hi",
+                  "ta"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested"
+          },
+          "detected_query": {
+            "type": "string",
+            "enum": [
+              "en",
+              "hi",
+              "ta",
+              "hinglish",
+              "tanglish",
+              "mixed",
+              "unsupported",
+              "unknown"
+            ],
+            "title": "Detected Query"
+          },
+          "response": {
+            "type": "string",
+            "enum": [
+              "en",
+              "hi",
+              "ta"
+            ],
+            "title": "Response"
+          },
+          "ocr_languages": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "en",
+                    "hi",
+                    "ta"
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ocr Languages"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detected_query",
+          "response"
+        ],
+        "title": "LanguageMetadata"
+      },
+      "ObjectInfo": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "position": {
+            "type": "string",
+            "enum": [
+              "left",
+              "center",
+              "right"
+            ],
+            "title": "Position"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence"
+          },
+          "bounding_box": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BoundingBox"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "label",
+          "position",
+          "confidence"
+        ],
+        "title": "ObjectInfo"
+      },
+      "Observation": {
+        "properties": {
+          "tool": {
+            "type": "string",
+            "enum": [
+              "read_text",
+              "detect_objects",
+              "check_expiry"
+            ],
+            "title": "Tool"
+          },
+          "assessment": {
+            "type": "string",
+            "enum": [
+              "observed",
+              "uncertain",
+              "empty",
+              "failed",
+              "skipped"
+            ],
+            "title": "Assessment"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "objects": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ObjectInfo"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objects"
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "precision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "day",
+                  "month"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precision"
+          },
+          "date_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "expired",
+                  "not_expired",
+                  "expires_today",
+                  "expiring_soon",
+                  "unknown",
+                  "ambiguous",
+                  "not_found"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Status"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tool",
+          "assessment"
+        ],
+        "title": "Observation"
+      },
+      "PublicError": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "error",
+            "title": "Status",
+            "default": "error"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "en",
+              "hi",
+              "ta"
+            ],
+            "title": "Language"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "language"
+        ],
+        "title": "PublicError"
+      },
+      "QualityWarning": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "blurry",
+              "too_dark",
+              "too_bright"
+            ],
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "QualityWarning"
+      },
+      "QueryGuidanceResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "clarification_required",
+            "title": "Status",
+            "default": "clarification_required"
+          },
+          "mode": {
+            "type": "string",
+            "const": "auto",
+            "title": "Mode",
+            "default": "auto"
+          },
+          "image": {
+            "type": "null",
+            "title": "Image"
+          },
+          "processed_size": {
+            "type": "null",
+            "title": "Processed Size"
+          },
+          "quality": {
+            "type": "null",
+            "title": "Quality"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "spoken_response": {
+            "type": "string",
+            "title": "Spoken Response"
+          },
+          "service_result": {
+            "type": "null",
+            "title": "Service Result"
+          },
+          "clarification": {
+            "$ref": "#/components/schemas/Clarification"
+          },
+          "routing": {
+            "$ref": "#/components/schemas/RoutingMetadata"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LanguageMetadata"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "message",
+          "spoken_response",
+          "clarification",
+          "routing"
+        ],
+        "title": "QueryGuidanceResponse",
+        "description": "The existing analysis envelope for guidance requested without an image."
+      },
+      "ReadinessResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "not_ready"
+            ],
+            "title": "Status"
+          },
+          "ready": {
+            "type": "boolean",
+            "title": "Ready"
+          },
+          "warmup_enabled": {
+            "type": "boolean",
+            "title": "Warmup Enabled"
+          },
+          "warmup_status": {
+            "type": "string",
+            "enum": [
+              "skipped",
+              "warming",
+              "ready",
+              "failed"
+            ],
+            "title": "Warmup Status"
+          },
+          "detector_loaded": {
+            "type": "boolean",
+            "title": "Detector Loaded"
+          },
+          "detector_warmed": {
+            "type": "boolean",
+            "title": "Detector Warmed"
+          },
+          "ocr_reader_loaded": {
+            "type": "boolean",
+            "title": "Ocr Reader Loaded"
+          },
+          "ocr_reader_warmed": {
+            "type": "boolean",
+            "title": "Ocr Reader Warmed"
+          },
+          "agent_enabled": {
+            "type": "boolean",
+            "title": "Agent Enabled"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "ready",
+          "warmup_enabled",
+          "warmup_status",
+          "detector_loaded",
+          "detector_warmed",
+          "ocr_reader_loaded",
+          "ocr_reader_warmed",
+          "agent_enabled",
+          "version"
+        ],
+        "title": "ReadinessResponse"
+      },
+      "Result": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "const": "1",
+            "title": "Schema Version",
+            "default": "1"
+          },
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "session_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "title": "Session Id"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "image_revision": {
+            "type": "integer",
+            "title": "Image Revision"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "partial",
+              "no_result",
+              "clarification_required",
+              "image_required",
+              "recapture_required",
+              "unsupported",
+              "unavailable",
+              "timeout",
+              "cancelled",
+              "error"
+            ],
+            "title": "Status"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "en",
+              "hi",
+              "ta"
+            ],
+            "title": "Language"
+          },
+          "response_text": {
+            "type": "string",
+            "title": "Response Text"
+          },
+          "speech_segments": {
+            "items": {
+              "$ref": "#/components/schemas/Segment"
+            },
+            "type": "array",
+            "title": "Speech Segments"
+          },
+          "observations": {
+            "items": {
+              "$ref": "#/components/schemas/Observation"
+            },
+            "type": "array",
+            "title": "Observations"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          },
+          "clarification": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "missing_query",
+                  "ambiguous_query",
+                  "conflicting_intents",
+                  "missing_image",
+                  "unsupported_request",
+                  "tool_unavailable",
+                  "help"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clarification"
+          },
+          "recapture": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "blurry",
+                  "too_dark",
+                  "too_bright",
+                  "unreadable_text",
+                  "date_label"
+                ]
+              },
+              {
+                "type": "string",
+                "const": "new_image"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recapture"
+          },
+          "earlier_photo": {
+            "type": "boolean",
+            "title": "Earlier Photo"
+          },
+          "replayed": {
+            "type": "boolean",
+            "title": "Replayed"
+          },
+          "processing_time_ms": {
+            "type": "number",
+            "title": "Processing Time Ms"
+          },
+          "image_size": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImageDimensions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "focus_region": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BoundingBox"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hand_regions": {
+            "items": {
+              "$ref": "#/components/schemas/BoundingBox"
+            },
+            "type": "array",
+            "title": "Hand Regions"
+          },
+          "model_used": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Used"
+          },
+          "query_category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query Category"
+          },
+          "frame_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frame Id"
+          },
+          "captured_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captured At"
+          },
+          "evidence_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Source"
+          },
+          "camera_guidance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera Guidance"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "request_id",
+          "session_id",
+          "revision",
+          "image_revision",
+          "status",
+          "language",
+          "response_text",
+          "speech_segments",
+          "observations",
+          "warnings",
+          "clarification",
+          "recapture",
+          "earlier_photo",
+          "replayed",
+          "processing_time_ms"
+        ],
+        "title": "Result"
+      },
+      "RoutingMetadata": {
+        "properties": {
+          "intent": {
+            "type": "string",
+            "enum": [
+              "object_detection",
+              "scene_description",
+              "text_recognition",
+              "currency_recognition",
+              "expiry_recognition",
+              "help",
+              "unsupported",
+              "ambiguous"
+            ],
+            "title": "Intent"
+          },
+          "selected_service": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ocr",
+                  "currency",
+                  "expiry",
+                  "detection"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Service"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "en",
+              "hi",
+              "ta",
+              "hinglish",
+              "tanglish",
+              "mixed",
+              "unsupported",
+              "unknown"
+            ],
+            "title": "Language"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "explicit_mode",
+              "matched_intent",
+              "help",
+              "missing_query",
+              "unclear_query",
+              "conflicting_intents",
+              "negated_request",
+              "unsupported_request",
+              "unsupported_language",
+              "unsupported_ocr_language"
+            ],
+            "title": "Reason"
+          },
+          "ambiguous": {
+            "type": "boolean",
+            "title": "Ambiguous",
+            "default": false
+          },
+          "availability": {
+            "type": "string",
+            "enum": [
+              "not_applicable",
+              "enabled",
+              "disabled",
+              "unavailable"
+            ],
+            "title": "Availability",
+            "default": "not_applicable"
+          }
+        },
+        "type": "object",
+        "required": [
+          "intent",
+          "language",
+          "reason"
+        ],
+        "title": "RoutingMetadata"
+      },
+      "Segment": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "guidance",
+              "observation",
+              "source",
+              "warning"
+            ],
+            "title": "Kind"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "en",
+                  "hi",
+                  "ta"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "language",
+          "text"
+        ],
+        "title": "Segment"
+      },
+      "ServiceResult": {
+        "properties": {
+          "service_name": {
+            "type": "string",
+            "enum": [
+              "ocr",
+              "currency",
+              "expiry",
+              "detection"
+            ],
+            "title": "Service Name"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "not_implemented",
+              "error"
+            ],
+            "title": "Status"
+          },
+          "result": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/ServiceWarning"
+            },
+            "type": "array",
+            "title": "Warnings"
+          },
+          "spoken_response": {
+            "type": "string",
+            "title": "Spoken Response"
+          },
+          "processing_time_ms": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Processing Time Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "service_name",
+          "status",
+          "spoken_response",
+          "processing_time_ms"
+        ],
+        "title": "ServiceResult"
+      },
+      "ServiceWarning": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ServiceWarning"
+      }
+    },
+    "securitySchemes": {
+      "AgentSession": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  }
+}
