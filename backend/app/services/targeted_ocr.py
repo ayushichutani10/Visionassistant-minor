@@ -23,6 +23,12 @@ from PIL import Image
 from ..language import Language
 from ..schemas import BoundingBox, DetectedObject, ImageDimensions, ImageQuality
 from . import ocr
+from .document_understanding import (
+    classify_reading_mode,
+    extract_structured_document,
+    format_structured_reading_reply,
+    preprocess_document_crop,
+)
 from .hand_localization import detect_hand_regions, select_held_object_candidates
 from .image_quality import assess_image_quality
 from .preprocessing import PreprocessedImage
@@ -148,7 +154,7 @@ def should_enhance_reading(
     clean_text = (base_ocr_text or "").strip()
     if not clean_text or len(clean_text) < 6 or ocr_confidence < 0.58:
         return True
-    if requested_product_section(query) is not None:
+    if requested_product_section(query) is not None or classify_reading_mode(query) != "read_all":
         return True
     q_low = (query or "").lower()
     return any(tok in q_low for tok in _TARGETED_LABEL_RE) and len(clean_text) < 25
@@ -178,8 +184,21 @@ def read_targeted_label(
     focus_box, _ = _select_target_box(image, detections)
     model_used = "Tesseract OCR"
 
-    # 1. If user asked for a specific product section and base OCR already found it verbatim, return immediately!
+    # 1. If user asked for a specific product section or structured summary/total/mfg and base OCR succeeded, return verbatim!
     if best_text and best_conf >= 0.55:
+        doc_info = extract_structured_document(best_text, query, ocr_confidence=best_conf)
+        structured_reply = format_structured_reading_reply(doc_info, query, language)
+        if structured_reply is not None:
+            return TargetedReadingOutcome(
+                spoken_text=structured_reply,
+                verbatim_ocr_text=best_text,
+                evidence_source="ocr_text",
+                model_used=f"Tesseract OCR ({doc_info.document_kind})",
+                focus_region=focus_box,
+                used_crop=False,
+                guidance=None,
+                uncertain=False,
+            )
         sec = extract_product_section(best_text, query)
         if sec is not None and sec.found:
             return TargetedReadingOutcome(
@@ -193,16 +212,18 @@ def read_targeted_label(
                 uncertain=False,
             )
 
-    # 2. Targeted foreground/hand crop + contrast/sharpening + 90°/270° rotated OCR retry when base OCR is weak.
+    # 2. Targeted foreground/hand crop + adaptive deskew/threshold + contrast + 90°/270° rotated OCR retry.
     crop_img = _crop_box(image, focus_box) if focus_box is not None else None
     if len(best_text) < 8 or best_conf < 0.58:
         candidates: list[tuple[Image.Image, bool, str]] = []
         if crop_img is not None:
             candidates.append((enhance_for_ocr(crop_img), True, "Tesseract OCR (Targeted Crop)"))
+            candidates.append((preprocess_document_crop(crop_img), True, "Tesseract OCR (Adaptive Deskew Crop)"))
             candidates.append((enhance_for_ocr(crop_img.rotate(90, expand=True)), True, "Tesseract OCR (Rotated Crop)"))
             candidates.append((enhance_for_ocr(crop_img.rotate(270, expand=True)), True, "Tesseract OCR (Rotated Crop)"))
         else:
             candidates.append((enhance_for_ocr(image), False, "Tesseract OCR (Enhanced)"))
+            candidates.append((preprocess_document_crop(image), False, "Tesseract OCR (Adaptive Deskew)"))
 
         for cand_img, is_crop, label in candidates:
             try:

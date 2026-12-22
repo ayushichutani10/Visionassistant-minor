@@ -17,6 +17,8 @@ VisualQueryCategory = Literal[
     "held_object",
     "referenced_object",
     "object_location",
+    "counting",
+    "spatial_relation",
     "color_appearance",
     "product_identification",
     "ocr_text",
@@ -87,6 +89,19 @@ _COLOR_PATTERNS = re.compile(
     r"\b(?:what colou?rs?|which colou?r|colou?r of (?:this|the|it)|is (?:this|it) (?:red|blue|green|black|white|yellow|brown|pink|purple|orange|grey|gray)|"
     r"do these match|do they match)\b|"
     r"(?:iska|yeh|ye|is|kis) rang|कौन सा रंग|किस रंग|रंग क्या है|என்ன நிறம்|enna colou?r",
+    re.I,
+)
+
+_COUNTING_PATTERNS = re.compile(
+    r"\b(?:how many|count (?:the )?[a-z]+|number of [a-z]+)\b|"
+    r"(?:कितने|कितनी|kitne|kitni)\b|(?:எத்தனை|eththanai)\b",
+    re.I,
+)
+
+_SPATIAL_RELATION_PATTERNS = re.compile(
+    r"\b(?:on my left|on my right|to the left|to the right|above (?:the|this|it)|below (?:the|this|it)|"
+    r"behind (?:the|this|it)|beside (?:the|this|my)|next to (?:the|this|my)|on the table|under (?:the|this))\b|"
+    r"बाईं ओर|दाईं ओर|ऊपर क्या|नीचे क्या|पीछे क्या|इधर|बगल में|இடது|வலது|மேலே|கீழே|பின்னால்",
     re.I,
 )
 
@@ -316,6 +331,12 @@ def classify_visual_query(query: str | None) -> VisualQueryIntent:
     if _COLOR_PATTERNS.search(text):
         explicit_previous = earlier_ref or bool(re.search(r"\b(?:previous|earlier)\b", text, re.I))
         return VisualQueryIntent(category="color_appearance", requires_fresh_frame=not explicit_previous, refers_to_active_subject=refers_active, frame_policy="earlier_image" if explicit_previous else "fresh_frame", detailed=detailed)
+
+    if _COUNTING_PATTERNS.search(text):
+        return VisualQueryIntent(category="counting", requires_fresh_frame=not earlier_ref, refers_to_active_subject=refers_active, frame_policy=default_policy, detailed=detailed)
+
+    if _SPATIAL_RELATION_PATTERNS.search(text):
+        return VisualQueryIntent(category="spatial_relation", requires_fresh_frame=not earlier_ref, refers_to_active_subject=refers_active, frame_policy=default_policy, detailed=detailed)
 
     loc_match = _LOCATION_PATTERNS.search(text)
     if loc_match:

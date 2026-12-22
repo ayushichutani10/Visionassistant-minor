@@ -38,6 +38,85 @@ class ImageQualityReport:
     def guidance(self, language: Language) -> str | None:
         return {"en": self.guidance_en, "hi": self.guidance_hi, "ta": self.guidance_ta}.get(language, self.guidance_en)
 
+    def to_structured_guidance(self, language: Language = "en", *, task: str = "general") -> dict:
+        """Expose machine-readable camera guidance metadata for frontend speech/haptics/auto-capture (Phase A6)."""
+        directions: list[str] = []
+        if self.obstructed_lens:
+            directions.append("uncover_lens")
+        if self.too_dark:
+            directions.append("improve_lighting")
+        if self.blurry:
+            directions.append("hold_steady")
+        if self.glare_detected or self.too_bright:
+            directions.append("reduce_glare")
+        if self.framing_issue == "too_close":
+            directions.append("move_farther")
+        elif self.framing_issue == "too_far":
+            directions.append("move_closer")
+        for side in self.edge_cutoff_sides:
+            if side == "left":
+                directions.append("move_left")
+            elif side == "right":
+                directions.append("move_right")
+            elif side == "top":
+                directions.append("tilt_up")
+            elif side == "bottom":
+                directions.append("tilt_down")
+
+        # Weighted measurable quality score in [0.0, 1.0] (never claims metric distance).
+        score = 1.0
+        if self.obstructed_lens:
+            score -= 0.75
+        if self.too_dark:
+            score -= 0.50
+        if self.blurry:
+            score -= 0.40
+        if self.glare_detected:
+            score -= 0.30
+        if self.too_bright:
+            score -= 0.25
+        if self.framing_issue is not None:
+            score -= 0.20
+        score = round(max(0.0, min(1.0, score)), 2)
+
+        capture_ready = not (self.obstructed_lens or self.too_dark or self.blurry or (task == "ocr" and self.glare_detected))
+        object_resolution_ok = self.framing_issue != "too_far" and not self.blurry
+        partial_visibility = bool(self.edge_cutoff_sides) or self.framing_issue == "too_close"
+        text_cutoff_risk = partial_visibility or (task == "ocr" and self.framing_issue == "too_far")
+
+        if self.obstructed_lens or self.too_dark:
+            haptic = "warning"
+        elif not capture_ready or partial_visibility or self.glare_detected:
+            haptic = "adjust"
+        else:
+            haptic = "ready"
+
+        spoken = self.guidance(language)
+        if spoken is None and capture_ready and task == "ocr":
+            spoken = {
+                "en": "The image is clear enough to read.",
+                "hi": "तस्वीर पढ़ने के लिए पर्याप्त साफ़ है।",
+                "ta": "படம் படிக்கப் போதுமான அளவு தெளிவாக உள்ளது.",
+            }.get(language, "The image is clear enough to read.")
+
+        return {
+            "capture_ready": capture_ready,
+            "quality_score": score,
+            "issues": list(self.warnings),
+            "directions": list(dict.fromkeys(directions)),
+            "object_resolution_ok": object_resolution_ok,
+            "partial_visibility": partial_visibility,
+            "text_cutoff_risk": text_cutoff_risk,
+            "spoken_guidance": spoken,
+            "recommended_haptic": haptic,
+            "metrics": {
+                "mean_brightness": self.mean_brightness,
+                "laplacian_variance": self.laplacian_variance,
+                "glare_ratio": self.glare_ratio,
+                "dark_pixel_ratio": self.dark_pixel_ratio,
+            },
+        }
+
 
 def assess_image_quality(
     image: Image.Image,
@@ -137,10 +216,22 @@ def assess_image_quality(
         g_en = "The object appears small in the frame. Please bring it slightly closer to the center."
         g_hi = "वस्तु फ्रेम में बहुत छोटी दिख रही है। कृपया इसे थोड़ा पास और बीच में लाएँ।"
         g_ta = "பொருள் மிகவும் சிறியதாகத் தெரிகிறது. அதை சற்று அருகில் மையத்திற்குக் கொண்டு வாருங்கள்."
-    elif framing_issue in {"edge_left", "edge_right", "edge_top", "edge_bottom"}:
-        g_en = "The object is partially outside the frame. Please move it slightly towards the center."
-        g_hi = "वस्तु फ्रेम के किनारे पर कटी हुई है। कृपया इसे थोड़ा बीच में लाएँ।"
-        g_ta = "பொருள் சட்டகத்தின் விளிம்பில் பகுதியாக வெளியே உள்ளது. அதை மையத்திற்கு நகர்த்தவும்."
+    elif framing_issue == "edge_left":
+        g_en = "The object is partially outside the left edge. Please move the camera slightly to the left."
+        g_hi = "वस्तु बाएँ किनारे पर कटी हुई है। कृपया कैमरा थोड़ा बाईं ओर करें।"
+        g_ta = "பொருள் இடது விளிம்பில் பகுதியாக உள்ளது. கேமராவைச் சற்று இடதுபுறம் நகர்த்தவும்."
+    elif framing_issue == "edge_right":
+        g_en = "The object is partially outside the right edge. Please move the camera slightly to the right."
+        g_hi = "वस्तु दाएँ किनारे पर कटी हुई है। कृपया कैमरा थोड़ा दाईं ओर करें।"
+        g_ta = "பொருள் வலது விளிம்பில் பகுதியாக உள்ளது. கேமராவைச் சற்று வலதுபுறம் நகர்த்தவும்."
+    elif framing_issue == "edge_top":
+        g_en = "The object is partially outside the top edge. Please tilt the camera slightly upwards."
+        g_hi = "वस्तु ऊपर के किनारे पर कटी हुई है। कृपया कैमरा थोड़ा ऊपर की ओर झुकाएँ।"
+        g_ta = "பொருள் மேல் விளிம்பில் பகுதியாக உள்ளது. கேமராவைச் சற்று மேல்நோக்கிச் சாய்க்கவும்."
+    elif framing_issue == "edge_bottom":
+        g_en = "The object is partially outside the bottom edge. Please tilt the camera slightly downwards."
+        g_hi = "वस्तु नीचे के किनारे पर कटी हुई है। कृपया कैमरा थोड़ा नीचे की ओर झुकाएँ।"
+        g_ta = "பொருள் கீழ் விளிம்பில் பகுதியாக உள்ளது. கேமராவைச் சற்று கீழ்நோக்கிச் சாய்க்கவும்."
 
     return ImageQualityReport(
         mean_brightness=round(mean_brightness, 1),

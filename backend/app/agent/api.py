@@ -15,10 +15,14 @@ from starlette._utils import get_route_path
 
 from ..config import load_detection_settings, load_expiry_settings, load_ocr_settings
 from ..language import LANGUAGE_CODES, message, normalize_ocr_languages, parse_accept_language
+from ..schemas import DetectionResult
 from ..services import detection, ocr
-from ..services.local_stt import stt_runtime_status
+from ..services.continuous_vision import continuous_vision_manager
+from ..services.image_quality import assess_image_quality
+from ..services.image_validation import ImageValidationError, validate_and_load_image
+from ..services.local_stt import MAX_STT_AUDIO_BYTES, stt_runtime_status, transcribe_audio_bytes
+from ..services.preprocessing import preprocess_image
 from ..services.vlm_provider import sanitize_vlm_text, vlm_runtime_status
-from ..services.image_validation import ImageValidationError
 from .api_models import Capabilities, Cleared, Created, PublicError, Result, TurnRequest, public_result
 from .schemas import PlannerContext, SessionError
 from .uploads import MIB, Problem, limited, read_turn
@@ -132,7 +136,14 @@ class AgentRoute(APIRoute):
                         raise Problem(429, "capacity")
                     runtime.ingress += 1
                     admitted = True
-                    if self.name not in {"analyze_image", "analyze_image_stream", "followup"}:
+                    if self.name not in {
+                        "analyze_image",
+                        "analyze_image_stream",
+                        "followup",
+                        "companion_guidance",
+                        "companion_observe",
+                        "stt_transcribe",
+                    }:
                         async with asyncio.timeout(5) as budget:
                             async for chunk in limited(request, 1024):
                                 if chunk:
@@ -215,8 +226,204 @@ async def capabilities(request: Request) -> Capabilities:
 
 @companion_router.get("/stt/status")
 async def stt_status() -> dict:
-    """Honest local offline Speech-to-Text availability status (Phase L28)."""
+    """Honest local offline Speech-to-Text availability status (Phase L28 & A8)."""
     return stt_runtime_status()
+
+
+@companion_router.post("/stt/transcribe", dependencies=_AUTH)
+async def stt_transcribe(request: Request) -> JSONResponse:
+    """Bounded local offline WAV/PCM transcription with silence & noise validation (Phase A8)."""
+    lang = parse_accept_language(request.headers.get("accept-language"))
+    content_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+    raw_audio = bytearray()
+    async with asyncio.timeout(10):
+        async for chunk in limited(request, MAX_STT_AUDIO_BYTES):
+            raw_audio.extend(chunk)
+    if content_type not in {"audio/wav", "audio/x-wav", "audio/wave", "application/octet-stream"}:
+        return JSONResponse(
+            {
+                "status": "error",
+                "code": "unsupported_audio",
+                "language": lang,
+                "message": "Send a 16-bit PCM WAV clip (audio/wav, <= 5 MB, <= 30 s).",
+            },
+            status_code=415,
+        )
+    try:
+        res = await asyncio.to_thread(transcribe_audio_bytes, bytes(raw_audio), language=lang)
+    except ValueError as exc:
+        return JSONResponse(
+            {"status": "error", "code": "invalid_audio", "language": lang, "message": str(exc)},
+            status_code=422,
+        )
+    except RuntimeError as exc:
+        return JSONResponse(
+            {
+                "status": "unavailable",
+                "code": "local_stt_unavailable",
+                "language": lang,
+                "message": str(exc),
+                "fallback": "browser_web_speech",
+            },
+            status_code=503,
+        )
+    return JSONResponse(
+        {
+            "status": "completed",
+            "transcript": res.transcript,
+            "language": res.language,
+            "confidence": res.confidence,
+            "is_silence": res.is_silence,
+            "noise_level": res.noise_level,
+            "duration_seconds": res.duration_seconds,
+            "provider": res.provider,
+            "is_offline": res.is_offline,
+            "warnings": list(res.warnings),
+        },
+        status_code=200,
+    )
+
+
+@companion_router.post("/guidance", dependencies=_AUTH)
+async def companion_guidance(request: Request) -> dict:
+    """Fast structured camera positioning & capture-readiness guidance for Vedant (Phase A6)."""
+    lang = parse_accept_language(request.headers.get("accept-language"))
+    mirrored = request.headers.get("x-camera-mirrored", "").strip().lower() in {"true", "1", "yes"}
+    task = request.headers.get("x-guidance-task", "general").strip().lower()
+    if task not in {"general", "ocr", "object"}:
+        task = "general"
+    include_objects = request.headers.get("x-include-objects", "").strip().lower() in {"true", "1", "yes"}
+
+    maximum = min(10 * MIB, request.app.state.settings.max_upload_bytes)
+    raw = bytearray()
+    async with asyncio.timeout(10):
+        async for chunk in limited(request, maximum):
+            raw.extend(chunk)
+    if not raw:
+        raise Problem(422, "empty_image")
+
+    def _run() -> dict:
+        from io import BytesIO
+        stream = BytesIO(bytes(raw))
+        _, loaded = validate_and_load_image(stream, maximum)
+        prep = None
+        try:
+            dets = []
+            if include_objects:
+                prep = preprocess_image(stream, request.app.state.settings.preprocessing, decoded=loaded)
+                loaded = None
+                svc = detection.analyze(prep)
+                if svc.status == "ok" and isinstance(svc.result, dict):
+                    dets = DetectionResult.model_validate(svc.result).objects
+                img_for_q = prep.original
+            else:
+                img_for_q = loaded
+            report = assess_image_quality(img_for_q, dets, mirrored=mirrored)
+            return {
+                "status": "completed",
+                "language": lang,
+                "task": task,
+                "mirrored": mirrored,
+                "guidance": report.to_structured_guidance(lang, task=task),
+            }
+        finally:
+            if loaded is not None:
+                try:
+                    loaded.close()
+                except Exception:
+                    pass
+            if prep is not None:
+                try:
+                    prep.original.close()
+                except Exception:
+                    pass
+
+    return await asyncio.to_thread(_run)
+
+
+@companion_router.post("/observe", dependencies=_AUTH)
+async def companion_observe(request: Request) -> dict:
+    """Continuous visual observation with dHash deduplication, conservative tracking, and opt-in proactive events (Phases A11 & A12).
+
+    Never invokes the local VLM on passive camera frames.
+    """
+    lang = parse_accept_language(request.headers.get("accept-language"))
+    mirrored = request.headers.get("x-camera-mirrored", "").strip().lower() in {"true", "1", "yes"}
+    proactive_enabled = request.headers.get("x-proactive-enabled", "").strip().lower() in {"true", "1", "yes"}
+    watch_object = request.headers.get("x-watch-object", "").strip()[:40] or None
+    ts_raw = request.headers.get("x-frame-timestamp-ms", "").strip()
+    client_ts_ms = int(ts_raw) if ts_raw.isdigit() else None
+
+    maximum = min(10 * MIB, request.app.state.settings.max_upload_bytes)
+    raw = bytearray()
+    async with asyncio.timeout(10):
+        async for chunk in limited(request, maximum):
+            raw.extend(chunk)
+    if not raw:
+        raise Problem(422, "empty_image")
+
+    sid = request.state.sid
+
+    def _run() -> dict:
+        from io import BytesIO
+        stream = BytesIO(bytes(raw))
+        _, loaded = validate_and_load_image(stream, maximum)
+        prep = None
+        try:
+            stale, dup, _, next_ms = continuous_vision_manager.check_frame_admission(
+                sid, loaded, client_timestamp_ms=client_ts_ms
+            )
+            if stale:
+                return {
+                    "status": "completed",
+                    "stale_rejected": True,
+                    "skipped_duplicate": False,
+                    "recommended_next_ms": next_ms,
+                    "proactive_notifications": [],
+                }
+            if dup:
+                return {
+                    "status": "completed",
+                    "stale_rejected": False,
+                    "skipped_duplicate": True,
+                    "recommended_next_ms": next_ms,
+                    "proactive_notifications": [],
+                }
+            prep = preprocess_image(stream, request.app.state.settings.preprocessing, decoded=loaded)
+            loaded = None
+            svc = detection.analyze(prep)
+            if svc.status == "ok" and isinstance(svc.result, dict):
+                det_res = DetectionResult.model_validate(svc.result)
+                objects = det_res.objects
+                img_size = det_res.image_size
+            else:
+                from ..schemas import ImageDimensions
+                objects = []
+                img_size = ImageDimensions(width=prep.original.width, height=prep.original.height)
+            payload = continuous_vision_manager.update_after_detection(
+                sid,
+                prep.original,
+                objects,
+                img_size,
+                language=lang,
+                mirrored=mirrored,
+                proactive_enabled=proactive_enabled,
+                watch_object=watch_object,
+            )
+            return {"status": "completed", "language": lang, **payload}
+        finally:
+            if loaded is not None:
+                try:
+                    loaded.close()
+                except Exception:
+                    pass
+            if prep is not None:
+                try:
+                    prep.original.close()
+                except Exception:
+                    pass
+
+    return await asyncio.to_thread(_run)
 
 
 @router.post("/sessions", status_code=201)
@@ -234,12 +441,14 @@ def current(request):
 @router.post("/sessions/{session_id}/clear", dependencies=_AUTH)
 async def clear_session(request: Request, session_id: str, revision: _REVISION) -> Cleared:
     state = current(request).clear(request.state.owner, session_id, revision)
+    continuous_vision_manager.clear_session(session_id)
     return Cleared(session_id=session_id, revision=state.revision)
 
 
 @router.delete("/sessions/{session_id}", dependencies=_AUTH, status_code=204)
 async def delete_session(request: Request, session_id: str, revision: _REVISION) -> Response:
     current(request).delete(request.state.owner, session_id, revision)
+    continuous_vision_manager.clear_session(session_id)
     return Response(status_code=204)
 
 

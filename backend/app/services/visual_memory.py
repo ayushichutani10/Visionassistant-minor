@@ -95,6 +95,7 @@ class VisualMemory:
     frame_counter: int = 0
     current_frame_id: str | None = None
     current_captured_at: str | None = None
+    preferred_language: str | None = None
 
     def register_frame(self) -> tuple[str, str]:
         self.frame_counter += 1
@@ -108,6 +109,26 @@ class VisualMemory:
         self.turns.clear()
         self.current_frame_id = None
         self.current_captured_at = None
+        self.preferred_language = None
+
+    def detect_contradiction(self, current_text: str, current_objects: tuple[str, ...] = ()) -> str | None:
+        """Detect explicit state or presence changes vs the previous turn (Phase A5 & A13)."""
+        if not self.turns:
+            return None
+        prev = self.turns[-1]
+        prev_low = prev.response_summary.lower()
+        curr_low = (current_text or "").lower()
+        state_pairs = (("open", "closed"), ("empty", "full"), ("on", "off"))
+        for a, b in state_pairs:
+            if (re.search(rf"\b{a}\b", prev_low) and re.search(rf"\b{b}\b", curr_low)) or (
+                re.search(rf"\b{b}\b", prev_low) and re.search(rf"\b{a}\b", curr_low)
+            ):
+                return f"Note: earlier ({prev.frame_id}) the state appeared different; in the current frame it changed."
+        prev_objs = set(prev.detected_objects) - {"person"}
+        curr_objs = set(current_objects) - {"person"}
+        if prev_objs and curr_objs and prev_objs.isdisjoint(curr_objs):
+            return f"Earlier ({prev.frame_id}) I saw {', '.join(sorted(prev_objs))}; in the current view I see {', '.join(sorted(curr_objs))}."
+        return None
 
     def record_turn(
         self,

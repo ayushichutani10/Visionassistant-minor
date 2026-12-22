@@ -14,6 +14,7 @@ from PIL import Image
 from ..coco_labels import COCO_LABELS
 from ..language import Language, message
 from ..schemas import BoundingBox, DetectedObject, DetectionResult
+from .grounding_guard import validate_vlm_answer
 from .hand_localization import (
     analyze_dominant_colour,
     default_center_focus_region,
@@ -21,6 +22,11 @@ from .hand_localization import (
     select_held_object_candidates,
 )
 from .image_quality import assess_image_quality
+from .spatial_reasoning import (
+    analyze_spatial_layout,
+    count_objects_from_detections,
+    format_spatial_context_for_vlm,
+)
 from .visual_intelligence import assess_object_certainty, describe_scene_evidence
 from .visual_memory import EvidenceSource, VisualMemory
 from .visual_query import (
@@ -306,15 +312,36 @@ def evaluate_contextual_scene(
         if mirrored else obj
         for obj in detection_result.objects
     ]
+    # Phase A14 optimization: only run OpenCV HSV skin-mask hand localization when the
+    # question actually involves held/referenced objects, colours, or general foreground focus.
+    needs_hands = intent.category in {"held_object", "referenced_object", "color_appearance", "general_visual_qa"}
     person_boxes = [obj.bounding_box for obj in detections if obj.label == "person"]
-    hand_regions = detect_hand_regions(image, person_boxes=person_boxes) if image is not None else []
+    hand_regions = detect_hand_regions(image, person_boxes=person_boxes) if (image is not None and needs_hands) else []
     hand_boxes = tuple(r.hand_box for r in hand_regions)
     det_summary = _summarize_detections(detections)
 
-    # Phase L5.1 & L23: Measurable image-quality & camera-positioning assessment (mirrored-aware).
+    # Phase A2 & A3: 2D camera-relative spatial layout (never claims metric depth).
+    spatial_summaries, spatial_relations = analyze_spatial_layout(
+        detections, detection_result.image_size, mirrored=mirrored
+    )
+    spatial_hint = format_spatial_context_for_vlm(spatial_summaries, spatial_relations)
+
+    # Phase L5.1, L23 & A6: Measurable image-quality & camera-positioning assessment (mirrored-aware).
     q_report = assess_image_quality(image, detections, mirrored=mirrored) if image is not None else None
     camera_guidance = q_report.guidance(language) if q_report is not None else None
     merged_quality = tuple(dict.fromkeys((*quality_notes, *(q_report.warnings if q_report else ()))))
+
+    def _guard_vlm(raw_desc: str, default_uncertain: bool) -> tuple[str, bool]:
+        g = validate_vlm_answer(
+            raw_desc,
+            query,
+            language,
+            mean_brightness=q_report.mean_brightness if q_report else None,
+            laplacian_variance=q_report.laplacian_variance if q_report else None,
+            memory=visual_memory,
+            detected_objects=tuple(o.label for o in detections),
+        )
+        return g.text, (default_uncertain or g.uncertain)
 
     # Phase L8.2: Multilingual visual-grounding anchor + verified localized labels for non-English/code-mixed queries.
     lang_gloss = multilingual_visual_gloss(query, language)
@@ -326,7 +353,12 @@ def evaluate_contextual_scene(
         lang_gloss = f"{lang_gloss} Verified localized terms: {localized_hints}."
 
     def _with_gloss(base_hint: str) -> str:
-        return f"{base_hint}. {lang_gloss}" if lang_gloss else base_hint
+        parts = [base_hint]
+        if spatial_hint and intent.category in {"spatial_relation", "object_location", "counting", "general_visual_qa"}:
+            parts.append(spatial_hint)
+        if lang_gloss:
+            parts.append(lang_gloss)
+        return ". ".join(parts)
 
     # Immediate honest dark-frame short-circuit so we never hallucinate in pitch-black frames.
     if image is not None and _mean_brightness(image) < 22.0:
@@ -341,6 +373,88 @@ def evaluate_contextual_scene(
             evidence_source="uncertain",
             camera_guidance=camera_guidance,
         )
+
+    # Phase A2: Dedicated evidence-based object counting (YOLO + VLM verification when non-COCO or uncertain).
+    if intent.category == "counting":
+        cnt = count_objects_from_detections(query, detections, language)
+        if (cnt.needs_vlm_verification or not detections) and provider.enabled and image is not None:
+            vlm_res = provider.answer_visual_question(
+                image,
+                query,
+                language=language,
+                focus_hint=_with_gloss("Count ONLY clearly visible items matching the user's question; never guess occluded items"),
+                used_crop=False,
+                conversation_history=conversation_history,
+                detected_summary=det_summary,
+                ocr_text=ocr_text,
+                quality_notes=merged_quality,
+                detailed=intent.detailed,
+                timeout_seconds=vlm_timeout_seconds,
+            )
+            if vlm_res is not None:
+                safe_text, is_unc = _guard_vlm(vlm_res.description, vlm_res.confidence_band == "uncertain")
+                return HybridVisualOutcome(
+                    spoken_text=safe_text,
+                    query_category="counting",
+                    model_used=f"YOLO11n + {vlm_res.model} (Counting)",
+                    focus_region=None,
+                    hand_regions=(),
+                    uncertain=is_unc,
+                    evidence_source="uncertain" if is_unc else "vlm_description",
+                    camera_guidance=camera_guidance,
+                )
+        return HybridVisualOutcome(
+            spoken_text=cnt.spoken_text or message(language, "objects_empty"),
+            query_category="counting",
+            model_used="YOLO11n Object Counter",
+            focus_region=None,
+            hand_regions=(),
+            uncertain=cnt.needs_vlm_verification,
+            evidence_source="uncertain" if cnt.needs_vlm_verification else "object_detector",
+            camera_guidance=camera_guidance,
+        )
+
+    # Phase A3: 2D camera-relative spatial relationships (left/right/above/below/behind/beside).
+    if intent.category == "spatial_relation":
+        if provider.enabled and image is not None:
+            vlm_res = provider.answer_visual_question(
+                image,
+                query,
+                language=language,
+                focus_hint=_with_gloss("Answer strictly using 2D camera-relative positions (left, right, center, above, below, beside); never invent metric distances"),
+                used_crop=False,
+                conversation_history=conversation_history,
+                detected_summary=det_summary,
+                ocr_text=ocr_text,
+                quality_notes=merged_quality,
+                detailed=intent.detailed,
+                timeout_seconds=vlm_timeout_seconds,
+            )
+            if vlm_res is not None:
+                safe_text, is_unc = _guard_vlm(vlm_res.description, vlm_res.confidence_band == "uncertain")
+                return HybridVisualOutcome(
+                    spoken_text=safe_text,
+                    query_category="spatial_relation",
+                    model_used=f"YOLO11n + {vlm_res.model} (Spatial Reasoning)",
+                    focus_region=spatial_summaries[0].bounding_box if spatial_summaries else None,
+                    hand_regions=(),
+                    uncertain=is_unc,
+                    evidence_source="uncertain" if is_unc else "vlm_description",
+                    camera_guidance=camera_guidance,
+                )
+        if spatial_summaries:
+            top = spatial_summaries[0]
+            fallback_txt = describe_scene_evidence(detections, language)
+            return HybridVisualOutcome(
+                spoken_text=fallback_txt,
+                query_category="spatial_relation",
+                model_used="YOLO11n 2D Spatial Layout",
+                focus_region=top.bounding_box,
+                hand_regions=(),
+                uncertain=False,
+                evidence_source="object_detector",
+                camera_guidance=camera_guidance,
+            )
 
     if intent.category == "color_appearance" and image is not None:
         analysis = select_held_object_candidates(detections, hand_regions, detection_result.image_size)
@@ -493,8 +607,7 @@ def evaluate_contextual_scene(
                 timeout_seconds=vlm_timeout_seconds,
             )
             if vlm_res is not None:
-                vlm_text = vlm_res.description
-                vlm_uncertain = vlm_res.confidence_band == "uncertain"
+                vlm_text, vlm_uncertain = _guard_vlm(vlm_res.description, vlm_res.confidence_band == "uncertain")
                 model_used = f"YOLO11n + Hand-Aware Focus + {vlm_res.provider}:{vlm_res.model}"
 
         text, fallback_uncertain = _compose_held_object_response(analysis, language, vlm_description=vlm_text, image=image)
@@ -536,14 +649,15 @@ def evaluate_contextual_scene(
                 timeout_seconds=vlm_timeout_seconds,
             )
             if vlm_res is not None:
+                safe_desc, is_unc = _guard_vlm(vlm_res.description, vlm_res.confidence_band == "uncertain")
                 return HybridVisualOutcome(
-                    spoken_text=vlm_res.description,
+                    spoken_text=safe_desc,
                     query_category=intent.category,
                     model_used=f"{vlm_res.model} (Local VLM)" + (" + YOLO11n" if detections else ""),
                     focus_region=focus,
                     hand_regions=hand_boxes,
-                    uncertain=vlm_res.confidence_band == "uncertain",
-                    evidence_source="uncertain" if vlm_res.confidence_band == "uncertain" else "vlm_description",
+                    uncertain=is_unc,
+                    evidence_source="uncertain" if is_unc else "vlm_description",
                     camera_guidance=camera_guidance,
                 )
         if intent.category == "general_visual_qa":

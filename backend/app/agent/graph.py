@@ -106,6 +106,7 @@ async def _evaluate(state: State, runtime: Runtime[Turn]):
                 or decision.selected_service == "ocr"
                 or q_cat in {
                     "held_object", "referenced_object", "color_appearance",
+                    "counting", "spatial_relation",
                     "general_visual_qa", "temporal_comparison", "object_location",
                     "ocr_text", "product_identification",
                 }
