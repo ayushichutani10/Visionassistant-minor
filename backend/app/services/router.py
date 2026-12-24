@@ -31,7 +31,7 @@ def clarify_route(decision: RoutingMetadata, language: Language | None = None) -
 
 
 def infer_intent(query: str | None) -> ServiceName | Clarification:
-    decision = plan_route("auto", query)
+    decision = plan_route("auto", query, rule_version="a22")
     return decision.selected_service or clarify_route(decision)
 
 
@@ -45,7 +45,7 @@ def service_enabled(service_name: ServiceName) -> bool:
 def route_analysis(
     mode: AnalysisMode, image: PreprocessedImage, query: str | None = None, *, source: BinaryIO | None = None
 ) -> ServiceResult | Clarification:
-    return execute_route(plan_route(mode, query), image, query, source=source)
+    return execute_route(plan_route(mode, query, rule_version="a22"), image, query, source=source)
 
 
 def execute_route(

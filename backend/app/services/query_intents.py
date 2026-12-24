@@ -3,8 +3,17 @@
 import re
 import unicodedata
 
+from typing import Literal
+
 from ..schemas import AnalysisMode, QueryLanguage, RoutingMetadata
-from .query_rules import LANGUAGE_RULES, ROMANIZED_MARKERS
+from .query_rules import (
+    A22_LANGUAGE_RULES,
+    A22_ROMANIZED_MARKERS,
+    LANGUAGE_RULES,
+    ROMANIZED_MARKERS,
+)
+
+RuleVersion = Literal["g2.2", "a22"]
 
 INTENT_SERVICES = {
     "object_detection": "detection",
@@ -28,6 +37,11 @@ _RULES = {
     for language, entries in LANGUAGE_RULES.items()
 }
 _MARKERS = {language: _phrase(pattern) for language, pattern in ROMANIZED_MARKERS.items()}
+_A22_RULES = {
+    language: [(intent, weight, _phrase(pattern)) for intent, weight, pattern in entries]
+    for language, entries in A22_LANGUAGE_RULES.items()
+}
+_A22_MARKERS = {language: _phrase(pattern) for language, pattern in A22_ROMANIZED_MARKERS.items()}
 _CONNECTORS = re.compile(
     r"(?<!\S)(and then|and|or|but|then|instead|और|या|लेकिन|बल्कि|फिर|மற்றும்|அல்லது|ஆனால்|பிறகு|lekin|phir|aur|aana|apram|appuram)(?!\S)"
 )
@@ -75,10 +89,10 @@ def _script_language(query: str) -> tuple[set[str], bool]:
     return scripts, other
 
 
-def _language(normalized: str, evidence: set[str]) -> QueryLanguage:
+def _language(normalized: str, evidence: set[str], markers: dict[str, re.Pattern[str]] = _MARKERS) -> QueryLanguage:
     scripts, other = _script_language(normalized)
     native = scripts & {"hi", "ta"}
-    romanized = {lang for lang, pattern in _MARKERS.items() if pattern.search(normalized)} | (
+    romanized = {lang for lang, pattern in markers.items() if pattern.search(normalized)} | (
         evidence & {"hinglish", "tanglish"}
     )
     varieties = native | romanized
@@ -97,7 +111,14 @@ def _language(normalized: str, evidence: set[str]) -> QueryLanguage:
     return "en" if "latin" in scripts and evidence else "unknown"
 
 
-def plan_route(mode: AnalysisMode, query: str | None = None) -> RoutingMetadata:
+def plan_route(
+    mode: AnalysisMode,
+    query: str | None = None,
+    *,
+    rule_version: RuleVersion = "g2.2",
+) -> RoutingMetadata:
+    active_rules = _A22_RULES if rule_version == "a22" else _RULES
+    active_markers = _A22_MARKERS if rule_version == "a22" else _MARKERS
     normalized, clauses = _normalize(query)
     scores = {}
     languages = set()
@@ -106,7 +127,7 @@ def plan_route(mode: AnalysisMode, query: str | None = None) -> RoutingMetadata:
     negative_scope = False
     for clause, shared_scope in clauses:
         local_scores = {}
-        for language, rules in _RULES.items():
+        for language, rules in active_rules.items():
             for intent, weight, pattern in rules:
                 if pattern.search(clause):
                     languages.add(language)
@@ -125,10 +146,14 @@ def plan_route(mode: AnalysisMode, query: str | None = None) -> RoutingMetadata:
             local_scores.get(kind) == 2 for kind in ("expiry_recognition", "currency_recognition")
         ):
             del local_scores["text_recognition"]
+        # In A22+: a weak currency cue (e.g. "this bill") inside an explicit receipt/bill
+        # reading task refers to a financial receipt/invoice, not a currency note.
+        if rule_version == "a22" and local_scores.get("currency_recognition") == 1 and local_scores.get("text_recognition") == 2:
+            del local_scores["currency_recognition"]
         for intent, weight in local_scores.items():
             scores[intent] = max(weight, scores.get(intent, 0))
 
-    language = _language(normalized, languages)
+    language = _language(normalized, languages, active_markers)
     if mode != "auto":
         intent = _MODE_INTENTS[mode]
         return RoutingMetadata(intent=intent, selected_service=INTENT_SERVICES[intent],
@@ -154,3 +179,8 @@ def plan_route(mode: AnalysisMode, query: str | None = None) -> RoutingMetadata:
         return RoutingMetadata(intent="unsupported", reason="unsupported_language", language=language)
     return RoutingMetadata(intent="ambiguous", reason="negated_request" if negated else "unclear_query",
                            language=language, ambiguous=True)
+
+
+def plan_route_v2(mode: AnalysisMode, query: str | None = None) -> RoutingMetadata:
+    """Versioned A22/A23 intent router for live runtime without altering frozen G2.2 replays."""
+    return plan_route(mode, query, rule_version="a22")

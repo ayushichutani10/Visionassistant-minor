@@ -159,22 +159,101 @@ def format_spatial_context_for_vlm(
 
 
 _COUNT_TARGET_RE = re.compile(
-    r"\bhow many\s+([a-z]+)\b|\bcount (?:the )?([a-z]+)\b|"
-    r"(?:कितने|कितनी|kitne|kitni)\s+(\S+)|(?:எத்தனை|eththanai)\s+(\S+)",
+    r"\bhow many\s+([a-z]+)\b|\bcount (?:the )?([a-z]+)\b|\bnumber of\s+([a-z]+)\b|"
+    r"(?:कितने|कितनी|kitne|kitni)\s+(\S+)|(?:எத்தனை|eththanai|ethana|evlo)\s+(\S+)",
     re.I,
 )
 
+_MULTILINGUAL_COUNT_ALIASES: dict[str, tuple[str | None, bool]] = {
+    # Generic object words -> count all confident objects
+    "object": (None, True), "objects": (None, True), "item": (None, True), "items": (None, True),
+    "thing": (None, True), "things": (None, True), "चीज़": (None, True), "चीज़ें": (None, True),
+    "चीज": (None, True), "चीजें": (None, True), "वस्तु": (None, True), "वस्तुएँ": (None, True),
+    "वस्तुएं": (None, True), "cheez": (None, True), "cheezein": (None, True), "vastu": (None, True),
+    "பொருள்": (None, True), "பொருட்கள்": (None, True), "பொருள்கள்": (None, True),
+    "porul": (None, True), "porulkal": (None, True), "porulgal": (None, True),
+    # Person (COCO)
+    "people": ("person", True), "person": ("person", True), "persons": ("person", True),
+    "human": ("person", True), "humans": ("person", True), "man": ("person", True),
+    "men": ("person", True), "woman": ("person", True), "women": ("person", True),
+    "लोग": ("person", True), "व्यक्ति": ("person", True), "इंसान": ("person", True),
+    "आदमी": ("person", True), "महिला": ("person", True),
+    "log": ("person", True), "logon": ("person", True), "aadmi": ("person", True),
+    "vyakti": ("person", True), "insaan": ("person", True),
+    "நபர்": ("person", True), "நபர்கள்": ("person", True), "பேர்": ("person", True),
+    "மக்கள்": ("person", True), "ஆள்": ("person", True), "ஆட்கள்": ("person", True),
+    "per": ("person", True), "peru": ("person", True), "peyar": ("person", True),
+    "aal": ("person", True), "aalkal": ("person", True), "makkal": ("person", True),
+    # Bottle (COCO)
+    "बोतल": ("bottle", True), "बोतलें": ("bottle", True), "botal": ("bottle", True),
+    "botalein": ("bottle", True), "பாட்டில்": ("bottle", True), "பாட்டில்கள்": ("bottle", True),
+    "paattil": ("bottle", True),
+    # Cup / Mug (COCO)
+    "कप": ("cup", True), "मग": ("cup", True), "கப்": ("cup", True),
+    "கோப்பை": ("cup", True), "கோப்பைகள்": ("cup", True), "koppai": ("cup", True),
+    # Chair (COCO)
+    "कुर्सी": ("chair", True), "कुर्सियाँ": ("chair", True), "kursi": ("chair", True),
+    "kursiyan": ("chair", True), "நாற்காலி": ("chair", True), "நாற்காலிகள்": ("chair", True),
+    "narkali": ("chair", True),
+    # Book / Car / Bus / Phone / Bag (COCO)
+    "किताब": ("book", True), "किताबें": ("book", True), "kitab": ("book", True), "புத்தகம்": ("book", True),
+    "कार": ("car", True), "गाड़ी": ("car", True), "gaadi": ("car", True), "கார்": ("car", True),
+    "बस": ("bus", True), "பேருந்து": ("bus", True), "பஸ்": ("bus", True),
+    "फ़ोन": ("cell phone", True), "फोन": ("cell phone", True), "मोबाइल": ("cell phone", True),
+    "போன்": ("cell phone", True), "மொபைல்": ("cell phone", True),
+    "बैग": ("handbag", True), "थैला": ("handbag", True), "பை": ("handbag", True),
+}
+
+_LEFT_SIDE_RE = re.compile(r"\b(?:on the left|on my left|left side|leftmost|left|bain|baayin|idathu)\b|बाईं|बाएँ|இடது", re.I)
+_RIGHT_SIDE_RE = re.compile(r"\b(?:on the right|on my right|right side|rightmost|right|dain|daayin|valathu)\b|दाईं|दाएँ|வலது", re.I)
+_CENTER_SIDE_RE = re.compile(r"\b(?:in the middle|middle|in the center|in the centre|center|centre|beech|naduvil)\b|बीच|मध्य|நடுவில்|மையத்தில்", re.I)
+
+
+def extract_spatial_side(query: str | None, *, mirrored: bool = False) -> HorizontalPos | None:
+    """Detect whether the user is asking specifically about the left, center, or right side of the frame."""
+    q = (query or "").strip()
+    if not q:
+        return None
+    has_left = bool(_LEFT_SIDE_RE.search(q))
+    has_right = bool(_RIGHT_SIDE_RE.search(q))
+    has_center = bool(_CENTER_SIDE_RE.search(q))
+    # Ignore disambiguation questions like "left or right?" where both sides are named.
+    if has_left and has_right:
+        return None
+    side: HorizontalPos | None = "left" if has_left else "right" if has_right else "center" if has_center else None
+    if side in ("left", "right") and mirrored:
+        side = "right" if side == "left" else "left"
+    return side
+
+
+def spatial_band_box(side: HorizontalPos, width: int, height: int) -> BoundingBox:
+    """Return a clean camera-relative bounding box for the requested horizontal third."""
+    if side == "left":
+        x1, x2 = 0.0, width * 0.38
+    elif side == "right":
+        x1, x2 = width * 0.62, float(width)
+    else:
+        x1, x2 = width * 0.30, width * 0.70
+    return BoundingBox(
+        x_min=round(x1, 1),
+        y_min=round(height * 0.08, 1),
+        x_max=round(x2, 1),
+        y_max=round(height * 0.92, 1),
+    )
+
 
 def extract_count_target(query: str) -> tuple[str | None, bool | None]:
-    """Extract requested countable noun and whether it maps to COCO-80."""
+    """Extract requested countable noun and whether it maps to COCO-80 across EN/HI/Hinglish/TA/Tanglish."""
     m = _COUNT_TARGET_RE.search(query or "")
     if not m:
         return None, None
-    raw = next((g for g in m.groups() if g), "").strip().lower().rstrip("s")
-    if raw in {"object", "item", "thing", "items", "objects", "things", "चीज़ें", "वस्तुएँ", "பொருட்கள்"}:
-        return None, True
-    if raw in {"people", "person", "men", "women", "लोग", "நபர்கள்"}:
-        return "person", True
+    raw_token = next((g for g in m.groups() if g), "").strip().lower()
+    raw_token = re.sub(r"[?!.,।]+$", "", raw_token)
+    if raw_token in _MULTILINGUAL_COUNT_ALIASES:
+        return _MULTILINGUAL_COUNT_ALIASES[raw_token]
+    raw = raw_token.rstrip("s")
+    if raw in _MULTILINGUAL_COUNT_ALIASES:
+        return _MULTILINGUAL_COUNT_ALIASES[raw]
     if raw in OBJECT_SYNONYMS:
         return OBJECT_SYNONYMS[raw]
     if raw + "s" in OBJECT_SYNONYMS:

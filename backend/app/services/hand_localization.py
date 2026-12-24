@@ -256,7 +256,7 @@ def _classify_hsv_pixel(h: float, s: float, v: float) -> str:
     if h < 10 or h >= 170:
         return "pink" if v > 180 and s < 120 else "red"
     if h < 22:
-        return "brown" if v < 135 else "orange"
+        return "brown" if (v < 145 or s < 135) else "orange"
     if h < 35:
         return "yellow"
     if h < 85:
@@ -284,10 +284,20 @@ def analyze_dominant_colour(image: Image.Image, region: BoundingBox | None = Non
             name = _classify_hsv_pixel(float(h), float(s), float(v))
             counts[name] = counts.get(name, 0) + 1
 
-    ranked = sorted(counts.items(), key=lambda kv: kv[1], reverse=True)
-    primary = ranked[0][0] if ranked else "gray"
     total = sum(counts.values()) or 1
-    secondary = ranked[1][0] if len(ranked) > 1 and (ranked[1][1] / total) >= 0.22 else None
+    chromatic_keys = ("red", "orange", "yellow", "green", "blue", "purple", "pink")
+    chromatic_counts = {k: v for k, v in counts.items() if k in chromatic_keys and v > 0}
+    chromatic_total = sum(chromatic_counts.values())
+    # When a clear chromatic foreground object sits against a white/gray wall or table,
+    # prioritize the chromatic object colour instead of the neutral background pixels.
+    if chromatic_counts and (chromatic_total / total) >= 0.12:
+        ranked = sorted(chromatic_counts.items(), key=lambda kv: kv[1], reverse=True)
+        primary = ranked[0][0]
+        secondary = ranked[1][0] if len(ranked) > 1 and (ranked[1][1] / max(1, chromatic_total)) >= 0.25 else None
+    else:
+        ranked = sorted(counts.items(), key=lambda kv: kv[1], reverse=True)
+        primary = ranked[0][0] if ranked else "gray"
+        secondary = ranked[1][0] if len(ranked) > 1 and (ranked[1][1] / total) >= 0.22 else None
 
     def phrase(lang: Language) -> str:
         p = _COLOUR_NAMES[primary][lang]

@@ -5,6 +5,7 @@ from time import monotonic
 
 from pydantic import ValidationError
 
+from ..services.query_intents import RuleVersion
 from .config import AgentSettings
 from .providers.base import PlannerProvider, remaining_time, validate_proposal
 from .providers.fake import FakeProvider
@@ -20,12 +21,13 @@ async def plan_request(
     allowed_tools: tuple[ToolIdentifier, ...] = AVAILABLE_TOOLS,
     provider: PlannerProvider | None = None, deadline: float | None = None,
     paired_requests: bool = False,
+    rule_version: RuleVersion = "g2.2",
 ) -> PlanResult:
     if settings.enabled is not True:
         return PlanResult(status="unavailable", provider="deterministic", error_code="agent_disabled")
     # Reserve time for the local fallback after the provider's bounded attempt.
     deadline = monotonic() + settings.provider_timeout + 1 if deadline is None else deadline
-    fallback = DeterministicPlanner(paired_requests=paired_requests)
+    fallback = DeterministicPlanner(paired_requests=paired_requests, rule_version=rule_version)
     permitted = (GroqProvider.permitted_tools(allowed_tools) if settings.provider == "groq"
                  else tuple(tool for tool in AVAILABLE_TOOLS if tool in allowed_tools))
     if settings.provider == "deterministic" or context.mode != "auto":

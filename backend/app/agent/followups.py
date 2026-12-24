@@ -35,7 +35,7 @@ def resolve(req: PlannerContext, preference, previous, fresh: bool, replaced: bo
     text = normalize("NFKC", req.query).casefold().strip().rstrip("?.!।").strip()
     # Inspect the words independently. An explicit mode otherwise masks
     # currency, privacy commands and questions about the current scene.
-    route = plan_route("auto", req.query)
+    route = plan_route("auto", req.query, rule_version="a22")
     inferred = inferred_language(route.language) if route.language in {"en", "hi", "ta", "hinglish", "tanglish"} else None
     language = req.language or (inferred if fresh and inferred is not None else None) or preference or inferred_language(route.language)
     language = req.language or LANGUAGES.get(text) or language

@@ -25,7 +25,9 @@ from .image_quality import assess_image_quality
 from .spatial_reasoning import (
     analyze_spatial_layout,
     count_objects_from_detections,
+    extract_spatial_side,
     format_spatial_context_for_vlm,
+    spatial_band_box,
 )
 from .visual_intelligence import assess_object_certainty, describe_scene_evidence
 from .visual_memory import EvidenceSource, VisualMemory
@@ -82,10 +84,11 @@ def _dark_image_message(lang: Language, *, held: bool = False) -> str:
     return "The image is too dark to see clearly. Please move towards better lighting and try again."
 
 
-def _summarize_detections(detections: list[DetectedObject]) -> str | None:
-    if not detections:
+def _summarize_detections(detections: list[DetectedObject], *, min_conf: float = 0.45) -> str | None:
+    confident = [obj for obj in detections if obj.confidence >= min_conf]
+    if not confident:
         return None
-    parts = [f"{obj.label} ({obj.position}, {obj.confidence:.2f})" for obj in detections[:6]]
+    parts = [f"{obj.label} ({obj.position}, {obj.confidence:.2f})" for obj in confident[:6]]
     return ", ".join(parts)
 
 
@@ -331,7 +334,12 @@ def evaluate_contextual_scene(
     camera_guidance = q_report.guidance(language) if q_report is not None else None
     merged_quality = tuple(dict.fromkeys((*quality_notes, *(q_report.warnings if q_report else ()))))
 
-    def _guard_vlm(raw_desc: str, default_uncertain: bool) -> tuple[str, bool]:
+    def _guard_vlm(
+        raw_desc: str,
+        default_uncertain: bool,
+        *,
+        fallback_text: str | None = None,
+    ) -> tuple[str, bool]:
         g = validate_vlm_answer(
             raw_desc,
             query,
@@ -340,15 +348,17 @@ def evaluate_contextual_scene(
             laplacian_variance=q_report.laplacian_variance if q_report else None,
             memory=visual_memory,
             detected_objects=tuple(o.label for o in detections),
+            fallback_text=fallback_text,
         )
         return g.text, (default_uncertain or g.uncertain)
 
-    # Phase L8.2: Multilingual visual-grounding anchor + verified localized labels for non-English/code-mixed queries.
+    # Phase L8.2 & A22: Multilingual visual-grounding anchor + high-confidence localized labels only.
     lang_gloss = multilingual_visual_gloss(query, language)
-    if lang_gloss and detections and language in {"hi", "ta"}:
+    confident_dets = [o for o in detections if o.confidence >= 0.48]
+    if lang_gloss and confident_dets and language in {"hi", "ta"} and intent.category != "color_appearance":
         localized_hints = ", ".join(
             f"{o.label}={_localized_label(o.label, language)} ({o.position})"
-            for o in detections[:4]
+            for o in confident_dets[:4]
         )
         lang_gloss = f"{lang_gloss} Verified localized terms: {localized_hints}."
 
@@ -458,33 +468,49 @@ def evaluate_contextual_scene(
 
     if intent.category == "color_appearance" and image is not None:
         analysis = select_held_object_candidates(detections, hand_regions, detection_result.image_size)
-        focus = analysis.held_candidates[0].bounding_box if analysis.held_candidates else analysis.focus_region
+        requested_side = extract_spatial_side(query, mirrored=mirrored)
+        if requested_side is not None:
+            focus = spatial_band_box(requested_side, detection_result.image_size.width, detection_result.image_size.height)
+            # Keep full frame for left/middle/right spatial comparison so the VLM sees relative
+            # positions cleanly and reuses Ollama's vision KV-cache across follow-up turns.
+            vlm_img, used_crop = image, False
+        else:
+            focus = analysis.held_candidates[0].bounding_box if analysis.held_candidates else analysis.focus_region
+            vlm_img, used_crop = _select_vlm_crop(
+                image, focus, prefer_crop=bool(hand_regions or analysis.held_candidates)
+            )
+        colour = analyze_dominant_colour(image, focus)
         if provider.enabled:
-            vlm_img, used_crop = _select_vlm_crop(image, focus, prefer_crop=bool(hand_regions or analysis.held_candidates))
             vlm_res = provider.answer_visual_question(
                 vlm_img,
                 query,
                 language=language,
-                focus_hint=_with_gloss("Describe the visible colour, pattern, and lighting caveats of the specific requested subject (mention frame vs lens colours if distinct)"),
+                focus_hint=_with_gloss(
+                    "Identify the exact visible colour of the specific requested object (ignoring background table or wall colours); mention distinct frame vs lens colours if relevant"
+                ),
                 used_crop=used_crop,
                 conversation_history=conversation_history,
-                detected_summary=det_summary,
+                detected_summary=None if requested_side is not None else det_summary,
                 quality_notes=merged_quality,
                 detailed=intent.detailed,
                 timeout_seconds=vlm_timeout_seconds,
             )
             if vlm_res is not None:
+                safe_text, is_unc = _guard_vlm(
+                    vlm_res.description,
+                    vlm_res.confidence_band == "uncertain",
+                    fallback_text=colour.localized[language],
+                )
                 return HybridVisualOutcome(
-                    spoken_text=vlm_res.description,
+                    spoken_text=safe_text,
                     query_category="color_appearance",
                     model_used=f"YOLO11n + {vlm_res.model} (Local VLM)",
                     focus_region=focus,
                     hand_regions=hand_boxes,
-                    uncertain=vlm_res.confidence_band == "uncertain",
-                    evidence_source="uncertain" if vlm_res.confidence_band == "uncertain" else "vlm_description",
+                    uncertain=is_unc,
+                    evidence_source="uncertain" if is_unc else "vlm_description",
                     camera_guidance=camera_guidance,
                 )
-        colour = analyze_dominant_colour(image, focus)
         return HybridVisualOutcome(
             spoken_text=colour.localized[language],
             query_category="color_appearance",
@@ -520,14 +546,15 @@ def evaluate_contextual_scene(
                 timeout_seconds=vlm_timeout_seconds,
             )
             if vlm_res is not None:
+                safe_text, is_unc = _guard_vlm(vlm_res.description, vlm_res.confidence_band == "uncertain")
                 return HybridVisualOutcome(
-                    spoken_text=vlm_res.description,
+                    spoken_text=safe_text,
                     query_category="object_location",
                     model_used=f"YOLO11n + {vlm_res.model} (Local VLM)",
                     focus_region=None,
                     hand_regions=hand_boxes,
-                    uncertain=vlm_res.confidence_band == "uncertain",
-                    evidence_source="uncertain" if vlm_res.confidence_band == "uncertain" else "vlm_description",
+                    uncertain=is_unc,
+                    evidence_source="uncertain" if is_unc else "vlm_description",
                     camera_guidance=camera_guidance,
                 )
         text, uncertain = _compose_object_location_response(intent, detections, language)
@@ -559,14 +586,15 @@ def evaluate_contextual_scene(
                 timeout_seconds=vlm_timeout_seconds,
             )
             if vlm_res is not None:
+                safe_text, is_unc = _guard_vlm(vlm_res.description, vlm_res.confidence_band == "uncertain")
                 return HybridVisualOutcome(
-                    spoken_text=vlm_res.description,
+                    spoken_text=safe_text,
                     query_category="temporal_comparison",
                     model_used=f"YOLO11n + {vlm_res.model} (Temporal Context)",
                     focus_region=detections[0].bounding_box if detections else None,
                     hand_regions=hand_boxes,
-                    uncertain=vlm_res.confidence_band == "uncertain",
-                    evidence_source="uncertain" if vlm_res.confidence_band == "uncertain" else "vlm_description",
+                    uncertain=is_unc,
+                    evidence_source="uncertain" if is_unc else "vlm_description",
                     camera_guidance=camera_guidance,
                 )
         text, uncertain = _compose_temporal_response(detections, previous_objects or [], language)

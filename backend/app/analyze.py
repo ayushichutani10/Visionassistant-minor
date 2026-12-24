@@ -128,7 +128,7 @@ def analyze(
     language: Annotated[str | None, Form(description="Preferred response language")] = None,
     ocr_languages: Annotated[str | None, Form(description="Comma-separated document OCR languages")] = None,
 ) -> AnalyzeResponse | QueryGuidanceResponse:
-    routing = plan_route(mode, query)
+    routing = plan_route(mode, query, rule_version="a22")
     inferred = inferred_language(routing.language)
     header_lang = parse_accept_language(request.headers.get("accept-language"))
     request.state.response_language = inferred if routing.language in {"hi", "hinglish", "ta", "tanglish"} else header_lang

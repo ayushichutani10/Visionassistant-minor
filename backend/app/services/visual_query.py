@@ -88,13 +88,14 @@ _HELD_PATTERNS = re.compile(
 _COLOR_PATTERNS = re.compile(
     r"\b(?:what colou?rs?|which colou?r|colou?r of (?:this|the|it)|is (?:this|it) (?:red|blue|green|black|white|yellow|brown|pink|purple|orange|grey|gray)|"
     r"do these match|do they match)\b|"
-    r"(?:iska|yeh|ye|is|kis) rang|कौन सा रंग|किस रंग|रंग क्या है|என்ன நிறம்|enna colou?r",
+    r"(?:iska|yeh|ye|is|kis|kaun ?se) (?:rang|colou?r)|कौन सा रंग|कौन से रंग|किस रंग|रंग क्या है|என்ன நிறம்|எந்த நிறம்|enna (?:colou?r|niram)",
     re.I,
 )
 
 _COUNTING_PATTERNS = re.compile(
     r"\b(?:how many|count (?:the )?[a-z]+|number of [a-z]+)\b|"
-    r"(?:कितने|कितनी|kitne|kitni)\b|(?:எத்தனை|eththanai)\b",
+    r"(?:कितने|कितनी|kitne|kitni)(?!\s*(?:रुपये|रुपए|रुपया|पैसे|rupaye|rupay|rupe|paise|paisa))(?=\s|$)|"
+    r"(?:எத்தனை|eththanai|ethana)(?!\s*(?:ரூபாய்|rooba|roobai|ruba|rupees?))(?=\s|$)",
     re.I,
 )
 
@@ -123,17 +124,17 @@ _TEMPORAL_PATTERNS = re.compile(
 )
 
 _PRODUCT_PATTERNS = re.compile(
-    r"\b(?:product name|what product|ingredients?|instructions?|directions?|mrp|price|brand)\b|"
-    r"सामग्री|निर्देश|कीमत|உள்ளடக்கம்|பயன்படுத்தும் முறை|விலை",
+    r"\b(?:product name|what product|which product|medicine name|what medicine|ingredients?|instructions?|directions?|mrp|price|brand|total amount|bill total|grand total)\b|"
+    r"सामग्री|निर्देश|कीमत|कुल राशि|दवाई का नाम|दवा का नाम|உள்ளடக்கம்|பயன்படுத்தும் முறை|விலை|மொத்தத்? தொகை|மருந்தின் பெயர்",
     re.I,
 )
 
 _OCR_PATTERNS = re.compile(
-    r"\b(?:what(?: is|'s| s) (?:written|printed)|read (?:this|it|the |everything|aloud|label|sign|bottle)|"
-    r"can you read\b|"
-    r"written on (?:its|the|this) (?:side|bottle|label|packet|box|object|appliance)|ocr|scan text)\b|"
-    r"क्या लिखा है|kya likha hai|ispe kya likha|is par kya likha|side (?:par|pe|mein) kya likha|"
-    r"என்ன எழுதி|படியுங்கள்|படி|ezhudhi|ezhuthi",
+    r"\b(?:what(?: is|'s| s) (?:written|printed)|read (?:this|it|the |everything|only |aloud|label|sign|bottle|bill|receipt|document)|"
+    r"can you read\b|summari[sz]e (?:this|the|that) (?:receipt|document|bill|page|label|menu|letter|text|packet|package|sign)|"
+    r"written on (?:its|the|this) (?:side|bottle|label|packet|box|object|appliance|bill|receipt)|ocr|scan text)\b|"
+    r"क्या लिखा है|kya likha hai|ispe kya likha|is par kya likha|side (?:par|pe|mein) kya likha|बिल पर|रसीद पर|सारांश|"
+    r"என்ன எழுதி|படியுங்கள்|படி|ezhudhi|ezhuthi|eluthi|சுருக்கம்",
     re.I,
 )
 
@@ -238,15 +239,21 @@ def multilingual_visual_gloss(query: str, language: str) -> str | None:
         return None
 
     hints: list[str] = []
-    if re.search(r"हाथ|haath|கையில்|kaiyil", low):
+    if re.search(r"हाथ|haath|கையில்|kaiyil|kaiyila|kaila", low):
         hints.append("focus on the object held in the user's hand (ignore the person behind it)")
-    if re.search(r"बाईं|bain|left|இடது|idathu", low):
-        hints.append("identify the object on the LEFT side of the image")
-    elif re.search(r"दाईं|dain|right|வலது|valathu", low):
-        hints.append("identify the object on the RIGHT side of the image")
-    if re.search(r"रंग|rang|colour|color|நிறம்", low):
-        hints.append("state the visible colour(s) of the requested object")
-    if re.search(r"लिखा|likha|எழுதி|ezhuthi|read|पढ़ो|படி", low):
+    if re.search(r"बाईं|बाएँ|bain|baayin|left|இடது|idathu", low):
+        hints.append("look specifically at the object on the FAR LEFT side of the full image")
+    elif re.search(r"दाईं|दाएँ|dain|daayin|right|வலது|valathu", low):
+        hints.append("look specifically at the object on the FAR RIGHT side of the full image")
+    elif re.search(r"बीच|मध्य|beech|middle|center|centre|நடுவில்", low):
+        hints.append("look specifically at the object in the MIDDLE/CENTER of the full image")
+    if re.search(r"रंग|rang|colour|color|நிறம்|niram", low):
+        hints.append("state the exact visible colour of that specific object")
+        if language == "hi":
+            hints.append("use exact Hindi colour words: red=लाल, blue=नीला, green=हरा, yellow=पीला, black=काला, white=सफ़ेद, brown=भूरा, orange=नारंगी")
+        elif language == "ta":
+            hints.append("use exact Tamil colour words: red=சிவப்பு, blue=நீலம், green=பச்சை, yellow=மஞ்சள், black=கருப்பு, white=வெள்ளை, brown=பழுப்பு, orange=ஆரஞ்சு")
+    if re.search(r"लिखा|likha|எழுதி|ezhuthi|ezhudhi|read|पढ़ो|படி", low):
         hints.append("read the visible printed text accurately")
     if re.search(r"दाग|daag|கறை|टूटा|tuta|toota|உடைந்த", low):
         hints.append("check carefully for any visible stain, crack, or damage")
@@ -257,7 +264,7 @@ def multilingual_visual_gloss(query: str, language: str) -> str | None:
     if not hints:
         hints.append("describe the main visible objects and scene accurately")
 
-    target_name = {"hi": "natural Hindi (Devanagari)", "ta": "natural Tamil (Tamil script)"}.get(language, "concise English")
+    target_name = {"hi": "clear, natural Hindi (Devanagari)", "ta": "clear, natural Tamil (Tamil script)"}.get(language, "concise English")
     return f"Grounded visual task: {'; '.join(hints)}. Answer in {target_name} using accurate everyday object names."
 
 
@@ -328,6 +335,16 @@ def classify_visual_query(query: str | None) -> VisualQueryIntent:
     if _TEMPORAL_PATTERNS.search(text):
         return VisualQueryIntent(category="temporal_comparison", requires_fresh_frame=True, refers_to_active_subject=True, frame_policy="frame_comparison", detailed=detailed)
 
+    # Check document/OCR reading before generic counting/colour so queries like
+    # "इस बिल पर कुल राशि कितनी है?" or "What is the total amount on this bill?"
+    # always route to structured OCR instead of object counting!
+    if _PRODUCT_PATTERNS.search(text):
+        return VisualQueryIntent(category="product_identification", requires_fresh_frame=not earlier_ref, refers_to_active_subject=refers_active, frame_policy=default_policy, detailed=detailed)
+
+    if _OCR_PATTERNS.search(text):
+        explicit_previous = earlier_ref or bool(re.search(r"\b(?:previous|again|earlier|repeat)\b", text, re.I))
+        return VisualQueryIntent(category="ocr_text", requires_fresh_frame=not explicit_previous, refers_to_active_subject=refers_active, frame_policy="earlier_image" if explicit_previous else "fresh_frame", detailed=detailed)
+
     if _COLOR_PATTERNS.search(text):
         explicit_previous = earlier_ref or bool(re.search(r"\b(?:previous|earlier)\b", text, re.I))
         return VisualQueryIntent(category="color_appearance", requires_fresh_frame=not explicit_previous, refers_to_active_subject=refers_active, frame_policy="earlier_image" if explicit_previous else "fresh_frame", detailed=detailed)
@@ -351,13 +368,6 @@ def classify_visual_query(query: str | None) -> VisualQueryIntent:
             frame_policy=default_policy,
             detailed=detailed,
         )
-
-    if _PRODUCT_PATTERNS.search(text):
-        return VisualQueryIntent(category="product_identification", requires_fresh_frame=not earlier_ref, refers_to_active_subject=refers_active, frame_policy=default_policy, detailed=detailed)
-
-    if _OCR_PATTERNS.search(text):
-        explicit_previous = earlier_ref or bool(re.search(r"\b(?:previous|again|earlier|repeat)\b", text, re.I))
-        return VisualQueryIntent(category="ocr_text", requires_fresh_frame=not explicit_previous, refers_to_active_subject=refers_active, frame_policy="earlier_image" if explicit_previous else "fresh_frame", detailed=detailed)
 
     if _REFERENCED_PATTERNS.search(text):
         return VisualQueryIntent(category="referenced_object", requires_fresh_frame=not earlier_ref, refers_to_active_subject=refers_active, frame_policy=default_policy, detailed=detailed)

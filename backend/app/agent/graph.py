@@ -13,6 +13,7 @@ from langsmith import tracing_context
 from ..language import Language, inferred_language
 from ..schemas import RoutingMetadata
 from ..services import detection, ocr
+from ..services.document_understanding import classify_reading_mode
 from ..services.hybrid_visual import evaluate_contextual_scene
 from ..services.product_ocr import requested_product_section
 from ..services.query_intents import plan_route
@@ -128,7 +129,8 @@ async def _plan(state: State, runtime: Runtime[Turn]):
     turn = runtime.context
     settings = turn.settings.model_copy(update={"provider": "deterministic"}) if state["local"] else turn.settings
     proposal = await plan_request(turn.request, settings, allowed_tools=EXECUTABLE_TOOLS,
-                                  provider=turn.provider, deadline=turn.deadline, paired_requests=True)
+                                  provider=turn.provider, deadline=turn.deadline, paired_requests=True,
+                                  rule_version="a22")
     return {"proposal": proposal}
 
 
@@ -216,7 +218,11 @@ async def _compose(state: State, runtime: Runtime[Turn]):
             and state.get("goal") == "read_text"
             and pil_img is not None
             and turn.request.query.strip()
-            and (load_vlm_provider().enabled or requested_product_section(turn.request.query) is not None)
+            and (
+                load_vlm_provider().enabled
+                or requested_product_section(turn.request.query) is not None
+                or classify_reading_mode(turn.request.query) != "read_all"
+            )
         ):
             base_text = ocr_obs.data.text or ""
             confs = [r.confidence for r in ocr_obs.data.regions] or [0.0]
@@ -325,7 +331,7 @@ async def _run_agent(request: PlannerContext, image: TrustedImageContext | None,
         request = PlannerContext.model_validate({**request.model_dump(warnings=False),
                                                  "image_available": owned is not None or bool(saved),
                                                  "approved_cloud_query": request.approved_cloud_query})
-        route = plan_route(request.mode, request.query)
+        route = plan_route(request.mode, request.query, rule_version="a22")
         language = request.language or inferred_language(route.language)
         if settings is None:
             settings = AgentSettings()

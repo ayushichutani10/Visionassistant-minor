@@ -28,7 +28,9 @@ from .document_understanding import (
     extract_structured_document,
     format_structured_reading_reply,
     preprocess_document_crop,
+    preprocess_inverted_document,
 )
+from .grounding_guard import validate_vlm_answer
 from .hand_localization import detect_hand_regions, select_held_object_candidates
 from .image_quality import assess_image_quality
 from .preprocessing import PreprocessedImage
@@ -212,18 +214,24 @@ def read_targeted_label(
                 uncertain=False,
             )
 
-    # 2. Targeted foreground/hand crop + adaptive deskew/threshold + contrast + 90°/270° rotated OCR retry.
+    # 2. Targeted foreground/hand crop + adaptive deskew/threshold + inverted + 90°/180°/270° rotated OCR retry.
     crop_img = _crop_box(image, focus_box) if focus_box is not None else None
     if len(best_text) < 8 or best_conf < 0.58:
         candidates: list[tuple[Image.Image, bool, str]] = []
         if crop_img is not None:
             candidates.append((enhance_for_ocr(crop_img), True, "Tesseract OCR (Targeted Crop)"))
             candidates.append((preprocess_document_crop(crop_img), True, "Tesseract OCR (Adaptive Deskew Crop)"))
+            candidates.append((preprocess_inverted_document(crop_img), True, "Tesseract OCR (Inverted Contrast Crop)"))
             candidates.append((enhance_for_ocr(crop_img.rotate(90, expand=True)), True, "Tesseract OCR (Rotated Crop)"))
+            candidates.append((enhance_for_ocr(crop_img.rotate(180, expand=True)), True, "Tesseract OCR (Rotated Crop)"))
             candidates.append((enhance_for_ocr(crop_img.rotate(270, expand=True)), True, "Tesseract OCR (Rotated Crop)"))
         else:
             candidates.append((enhance_for_ocr(image), False, "Tesseract OCR (Enhanced)"))
             candidates.append((preprocess_document_crop(image), False, "Tesseract OCR (Adaptive Deskew)"))
+            candidates.append((preprocess_inverted_document(image), False, "Tesseract OCR (Inverted Contrast)"))
+            candidates.append((enhance_for_ocr(image.rotate(90, expand=True)), False, "Tesseract OCR (Rotated)"))
+            candidates.append((enhance_for_ocr(image.rotate(180, expand=True)), False, "Tesseract OCR (Rotated)"))
+            candidates.append((enhance_for_ocr(image.rotate(270, expand=True)), False, "Tesseract OCR (Rotated)"))
 
         for cand_img, is_crop, label in candidates:
             try:
@@ -238,8 +246,21 @@ def read_targeted_label(
                 if len(best_text) >= 18 and best_conf >= 0.65:
                     break
 
-    # If enhanced/cropped OCR extracted strong readable text, check requested product section first.
+    # If enhanced/cropped/rotated OCR extracted strong readable text, check structured document & product section first.
     if len(best_text) >= 6 and best_conf >= 0.50:
+        doc_info = extract_structured_document(best_text, query, ocr_confidence=best_conf)
+        structured_reply = format_structured_reading_reply(doc_info, query, language)
+        if structured_reply is not None:
+            return TargetedReadingOutcome(
+                spoken_text=structured_reply,
+                verbatim_ocr_text=best_text,
+                evidence_source="ocr_text",
+                model_used=f"{model_used} ({doc_info.document_kind})",
+                focus_region=focus_box,
+                used_crop=used_crop,
+                guidance=None,
+                uncertain=best_conf < 0.65,
+            )
         sec = extract_product_section(best_text, query)
         if sec is not None:
             if sec.found:
@@ -266,18 +287,36 @@ def read_targeted_label(
                 uncertain=best_conf < 0.65,
             )
 
-    # 3. OCR + Local VLM Evidence Fusion for curved/glossy/small-font labels when Tesseract alone struggles.
+    # 3. Quality check before VLM: never hallucinate text on severely blurred/unreadable labels.
     iq = assess_image_quality(image, detections or [], mirrored=mirrored)
     guidance = iq.guidance(language)
     merged_notes = tuple(dict.fromkeys((*quality_notes, *iq.warnings)))
 
+    if not best_text and 0.0 < iq.laplacian_variance < 8.0 and iq.mean_brightness >= 22.0:
+        blur_msg = {
+            "hi": "लेबल बहुत धुंधला है, इसलिए इसे स्पष्ट पढ़ा नहीं जा सकता। कृपया कैमरा स्थिर रखें और थोड़ा पास लाएँ।",
+            "ta": "லேபிள் மிகவும் மங்கலாக இருப்பதால் தெளிவாகப் படிக்க முடியவில்லை. கேமராவை நிலையாகப் பிடித்து சற்று அருகில் கொண்டு வாருங்கள்.",
+            "en": "The label is too blurry to read clearly. Please hold the camera steady and bring it slightly closer.",
+        }[language]
+        return TargetedReadingOutcome(
+            spoken_text=blur_msg,
+            verbatim_ocr_text=None,
+            evidence_source="uncertain",
+            model_used="Image Quality Guard (Blur)",
+            focus_region=focus_box,
+            used_crop=used_crop,
+            guidance=guidance or blur_msg,
+            uncertain=True,
+        )
+
+    # 4. OCR + Local VLM Evidence Fusion for curved/glossy/small-font labels when Tesseract alone struggles.
     provider = load_vlm_provider()
     if provider.enabled:
         vlm_img = crop_img if crop_img is not None else image
         gloss = multilingual_visual_gloss(query, language)
         focus_hint = (
             "Read ONLY clearly visible printed text on the bottle, package, sign, or label to answer the user's question. "
-            "Never invent unreadable text, ingredients, or expiry dates. "
+            "Never invent unreadable text, ingredients, prices, or expiry dates. "
             "If the text is turned away, blurred, glaring, or too small to read reliably, say so honestly and advise how to rotate or move it closer."
         )
         if gloss:
@@ -292,11 +331,20 @@ def read_targeted_label(
             ocr_text=best_text or None,
             quality_notes=merged_notes,
             timeout_seconds=vlm_timeout_seconds,
+            high_detail_ocr=True,
         )
         if vlm_res is not None and vlm_res.description.strip():
-            is_unc = vlm_res.confidence_band == "uncertain"
+            guarded = validate_vlm_answer(
+                vlm_res.description.strip(),
+                query,
+                language,
+                mean_brightness=iq.mean_brightness,
+                laplacian_variance=iq.laplacian_variance,
+                fallback_text=best_text or None,
+            )
+            is_unc = (vlm_res.confidence_band == "uncertain") or guarded.uncertain
             return TargetedReadingOutcome(
-                spoken_text=vlm_res.description.strip(),
+                spoken_text=guarded.text,
                 verbatim_ocr_text=best_text or None,
                 evidence_source="uncertain" if is_unc else "vlm_label_reading",
                 model_used=f"Tesseract OCR + {vlm_res.model} (Label Fusion)",

@@ -2,7 +2,7 @@
 
 import re
 
-from ...services.query_intents import plan_route
+from ...services.query_intents import RuleVersion, plan_route
 from ...services.visual_query import classify_visual_query, is_open_visual_question
 from ...services.vlm_provider import load_vlm_provider
 from ..schemas import (
@@ -17,22 +17,23 @@ GOALS = {"detection": "describe_scene", "ocr": "read_text",
 
 
 class DeterministicPlanner:
-    def __init__(self, *, paired_requests: bool = False):
+    def __init__(self, *, paired_requests: bool = False, rule_version: RuleVersion = "g2.2"):
         self.paired_requests = paired_requests
+        self.rule_version: RuleVersion = rule_version
 
     async def plan(
         self, planner_context: PlannerContext, allowed_tools: tuple[ToolIdentifier, ...], deadline: float
     ) -> PlanResult:
         if remaining_time(deadline) == 0:
             return PlanResult(status="timeout", provider="deterministic", error_code="provider_timeout")
-        decision = plan_route(planner_context.mode, planner_context.query)
+        decision = plan_route(planner_context.mode, planner_context.query, rule_version=self.rule_version)
         service = decision.selected_service
         paired = False
         if self.paired_requests and decision.reason == "conflicting_intents":
             # Only two explicit, additive clauses. Alternatives still need clarification.
             clauses = re.split(r"\s+(?:and then|and|और|மற்றும்)\s+", planner_context.query, flags=re.I)
             if len(clauses) == 2:
-                routes = [plan_route("auto", clause) for clause in clauses]
+                routes = [plan_route("auto", clause, rule_version=self.rule_version) for clause in clauses]
                 services = {route.selected_service for route in routes}
                 if services in ({"ocr", "expiry"}, {"ocr", "detection"}):
                     paired = True

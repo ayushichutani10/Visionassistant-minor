@@ -32,16 +32,16 @@ _IDENTIFY_PRODUCT_RE = re.compile(
     re.I,
 )
 _EXTRACT_SPECIFIC_RE = re.compile(
-    r"\b(?:total|amount|bill|price|mrp|cost|ingredients?|directions?|instructions?|dosage|"
+    r"\b(?:total|amount|bill|price|mrp|cost|ingredients?|directions?|instructions?|dosage|medicine name|what medicine|"
     r"mfg|manufactured|manufacturing date|packed on|expir|best before|use by|phone|email|heading|title)\b|"
-    r"कुल|कीमत|सामग्री|निर्देश|तारीख|மொத்தம்|விலை|உள்ளடக்கம்|பயன்படுத்தும்",
+    r"कुल|राशि|कीमत|एमआरपी|सामग्री|निर्देश|तारीख|दवाई का नाम|दवा का नाम|மொத்தம்|விலை|உள்ளடக்கம்|பயன்படுத்தும்|மருந்தின் பெயர்",
     re.I,
 )
 
 _MFG_RE = re.compile(r"(?:mfg|mfd|manufactured|pkd|packed)\s*(?:date|on)?\s*[:.\-]?\s*([0-9]{1,2}[/\-.][0-9]{2,4}|[A-Za-z]{3,9}\s+[0-9]{2,4})", re.I)
 _EXP_RE = re.compile(r"(?:exp|expiry|best before|use by)\s*(?:date)?\s*[:.\-]?\s*([0-9]{1,2}[/\-.][0-9]{2,4}|[A-Za-z]{3,9}\s+[0-9]{2,4})", re.I)
-_PRICE_RE = re.compile(r"(?:mrp|m\.r\.p\.?|price|rs\.?|inr|₹|\$)\s*[:.\-]?\s*([0-9]+(?:[.,][0-9]{1,2})?)", re.I)
-_TOTAL_RE = re.compile(r"(?:grand\s+total|net\s+total|total\s*(?:amount|due|payable)?)\s*[:.\-]?\s*(?:rs\.?|inr|₹|\$)?\s*([0-9]+(?:[.,][0-9]{1,2})?)", re.I)
+_PRICE_RE = re.compile(r"(?:mrp|m\.r\.p\.?|price|rs\.?|inr|₹|\$)\s*[:.\-]?\s*(?:rs\.?|inr|₹|\$)?\s*([0-9]+(?:[.,][0-9]{1,2})?)", re.I)
+_TOTAL_RE = re.compile(r"(?:grand\s+total|net\s+total|net\s+amount|bill\s+total|total\s*(?:amount|due|payable)?)\s*[:.\-]?\s*(?:rs\.?|inr|₹|\$)?\s*([0-9]+(?:[.,][0-9]{1,2})?)", re.I)
 
 
 @dataclass(frozen=True)
@@ -56,12 +56,14 @@ class StructuredDocumentInfo:
     summary_lines: tuple[str, ...]
     verbatim_text: str
     uncertainty_notes: tuple[str, ...]
+    medicine_name: str | None = None
 
     def to_metadata(self) -> dict:
         return {
             "reading_mode": self.reading_mode,
             "document_kind": self.document_kind,
             "headings": list(self.headings),
+            "medicine_name": self.medicine_name,
             "manufacturing_date": self.manufacturing_date,
             "expiry_date": self.expiry_date,
             "prices": list(self.prices),
@@ -120,6 +122,29 @@ def preprocess_document_crop(image: Image.Image) -> Image.Image:
     return Image.fromarray(blended).convert("RGB")
 
 
+def preprocess_inverted_document(image: Image.Image) -> Image.Image:
+    """Invert and enhance contrast for light-on-dark signs, screens, and dark-theme menus."""
+    arr = np.asarray(image.convert("RGB"))
+    gray = cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY)
+    inv = cv2.bitwise_not(gray)
+    clahe = cv2.createCLAHE(clipLimit=2.5, tileGridSize=(8, 8))
+    enhanced = clahe.apply(inv)
+    return Image.fromarray(enhanced).convert("RGB")
+
+
+def _extract_medicine_name(lines: list[str], doc_kind: DocumentKind) -> str | None:
+    if doc_kind != "medicine":
+        return None
+    skip_prefixes = ("ingredients", "directions", "dosage", "mrp", "mfg", "exp", "best before", "batch", "store ")
+    for ln in lines[:4]:
+        low = ln.lower()
+        if any(low.startswith(p) for p in skip_prefixes):
+            continue
+        if len(ln) >= 3:
+            return ln
+    return lines[0] if lines else None
+
+
 def _detect_document_kind(text: str) -> DocumentKind:
     low = text.lower()
     if any(k in low for k in ("total", "subtotal", "tax", "gst", "invoice", "receipt", "bill")):
@@ -174,6 +199,7 @@ def extract_structured_document(
     if doc_kind == "medicine":
         notes.append("Verify medicine names and dosages independently with a pharmacist or clinician.")
 
+    med_name = _extract_medicine_name(lines, doc_kind)
     return StructuredDocumentInfo(
         reading_mode=mode,
         document_kind=doc_kind,
@@ -185,11 +211,12 @@ def extract_structured_document(
         summary_lines=summary_lines,
         verbatim_text=joined,
         uncertainty_notes=tuple(notes),
+        medicine_name=med_name,
     )
 
 
 def format_structured_reading_reply(info: StructuredDocumentInfo, query: str | None, language: Language = "en") -> str | None:
-    """Format concise, strictly verbatim answers for summarize/total/mfg/product reading queries."""
+    """Format concise, strictly verbatim answers for summarize/total/price/mfg/medicine/product reading queries."""
     q = (query or "").lower()
     if not info.verbatim_text:
         return None
@@ -197,12 +224,21 @@ def format_structured_reading_reply(info: StructuredDocumentInfo, query: str | N
     if info.reading_mode == "summarize" and info.summary_lines:
         body = " | ".join(info.summary_lines[:4])
         if language == "hi":
-            return f"मुख्य जानकारी ({info.document_kind}): {body}"
-        if language == "ta":
-            return f"முக்கிய விவரங்கள் ({info.document_kind}): {body}"
-        return f"Key details from this {info.document_kind.replace('_', ' ')}: {body}"
+            reply = f"मुख्य जानकारी ({info.document_kind}): {body}"
+        elif language == "ta":
+            reply = f"முக்கிய விவரங்கள் ({info.document_kind}): {body}"
+        else:
+            reply = f"Key details from this {info.document_kind.replace('_', ' ')}: {body}"
+        if info.document_kind == "medicine":
+            caveat = {
+                "hi": " कृपया दवा और खुराक की पुष्टि डॉक्टर या फार्मासिस्ट से करें।",
+                "ta": " மருந்து மற்றும் அளவை மருத்துவர் அல்லது மருந்தாளரிடம் உறுதிப்படுத்தவும்.",
+                "en": " Please verify medicine details and dosage with a pharmacist or doctor.",
+            }[language]
+            reply += caveat
+        return reply
 
-    if re.search(r"\b(?:total|bill amount|amount due|कुल|மொத்தம்)\b", q):
+    if re.search(r"\b(?:total|bill amount|amount due|bill total|grand total)\b|कुल|राशि|टोटल|மொத்த", q):
         if info.total_amount:
             if language == "hi":
                 return f"रसीद पर कुल राशि {info.total_amount} लिखी है।"
@@ -215,7 +251,26 @@ def format_structured_reading_reply(info: StructuredDocumentInfo, query: str | N
             return "மொத்தத் தொகை தெளிவாகத் தெரியவில்லை. ரசீதின் கீழ்பகுதியைக் காட்டுங்கள்."
         return "I could not clearly read a total amount on this view. Please show the bottom section of the receipt."
 
-    if re.search(r"\b(?:mfg|manufactur|packed date|निर्माण)\b", q):
+    if re.search(r"\b(?:medicine name|what medicine|which medicine)\b|दवाई का नाम|दवा का नाम|மருந்தின் பெயர்", q):
+        if info.medicine_name:
+            if language == "hi":
+                return f"पैकेट पर दवा का नाम {info.medicine_name} लिखा है। कृपया खुराक और उपयोग की पुष्टि डॉक्टर या फार्मासिस्ट से करें।"
+            if language == "ta":
+                return f"பாக்கெட்டில் மருந்தின் பெயர் {info.medicine_name} என உள்ளது. அளவு மற்றும் பயன்பாட்டை மருத்துவர் அல்லது மருந்தாளரிடம் உறுதிப்படுத்தவும்."
+            return f"The printed medicine label reads {info.medicine_name}. Please verify the medicine and dosage with a pharmacist or doctor."
+        return None
+
+    if re.search(r"\b(?:read only the price|only the price|mrp|price)\b|कीमत|एमआरपी|விலை", q):
+        if info.prices:
+            joined_prices = ", ".join(info.prices[:3])
+            if language == "hi":
+                return f"पैकेट पर लिखी कीमत {joined_prices} है।"
+            if language == "ta":
+                return f"எழுதப்பட்டுள்ள விலை {joined_prices} ஆகும்."
+            return f"The printed price reads {joined_prices}."
+        return None
+
+    if re.search(r"\b(?:mfg|manufactur|packed date)\b|निर्माण|தயாரிப்பு", q):
         if info.manufacturing_date:
             if language == "hi":
                 return f"निर्माण तिथि {info.manufacturing_date} लिखी है।"
@@ -223,5 +278,13 @@ def format_structured_reading_reply(info: StructuredDocumentInfo, query: str | N
                 return f"தயாரிப்பு தேதி {info.manufacturing_date} என உள்ளது."
             return f"The printed manufacturing date reads {info.manufacturing_date}."
         return "I could not find a clear manufacturing date on this side. Try rotating the package slightly."
+
+    if info.reading_mode == "identify_product" and info.headings:
+        head = info.headings[0]
+        if language == "hi":
+            return f"लेबल पर मुख्य नाम {head} लिखा है।"
+        if language == "ta":
+            return f"லேபிளில் முக்கிய பெயர் {head} என எழுதப்பட்டுள்ளது."
+        return f"The main printed product title reads {head}."
 
     return None
