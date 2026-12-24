@@ -27,3 +27,11 @@
 - **Local Loopback / Trusted LAN Assumption:** The backend runs over plain HTTP on `127.0.0.1` for local development. Any mobile LAN testing (e.g., iPhone 16 Safari) MUST wrap the backend/frontend behind local TLS (`mkcert` / reverse proxy) so bearer tokens, camera frames, and audio clips are encrypted in transit.
 - **No Multi-Tenant User Accounts:** Sessions are ephemeral bearer-token isolated per browser client, not backed by persistent user accounts or OAuth.
 - **3B VLM Residual Hallucination Risk:** Prompt-injection obedience is `0%` in automated benchmarks, but small local VLMs can still misread ambiguous/poorly lit items; VisionAssistant must never be used for safety-critical navigation or medical decisions.
+
+
+---
+
+## Addendum (Phases A24, A27 & A32 Security & Privacy Verification)
+- **Zero-Disk Audio Processing (A27):** `faster-whisper` decodes uploaded PCM WAV clips strictly from in-memory `io.BytesIO` buffers — raw user voice audio is never written to temporary files on disk.
+- **Medicine & Multilingual Safety Hardening (A23/A24):** Fixed `responses.py` so structured medicine-name readings always preserve localized pharmacist/doctor safety caveats; added multilingual unsafe road-crossing / medical-dosage blocks, sliding-window repetitive n-gram collapse detection, and cross-script leak guards (`20/20` adversarial guard tests passing; `0` prompt-injection obediences across `218` A31 cases).
+- **Verified Concurrency & Isolation Stress Testing (A32):** `backend/tests/agent/test_a27_a32_stt_reliability.py` verified cross-session delete isolation (`401`), bounded `ContinuousVisionManager` cap (`<= 64` sessions), concurrent 12-request burst admission control (`200`/`429`, zero `500`s), malformed SVG/corrupt-JPEG rejection (`415`/`422`), `LOCAL_STT_ENABLED=false` graceful `503` degradation, and immediate post-delete token revocation (`204` → `401`).

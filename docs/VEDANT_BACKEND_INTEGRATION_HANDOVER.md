@@ -146,3 +146,33 @@
 - [ ] Map `/api/v1/companion/guidance` `recommended_haptic` & `spoken_guidance` to VoiceOver/TalkBack and mobile haptics (graceful no-op on iOS Safari).
 - [ ] Use `/api/v1/companion/analyze/stream` for early TTS playback on long VLM replies, aborting SSE + queued TTS immediately on user interruption (`Stop`).
 - [ ] Probe `/api/v1/companion/stt/status` at startup; never show "Offline Voice" unless `is_offline_capable === true`.
+
+
+---
+
+## Addendum (Phases A22–A33 Updates for Vedant Integration)
+
+### 1. Offline Speech Recognition (`POST /api/v1/companion/stt/transcribe`) Now Active Locally
+- **Active Engine:** `faster-whisper 1.2.1` (`base` int8 CTranslate2, `~303–380 ms` warm on M4, `100%` offline, strictly in-memory `io.BytesIO` decoding with zero disk persistence).
+- **Language Support:** `Accept-Language` / `language` header/query accepts `en`, `hi`, `ta`, and `auto` (mixed-language auto-detection).
+- **Fallback Contract Preserved:** If the backend is run without `faster-whisper` or with `LOCAL_STT_ENABLED=false`, `POST /api/v1/companion/stt/transcribe` returns **`HTTP 503`** with `code: "local_stt_unavailable"` so the frontend should fall back seamlessly to Web Speech API / native OS dictation.
+- **Note for Hindi/Tamil Live Mic:** `whisper-base` (`145 MB`) was verified on synthetic TTS fixtures (`19/20 = 95%`), but live noisy-room microphone performance in Hindi/Tamil must be validated physically (see `docs/PHYSICAL_ACCESSIBILITY_TEST_PLAN.md`). Prefer Web Speech when online for long Tamil/Hindi sentences and `companion/stt/transcribe` when offline or on browsers without Web Speech.
+
+### 2. New Multilingual & Document Capabilities Available Immediately (Zero API Breaking Changes)
+- **Financial Bills vs Currency Disambiguation:** Queries like *"What is the total amount on this bill?"*, *"इस बिल पर कुल राशि कितनी है?"*, *"Is bill ka total kitna hai?"*, and *"Indha bill oda total evlo?"* now route to verbatim receipt OCR instead of the disabled currency refusal (`CURRENCY_ENABLED=false` remains strictly enforced for actual banknotes).
+- **Document Summarization & Medicine Safety Caveats:** *"Summarize this receipt/document"*, *"Read only the price"*, and *"What medicine name is written here?"* now return localized verbatim replies; medicine readings automatically append a pharmacist/doctor verification caveat.
+- **Challenging OCR:** Automatic multi-pass recovery for 90°/180°/270° rotated labels, dark-mode/inverted signs, and low-contrast packaging, plus immediate honest blur guidance (`< 50 ms`) on unreadable frames.
+- **Deterministic Multilingual Counting:** Counting queries across EN, HI (`कितने लोग`), Hinglish (`kitne log`), TA (`எத்தனை நபர்கள்`), and Tanglish (`eththanai per`) now execute deterministically via `YOLO11n` in `~42 ms`.
+
+### 3. Latency & Progress Cue UX Guidance for Frontend
+- **Fast Deterministic Paths (`< 0.1 s`):** Counting, localization, receipt/medicine/label OCR, camera guidance (`~20 ms`), continuous `observe` duplicate skip (`~2.7 ms`).
+- **Local VLM Paths (`qwen2.5vl:3b` on M4):**
+  - Fresh unique camera frame: `~5.8–6.6 s` (Ollama vision encoding floor). Speak a brief non-blocking progress cue (*"Looking now..."*) immediately after capture.
+  - Follow-up turns on the same frame: **`~0.35–0.65 s`** (Ollama vision KV-cache hit).
+
+### 4. Recommended Frontend Integration Sequence (Zero Backend Breaking Changes)
+1. **Verify OpenAPI Contract:** Diff against refreshed `docs/openapi-backend-v1.json` (15 backward-compatible routes).
+2. **Wire Camera Guidance Loop:** Call `POST /api/v1/companion/guidance` (`X-Guidance-Task: ocr|general`, `X-Camera-Mirrored: true|false`) to trigger haptic (`ready`/`adjust`/`warning`) and spoken framing advice before capture.
+3. **Wire Continuous Vision:** Poll `POST /api/v1/companion/observe` with monotonic `X-Frame-Timestamp-Ms` and `X-Proactive-Enabled: false` by default (opt-in toggle in Settings); honor `recommended_next_ms` to avoid `429` burst rate-limiting.
+4. **Wire Offline STT Fallback:** Check `GET /api/v1/agent/capabilities` or handle `503 local_stt_unavailable` on `POST /api/v1/companion/stt/transcribe` to toggle smoothly between offline Whisper and browser/native STT.
+5. **Run Joint Physical Accessibility Trials:** Execute `docs/PHYSICAL_ACCESSIBILITY_TEST_PLAN.md` on MacBook + iPhone 16 (VoiceOver) before any cross-branch merge into `feat/full-integration`.

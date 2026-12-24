@@ -54,3 +54,13 @@ PYTHON_DOTENV_DISABLED=1 PYTHONDONTWRITEBYTECODE=1 AGENT_ENABLED=false MODEL_WAR
 - **Single-Worker Process Model:** Always run `--workers 1` on Apple Silicon to respect `_VLM_SEMAPHORE(1)` and native `tesserocr`/`YOLO11n` memory bounds.
 - **TLS Termination:** Required before exposing the API to mobile devices on LAN (use `mkcert` + local Caddy/nginx TLS proxy; never send bearer tokens or camera frames over unencrypted Wi-Fi).
 - **No Public Deployment Performed:** Per sprint safety constraints, no external cloud resources were purchased or deployed.
+
+
+---
+
+## Addendum (Phase A27 & A32 Offline STT & Production Controls)
+- **Offline STT Environment Variables:**
+  - `LOCAL_STT_ENABLED=true` (default outside pytest; set `false` to disable offline Whisper and return structured `HTTP 503 local_stt_unavailable` for browser Web Speech fallback).
+  - `LOCAL_STT_OFFLINE_ONLY=true` (recommended in air-gapped/offline mode once `faster-whisper` `base` int8 weights are cached locally).
+  - `FASTER_WHISPER_MODEL=base` (default `~145 MB` int8 multilingual EN/HI/TA model on M4 CPU NEON).
+- **Versioned Intent Routing:** Live runtime endpoints automatically use `rule_version="a22"` (while frozen historical G2.2 evaluation replays default to `rule_version="g2.2"` for bit-for-bit reproducibility).

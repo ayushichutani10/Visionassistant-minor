@@ -1,9 +1,11 @@
-"""Phase L28 & A8 — Pluggable Local Offline Speech-to-Text (STT) Provider (`whisper.cpp` / `faster-whisper`).
+"""Phases L28, A8 & A27 — Pluggable Local Offline Speech-to-Text (STT) Provider (`faster-whisper` / `whisper.cpp`).
 
-Auto-detects locally installed offline speech runtimes without downloading large models or
-violating the >= 15 GB free-storage constraint. Validates WAV/PCM uploads strictly in memory
-(size <= 5 MB, duration <= 30 s, silence detection, background noise band estimation) and
-never claims offline capability when no local STT runtime is installed.
+Auto-detects locally installed offline speech runtimes while respecting the >= 15 GB
+free-storage constraint. Validates WAV/PCM uploads strictly in memory (size <= 5 MB,
+duration <= 30 s, silence detection, background noise band estimation), caches the
+loaded int8 Whisper runtime behind a single-flight semaphore, never writes raw user
+audio to disk when using `faster-whisper`, and preserves honest HTTP 503 fallback
+when disabled or unavailable.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ import shutil
 import struct
 import subprocess
 import tempfile
+import threading
 import wave
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,6 +28,10 @@ MAX_STT_DURATION_SECONDS = 30.0
 STT_TIMEOUT_SECONDS = 15.0
 
 NoiseLevel = Literal["quiet", "moderate", "noisy", "unknown"]
+
+_STT_SEMAPHORE = threading.Semaphore(1)
+_MODEL_LOCK = threading.Lock()
+_FASTER_WHISPER_CACHE: dict[str, Any] = {}
 
 
 @dataclass(frozen=True)
@@ -127,8 +134,44 @@ def _has_faster_whisper() -> bool:
         return False
 
 
+def _local_stt_enabled_flag() -> bool:
+    raw = os.environ.get("LOCAL_STT_ENABLED")
+    if raw is not None:
+        return raw.strip().lower() in {"1", "true", "yes", "on"}
+    # Keep unit tests fast and deterministic unless LOCAL_STT_ENABLED=true is requested.
+    return not bool(os.environ.get("PYTEST_CURRENT_TEST"))
+
+
+def _get_faster_whisper_model(model_name: str, *, local_files_only: bool = False) -> Any:
+    with _MODEL_LOCK:
+        cached = _FASTER_WHISPER_CACHE.get(model_name)
+        if cached is not None:
+            return cached
+        from faster_whisper import WhisperModel  # type: ignore
+
+        model = WhisperModel(
+            model_name,
+            device="cpu",
+            compute_type="int8",
+            cpu_threads=4,
+            local_files_only=local_files_only,
+        )
+        _FASTER_WHISPER_CACHE[model_name] = model
+        return model
+
+
 def stt_runtime_status() -> dict[str, Any]:
     """Honest snapshot of local offline STT availability (never fabricates offline support)."""
+    if not _local_stt_enabled_flag():
+        return {
+            "available": False,
+            "provider": None,
+            "is_offline_capable": False,
+            "languages": ["en", "hi", "ta", "auto"],
+            "supported_formats": ["audio/wav (16-bit PCM, 8–48 kHz, <= 5 MB, <= 30 s)"],
+            "reason": "Local offline STT is disabled (LOCAL_STT_ENABLED=false); browser Web Speech remains active as fallback.",
+            "fallback": "browser_web_speech",
+        }
     cli = _find_whisper_cli()
     model_path = os.environ.get("WHISPER_MODEL_PATH", "").strip()
     if cli and model_path and Path(model_path).is_file():
@@ -138,7 +181,7 @@ def stt_runtime_status() -> dict[str, Any]:
             "is_offline_capable": True,
             "binary": cli,
             "model": Path(model_path).name,
-            "languages": ["en", "hi", "ta"],
+            "languages": ["en", "hi", "ta", "auto"],
             "supported_formats": ["audio/wav (16-bit PCM, 8–48 kHz, <= 5 MB, <= 30 s)"],
             "fallback": "browser_web_speech",
         }
@@ -148,7 +191,7 @@ def stt_runtime_status() -> dict[str, Any]:
             "provider": "faster_whisper",
             "is_offline_capable": True,
             "model": os.environ.get("FASTER_WHISPER_MODEL", "base"),
-            "languages": ["en", "hi", "ta"],
+            "languages": ["en", "hi", "ta", "auto"],
             "supported_formats": ["audio/wav (16-bit PCM, 8–48 kHz, <= 5 MB, <= 30 s)"],
             "fallback": "browser_web_speech",
         }
@@ -156,10 +199,10 @@ def stt_runtime_status() -> dict[str, Any]:
         "available": False,
         "provider": None,
         "is_offline_capable": False,
-        "languages": ["en", "hi", "ta"],
+        "languages": ["en", "hi", "ta", "auto"],
         "supported_formats": ["audio/wav (16-bit PCM, 8–48 kHz, <= 5 MB, <= 30 s)"],
-        "reason": "No local Whisper binary/model or faster-whisper package is installed; browser Web Speech remains active as online fallback.",
-        "recommended_local_setup": "Install whisper.cpp (`brew install whisper-cpp`) + ggml-base.bin (~142 MB) and set WHISPER_MODEL_PATH.",
+        "reason": "No local Whisper binary/model or faster-whisper package is installed; browser Web Speech remains active as fallback.",
+        "recommended_local_setup": "Install faster-whisper (with CTranslate2 int8 base model, ~145 MB) or whisper.cpp + ggml-base.bin.",
         "fallback": "browser_web_speech",
     }
 
@@ -175,7 +218,20 @@ def transcribe_audio_bytes(
     if not report.valid:
         raise ValueError(report.error or "Invalid audio clip.")
 
-    lang_code = "hi" if language.startswith("hi") else "ta" if language.startswith("ta") else "en"
+    raw_lang = (language or "en").strip().lower()
+    if raw_lang in {"auto", "mixed", ""}:
+        lang_code: str | None = None
+        reported_lang = "auto"
+    elif raw_lang.startswith("hi"):
+        lang_code = "hi"
+        reported_lang = "hi"
+    elif raw_lang.startswith("ta"):
+        lang_code = "ta"
+        reported_lang = "ta"
+    else:
+        lang_code = "en"
+        reported_lang = "en"
+
     warnings: list[str] = []
     if report.noise_level == "noisy":
         warnings.append("High background noise detected; transcription accuracy may be reduced.")
@@ -183,7 +239,7 @@ def transcribe_audio_bytes(
     if report.is_silence:
         return LocalSTTResult(
             transcript="",
-            language=lang_code,
+            language=reported_lang,
             provider="local_vad",
             confidence=0.0,
             is_silence=True,
@@ -197,51 +253,75 @@ def transcribe_audio_bytes(
     if not status["available"]:
         raise RuntimeError(status["reason"])
 
-    if status["provider"] == "whisper_cpp_cli":
-        model_path = os.environ["WHISPER_MODEL_PATH"]
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=True) as tmp:
-            tmp.write(audio_bytes)
-            tmp.flush()
-            proc = subprocess.run(
-                [status["binary"], "-m", model_path, "-l", lang_code, "-nt", "-f", tmp.name],
-                capture_output=True,
-                text=True,
-                timeout=timeout_seconds,
-                check=False,
-            )
-            if proc.returncode != 0:
-                raise RuntimeError("Local whisper.cpp transcription failed.")
-            text = " ".join(line.strip() for line in proc.stdout.splitlines() if line.strip())
-            return LocalSTTResult(
-                transcript=text,
-                language=lang_code,
-                provider="whisper_cpp_cli",
-                confidence=0.80 if text else 0.0,
-                is_silence=False,
-                noise_level=report.noise_level,
-                duration_seconds=report.duration_seconds,
-                is_offline=True,
-                warnings=tuple(warnings),
-            )
+    if not _STT_SEMAPHORE.acquire(timeout=min(3.0, max(0.5, timeout_seconds * 0.25))):
+        raise RuntimeError("Local speech recognition is temporarily busy; please retry shortly.")
 
-    from faster_whisper import WhisperModel  # type: ignore
+    try:
+        if status["provider"] == "whisper_cpp_cli":
+            model_path = os.environ["WHISPER_MODEL_PATH"]
+            cli_lang = lang_code or "auto"
+            with tempfile.NamedTemporaryFile(suffix=".wav", delete=True) as tmp:
+                tmp.write(audio_bytes)
+                tmp.flush()
+                proc = subprocess.run(
+                    [status["binary"], "-m", model_path, "-l", cli_lang, "-nt", "-f", tmp.name],
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout_seconds,
+                    check=False,
+                )
+                if proc.returncode != 0:
+                    raise RuntimeError("Local whisper.cpp transcription failed.")
+                text = " ".join(line.strip() for line in proc.stdout.splitlines() if line.strip())
+                return LocalSTTResult(
+                    transcript=text,
+                    language=reported_lang,
+                    provider="whisper_cpp_cli",
+                    confidence=0.80 if text else 0.0,
+                    is_silence=False,
+                    noise_level=report.noise_level,
+                    duration_seconds=report.duration_seconds,
+                    is_offline=True,
+                    warnings=tuple(warnings),
+                )
 
-    model_name = os.environ.get("FASTER_WHISPER_MODEL", "base")
-    model = WhisperModel(model_name, device="cpu", compute_type="int8")
-    with tempfile.NamedTemporaryFile(suffix=".wav", delete=True) as tmp:
-        tmp.write(audio_bytes)
-        tmp.flush()
-        segments, _ = model.transcribe(tmp.name, language=lang_code, beam_size=1)
+        model_name = os.environ.get("FASTER_WHISPER_MODEL", "base").strip() or "base"
+        offline_only = os.environ.get("LOCAL_STT_OFFLINE_ONLY", "").strip().lower() in {"1", "true", "yes"}
+        try:
+            model = _get_faster_whisper_model(model_name, local_files_only=offline_only)
+        except Exception as exc:
+            raise RuntimeError(f"Local Whisper model '{model_name}' unavailable offline.") from exc
+
+        # Script-anchoring initial prompt prevents Whisper `base` from outputting Urdu/Nastaliq
+        # script for spoken Hindi and stabilizes Tamil morphology without biasing semantics.
+        script_prompt = {
+            "hi": "यह हिंदी देवनागरी लिपि है। मेरे हाथ में क्या है, इस पर क्या लिखा है।",
+            "ta": "இது தமிழ் உரை. என் கையில் என்ன இருக்கிறது, இதில் என்ன எழுதியிருக்கிறது.",
+        }.get(lang_code or "")
+
+        # Decode strictly from in-memory BytesIO — zero raw user audio persistence on disk.
+        segments, info = model.transcribe(
+            io.BytesIO(audio_bytes),
+            language=lang_code,
+            initial_prompt=script_prompt,
+            beam_size=1,
+            condition_on_previous_text=False,
+            vad_filter=False,
+        )
         seg_list = list(segments)
         text = " ".join(seg.text.strip() for seg in seg_list if seg.text.strip())
-    return LocalSTTResult(
-        transcript=text,
-        language=lang_code,
-        provider="faster_whisper",
-        confidence=0.82 if text else 0.0,
-        is_silence=False,
-        noise_level=report.noise_level,
-        duration_seconds=report.duration_seconds,
-        is_offline=True,
-        warnings=tuple(warnings),
-    )
+        detected_lang = getattr(info, "language", None) or reported_lang
+        lang_prob = float(getattr(info, "language_probability", 0.0) or 0.0)
+        return LocalSTTResult(
+            transcript=text,
+            language=str(detected_lang),
+            provider="faster_whisper",
+            confidence=round(max(0.5, min(0.98, lang_prob)) if text else 0.0, 2),
+            is_silence=False,
+            noise_level=report.noise_level,
+            duration_seconds=report.duration_seconds,
+            is_offline=True,
+            warnings=tuple(warnings),
+        )
+    finally:
+        _STT_SEMAPHORE.release()

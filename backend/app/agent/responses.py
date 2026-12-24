@@ -177,7 +177,11 @@ def compose(language: Language, status: Status, *, goal: Goal | None = None,
                 if goal == "check_expiry":  # Intermediate evidence, not requested speech.
                     continue
                 if targeted_reading is not None:
-                    if targeted_reading.evidence_source == "ocr_text" and targeted_reading.verbatim_ocr_text:
+                    if (
+                        targeted_reading.evidence_source == "ocr_text"
+                        and targeted_reading.verbatim_ocr_text
+                        and targeted_reading.spoken_text.strip() == targeted_reading.verbatim_ocr_text.strip()
+                    ):
                         say(phrase("read"), "observation")
                         parts.append(Segment(kind="source", language=None, text=targeted_reading.verbatim_ocr_text))
                         if status == "no_result":
