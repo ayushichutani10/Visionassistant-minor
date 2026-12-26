@@ -1,0 +1,51 @@
+# VisionAssistant — Independent Backend Engineering Audit & Defect Register (Phase A34)
+
+- **Audit Checkpoint:** `d9d878ef0290c1bd7b736ad09097738e720d64d5` (`feat/advanced-ai-intelligence`)
+- **Scope:** Ayushi's Backend, AI, ML & Agent Architecture ONLY (`0` shared `frontend/` files modified).
+- **Verified Environment Baseline:**
+  - `scripts/health_check.py --require-vlm`: `core_ready=True | full_vlm_ready=True`
+  - Free Disk Storage: `16.39 GB` (`>= 15.0 GB` hard floor preserved)
+  - Protected Artifacts: `yolo11n.pt`, `train.csv`, `visual-decisions.json` SHA-256 verified identical; `171` original currency photos untouched
+  - Safety Defaults: `CURRENCY_ENABLED=false`, `AGENT_CLOUD_ALLOWED=false`, loopback Ollama `127.0.0.1:11434` (`qwen2.5vl:3b`)
+  - Regression Baseline: `1,302` backend+agent tests, `295` core-only tests, `31` currency ML tests — `0` failures; `pip check` clean in both environments.
+
+---
+
+## 1. Comprehensive Architecture & Subsystem Audit
+
+| Subsystem | Current Implementation | Strengths | Audited Gaps & Risks |
+| --- | --- | --- | --- |
+| **Module Boundaries & API** | FastAPI `create_app`, 15 OpenAPI routes (6 frozen `/agent/*`, 3 additive `/companion/*`, 6 core/health) | Clean separation of core vs agent vs companion; backward-compatible OpenAPI 3.1 contract | `/companion/observe` lacks explicit user-question priority preemption token / sequence-cancellation header (`X-Request-Sequence`) |
+| **Agent Planning & Execution** | LangGraph `StateGraph` + deterministic planner + versioned `g2.2` vs `a22` intent rules | Zero frozen G2.2 regressions; `100%` A31 routing accuracy (`50/50`); bounded step/deadline enforcement | Multi-turn conversational follow-ups (`"Is its cap open?"`, `"What is beside it?"`, `"Can you read the label again?"`) need tighter frame-freshness & reference coupling |
+| **Visual Intelligence Pipeline** | `YOLO11n` + OpenCV hand/HSV + `spatial_reasoning` + `OllamaLocalVLMProvider` (`qwen2.5vl:3b`) | Deterministic counting (`~42 ms`), KV-cache warm follow-ups (`~0.46–0.64 s`), `0` silent failures | (1) Held-object Hindi/Hinglish prompts fail when no hand skin contour is visible; (2) Tamil spatial colour can pick white wall background behind coloured foreground objects; (3) No explicit distinction between real physical objects vs flat pictures/screens/illustrations |
+| **Expiry & Document OCR** | `tesserocr` (`eng/hin/tam`) + `expiry_dates.py` + `document_understanding.py` + `targeted_ocr.py` | Multi-pass rotated/inverted OCR (`96.9%`), pharmacist safety caveats, conservative `MFG > EXP` rejection | Missing Indian packaging date abbreviations (`MFG.DT.`, `EXP.DT.`, `MFD`, `PKD DATE`, `B.B.`), Hindi/Tamil relative duration parsing, multi-pass rotated/enhanced expiry fallback when raw OCR misses dates, and receipt item quantity/subtotal extraction |
+| **Conversational Memory** | `visual_memory.py` (capped at 6 turns, 2048 chars, zero raw images) | Bounded memory, `detect_contradiction()`, conservative plural-object clarification | Does not track per-turn perceptual frame hash (`frame_dhash`), so a sudden scene switch without explicit change keywords can allow stale subject context from a previous unrelated object to bleed into `"What colour is it?"` |
+| **Offline Speech Recognition** | `faster-whisper 1.2.1` (`base` int8) + `local_stt.py` (`io.BytesIO`, cached singleton, semaphore) | `100%` offline, zero raw-audio disk writes, `303–380 ms` warm latency, clean `503` fallback | No in-memory PCM peak normalization for quiet voices; Hindi `base` accuracy dropped on 1/3 TTS clips (`stt_11`); missing dedicated physical microphone test CLI utility |
+| **Continuous Vision** | `continuous_vision.py` (64-bit dHash, IoU tracking, opt-in proactive cooldowns, 64-session cap) | `94.9%` duplicate-frame speedup (`2.65 ms`), stale timestamp rejection, bounded memory | Should suppress repeated identical announcements across minor lighting jitter (`last_announced_signature`), expose thermal/adaptive backoff hints, and support explicit request sequence cancellation |
+| **Security & Privacy** | Bearer session tokens, `X-Expected-Revision`, upload/WAV size & duration caps, CORS allowlist, zero image/audio persistence | `0` prompt-injection obediences across `218` A31 cases; cross-session `401`; burst `429` admission control | Maintain strict audit of all new headers/fields and verify zero token/OCR leakage in logs |
+| **Evaluation & Leakage Audit** | A19 (`36` cases), A31 (`218` cases across 8 tiers) | Clear tier separation; strict numeric counting assertions; untouched A31 holdout (`16` cases) | **Leakage note:** Because A19 (`36` cases) informed A22–A26 fixes, A19 is now classified strictly as a *regression benchmark*. Phase A40 MUST evaluate against a **brand-new untouched independent holdout dataset** never seen during A35–A39 tuning. |
+
+---
+
+## 2. Root-Cause Investigation of All 7 A31 Failed Cases
+
+| # | Case ID | Tier / Category | Observed Output | Verified Root Cause | Priority / Action |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `ocr_21` | `tier_a_ocr` / `expiry_ocr` | `clarification_required` (*"couldn't tell which date applies"*) | **Safe Guard Trigger:** Fixture had `MFG: 02/2026 EXP: 01/2024` (`MFG > EXP`), triggering `expiry_dates.py`'s legitimate `reference_after_expiry` safety rejection. Real gap identified in audit: missing Indian abbreviations (`MFG.DT.`, `EXP.DT.`, `B.B.`), Hindi/Tamil relative best-before durations, and rotated/enhanced expiry OCR fallback. | **P1 (A35)** — Preserve `MFG > EXP` safety guard; expand label/relative/multi-pass expiry parsing & add valid expired/future same-line tests. |
+| 2 | `cg_10` | `tier_a_companion` / `camera_guidance` | `capture_ready=True, haptic="ready", spoken_guidance=None` | `to_structured_guidance()` returned `spoken_guidance=None` when no framing errors existed, whereas voice-first callers expect an optional localized confirmation cue (`ready_cue` / concise ready message). | **P2 (A39)** — Populate concise localized ready guidance while keeping `issues=[]` and `recommended_haptic="ready"`. |
+| 3 | `stt_11` | `tier_a_offline_stt` / `hi` | `'मेरे रüल्व है।'` (expected `'तस्वीर में कितने लोग हैं?'`) | Quantized `faster-whisper` `base` int8 (`145 MB`) acoustic/vocabulary limit on low-amplitude Devanagari speech without PCM peak normalization or `beam_size=2` / `vad_filter` tuning. | **P1 (A38)** — Add in-memory PCM peak normalization, optional `beam_size=2` for Indic languages, reproducible noisy-SNR & code-switch fixtures, and document honest `base` ceiling. |
+| 4 | `a19_36` | `tier_b1_a19_strict` / `multi_turn_state` | `"No, you are holding a closed bottle."` | Quantized `qwen2.5vl:3b` mistook the dark oval opening on a flat 2D synthetic drawing for a dark bottle cap. | **P2 (A36/A37)** — Add cap/rim-focused visual prompt cue for open/closed container questions & real-vs-2D-illustration awareness; never hardcode fixture answers. |
+| 5 | `ho_03` | `tier_b2_holdout_vlm` / `held_object` (`hi`) | `"हाथ बनी हुई है।"` | When OpenCV found no skin contour, `hybrid_visual.py` still forced *"focus on the object held in the user's hand"*, causing 3B Hindi VLM to hallucinate a hand on non-hand foreground views. | **P1 (A36)** — Adapt foreground focus prompt dynamically when `hand_regions` is empty + improve multilingual foreground grounding. |
+| 6 | `ho_04` | `tier_b2_holdout_vlm` / `held_object` (`hinglish`) | `"हाथ में दो स्कॉप हैं।"` | Same root cause as `ho_03`: forced hand-framing prompt without detected hand contour + Hinglish 3B object lexical drift. | **P1 (A36)** — Same generalizable non-hand foreground grounding fix as `ho_03`. |
+| 7 | `ho_13` | `tier_b2_holdout_vlm` / `spatial_disambig` (`ta`) | `"வெள்ளை (white)"` (blue bottle on white wall) | 3B quantized Tamil VLM reported the bright white background wall behind the coloured foreground object instead of the object itself. | **P1 (A36)** — Add generalizable chromatic foreground-vs-background colour cross-check when VLM outputs neutral white/gray on a strongly chromatic (`>= 15%`) localized foreground band. |
+
+---
+
+## 3. Prioritized Engineering Defect Register
+
+1. **DEF-A35-01 (P1 — Expiry & Document Intelligence):** Expand `expiry_dates.py` for Indian packaging abbreviations (`MFG.DT.`, `EXP.DT.`, `MFD`, `PKD`, `B.B.`, `U.B.`), multilingual relative best-before durations (EN/HI/TA), clearer ambiguous-format / `reference_after_expiry` localized feedback, multi-pass rotated/enhanced expiry OCR fallback, and receipt line-item quantity/subtotal extraction.
+2. **DEF-A36-01 (P1 — Visual Generalization & Grounding):** Fix non-hand foreground grounding on held-object queries (`hand_regions == ()`), add foreground-vs-background chromatic colour cross-check (stopping white-wall confusion without breaking genuinely white objects), add container cap/open-closed & real-vs-illustration grounding cues, and tighten honest uncertainty when evidence is insufficient.
+3. **DEF-A37-01 (P1 — Conversational Visual Intelligence):** Add perceptual `frame_dhash` freshness tracking to `VisualMemory` so scene switches automatically prevent stale object attributes from contaminating current turns; expand multi-turn reference handling (`"Is its cap open?"`, `"What is beside it?"`, `"Can you read the label again?"`, `"What changed since the previous image?"`) across EN/HI/Hinglish/TA/Tanglish.
+4. **DEF-A38-01 (P1 — Offline STT Robustness):** Add in-memory PCM peak normalization (`-3 dBFS`), improved Indic decoding (`beam_size=2` for `hi`/`ta`), interrupted/clipped speech & noisy-SNR tests, bounded timeout/concurrency checks, and a local CLI physical microphone test utility (`scripts/test_physical_mic_stt.py`).
+5. **DEF-A39-01 (P2 — Continuous Vision & Performance):** Add meaningful-update suppression (`last_announced_signature` + scene stability), request sequence preemption (`X-Request-Sequence`), localized `ready` confirmation in `to_structured_guidance()`, and cold/warm/cached/uncached sustained M4 thermal/latency profiling.
+6. **DEF-A40-01 (P1 — Untouched Independent Evaluation & Release Candidate):** Construct a brand-new untouched independent holdout suite (`a40_release_candidate_eval.py`) separated strictly from A19/A31 development fixtures and validate all release-candidate gates.

@@ -317,3 +317,27 @@ def analyze_dominant_colour(image: Image.Image, region: BoundingBox | None = Non
         region=box,
         localized={"en": phrase("en"), "hi": phrase("hi"), "ta": phrase("ta")},
     )
+
+
+def chromatic_foreground_stats(image: Image.Image, region: BoundingBox | None = None) -> tuple[str | None, float]:
+    """Return (dominant_chromatic_colour, fraction_of_region) excluding white/gray/black/brown backgrounds."""
+    rgb_img = image.convert("RGB")
+    width, height = rgb_img.size
+    box = region or default_center_focus_region(width, height)
+    crop = rgb_img.crop((int(box.x_min), int(box.y_min), max(int(box.x_min) + 1, int(box.x_max)), max(int(box.y_min) + 1, int(box.y_max))))
+    crop = crop.resize((64, 64), Image.Resampling.BILINEAR)
+    hsv = cv2.cvtColor(np.asarray(crop), cv2.COLOR_RGB2HSV)
+
+    chromatic_keys = {"red", "orange", "yellow", "green", "blue", "purple", "pink"}
+    counts: dict[str, int] = {}
+    total = 0
+    for row in hsv:
+        for h, s, v in row:
+            total += 1
+            name = _classify_hsv_pixel(float(h), float(s), float(v))
+            if name in chromatic_keys:
+                counts[name] = counts.get(name, 0) + 1
+    if not counts or total == 0:
+        return None, 0.0
+    primary, p_cnt = max(counts.items(), key=lambda kv: kv[1])
+    return primary, round(p_cnt / float(total), 4)

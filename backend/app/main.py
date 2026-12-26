@@ -112,6 +112,7 @@ def create_app(
             "X-Guidance-Task",
             "X-Include-Objects",
             "X-Proactive-Enabled",
+            "X-Request-Sequence",
             "X-Watch-Object",
         ],
     )

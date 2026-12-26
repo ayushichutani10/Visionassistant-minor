@@ -13,11 +13,12 @@ REPEAT = {"tell me again", "repeat", "say that again", "repeat that", "again", "
 LANGUAGES = {"say it in hindi": "hi", "tell me in hindi": "hi", "हिंदी में बताओ": "hi", "हिन्दी में बताओ": "hi",
              "say it in tamil": "ta", "tell me in tamil": "ta", "தமிழில் சொல்லுங்கள்": "ta", "தமிழில் சொல்": "ta",
              "say it in english": "en", "tell me in english": "en", "in english": "en"}
-READ = {"read it again", "read that again", "what does it say", "read this label", "read it", "read this",
+READ = {"read it again", "read that again", "read the label again", "can you read the label again",
+        "what does it say", "read this label", "read it", "read this",
         "read this sign", "read the text", "read that", "read text", "what does this say",
-        "what does that say", "क्या लिखा है", "தமிழ் எழுத்தைப் படி",
+        "what does that say", "क्या लिखा है", "लेबल फिर से पढ़ो", "தமிழ் எழுத்தைப் படி",
         "read the previous image", "what does the previous image say", "फिर से पढ़ो", "इसे पढ़ो",
-        "इस पर क्या लिखा है", "மீண்டும் படி", "இதில் என்ன எழுதியிருக்கிறது"}
+        "इस पर क्या लिखा है", "மீண்டும் படி", "லேபிளை மீண்டும் படி", "இதில் என்ன எழுதியிருக்கிறது"}
 DATE = {"when does it expire", "when does this expire", "when does that expire",
         "check expiry", "check expiry date", "check the expiry date", "what is the expiry date",
         "expiry date", "इसकी एक्सपायरी डेट क्या है", "காலாவதி தேதி என்ன",

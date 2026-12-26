@@ -10,11 +10,11 @@ from ..language import MONTH_NAMES
 from ..schemas import DateCandidate, DateClassification, ExpiryResult, OCRResult, TextRegion
 
 _LABELS = {
-    "manufacturing": r"mfg(?:[.]?\s*date)?|mfd|manufactur(?:ed|ing\s+date)(?:\s+on)?|(?:निर्माण|उत्पादन)(?:\s+(?:तिथि|तारीख|दिनांक))?|(?:தயாரிப்பு|உற்பத்தி)\s+தேதி",
-    "packaging": r"pkd|packed\s+on|पैकिंग\s+(?:तिथि|तारीख|दिनांक)|(?:பொதி செய்த|பொதியிட்ட)\s+தேதி",
-    "best_before": r"best[\s-]+before(?:\s+end)?|bb|इससे\s+पहले\s+बेहतर|सर्वोत्तम\s+उपयोग\s+तिथि|சிறந்த\s+பயன்பாட்டு\s+தேதி",
-    "use_by": r"use[\s-]+by|use\s+within|उपयोग\s+की\s+अंतिम\s+(?:तिथि|तारीख|दिनांक)|பயன்படுத்த\s+வேண்டிய\s+(?:கடைசி\s+)?தேதி",
-    "expiry": r"exp(?:[.]?\s*date)?|expiry(?:\s+date)?|expires?(?:\s+on)?|expiration(?:\s+date)?|समाप्ति(?:\s+(?:तिथि|तारीख|दिनांक))?|காலாவதி(?:\s+தேதி)?",
+    "manufacturing": r"mfg(?:[.]?\s*(?:date|dt[.]?))?|mfd(?:[.]?\s*(?:date|dt[.]?))?|manufactur(?:ed|ing(?:\s+(?:date|dt[.]?))?)(?:\s+on)?|(?:निर्माण|उत्पादन)(?:\s+(?:तिथि|तारीख|दिनांक))?|(?:தயாரிப்பு|உற்பத்தி)(?:\s+தேதி)?",
+    "packaging": r"pkd(?:[.]?\s*(?:date|dt[.]?))?|pkg(?:[.]?\s*(?:date|dt[.]?))?|packed(?:\s+(?:on|date))?|पैकिंग(?:\s+(?:तिथि|तारीख|दिनांक))?|(?:பொதி செய்த|பொதியிட்ட)(?:\s+தேதி)?",
+    "best_before": r"best[\s-]+before(?:\s+end)?|b\.?b\.?|इससे\s+पहले\s+बेहतर|सर्वोत्तम\s+उपयोग(?:\s+तिथि)?|சிறந்த\s+பயன்பாட்டு(?:\s+தேதி)?",
+    "use_by": r"use[\s-]+by(?:\s+date)?|use\s+within|u\.?b\.?|उपयोग\s+की\s+अंतिम(?:\s+(?:तिथि|तारीख|दिनांक))?|பயன்படுத்த\s+வேண்டிய(?:\s+(?:கடைசி\s+)?)?தேதி",
+    "expiry": r"exp(?:[.]?\s*(?:date|dt[.]?))?|expiry(?:\s+(?:date|dt[.]?))?|expires?(?:\s+on)?|expiration(?:\s+date)?|समाप्ति(?:\s+(?:तिथि|तारीख|दिनांक))?|காலாவதி(?:\s+தேதி)?",
 }
 _LABEL = re.compile(r"(?<!\w)(?:" + "|".join(f"(?P<{name}>{pattern})" for name, pattern in _LABELS.items())
                     + r")(?!\w)", re.IGNORECASE)
@@ -41,11 +41,17 @@ _DATES = re.compile(
 _RELATIVE = re.compile(
     r"^[\s:.,-]*(?:within\s+)?(?P<amount>\d{1,5})\s*"
     r"(?P<unit>days?|weeks?|months?|years?)\s+(?:from|of|after)\s+"
-    r"(?:the\s+)?(?:date\s+of\s+)?(?P<reference>manufactur(?:e|ing|ed)|mfg|pack(?:aging|ing|ed)|pkd)(?!\w)", re.IGNORECASE,
+    r"(?:the\s+)?(?:date\s+of\s+)?(?P<reference>manufactur(?:e|ing|ed)|mfg|mfd|pack(?:aging|ing|ed)|pkd|pkg)(?!\w)",
+    re.IGNORECASE,
+)
+_RELATIVE_INDIC = re.compile(
+    r"(?:(?P<ref_hi>निर्माण|उत्पादन|पैकिंग)(?:\s+(?:तिथि|तारीख))?\s+से\s+(?P<amt_hi>\d{1,4})\s*(?P<unit_hi>दिन|सप्ताह|हफ्ते|महीने|माह|वर्ष|साल))|"
+    r"(?:(?P<ref_ta>தயாரிப்பு|உற்பத்தி|பொதியிட்ட|பொதி செய்த)(?:\s+தேதி)?(?:யிலிருந்து|யில் இருந்து)?\s+(?P<amt_ta>\d{1,4})\s*(?P<unit_ta>நாட்கள்|நாள்|வாரங்கள்|மாதங்கள்|மாதம்|ஆண்டுகள்|வருடம்))",
+    re.IGNORECASE,
 )
 _GAP = re.compile(r"^[\s:;,\.=-]*$")
 _DATE_LIST_GAP = re.compile(r"^[\s:;,\.=&-]*(?:(?:or|and)[\s:;,\.=&-]*)?$", re.IGNORECASE)
-_RELATIVE_HINT = re.compile(r"\b(?:days?|weeks?|months?|years?|within)\b", re.IGNORECASE)
+_RELATIVE_HINT = re.compile(r"\b(?:days?|weeks?|months?|years?|within)\b|महीने|माह|साल|दिन|மாதங்கள்|நாட்கள்|ஆண்டுகள்", re.IGNORECASE)
 
 
 def _parts(text: str) -> list[str]:
@@ -133,9 +139,14 @@ def _extract(regions: list[TextRegion], floor: float):
             relative = _RELATIVE.match(text[label.end():])
             if relative:
                 joined = text[label.end():]
+            if relative is None:
+                indic_rel = _RELATIVE_INDIC.search(text[label.end():])
+                if indic_rel:
+                    relative = indic_rel
+                    joined = text[label.end():]
             if relative is None and next_region and _adjacent(region, next_region):
                 combined = tail + " " + next_text
-                relative = _RELATIVE.match(combined)
+                relative = _RELATIVE.match(combined) or _RELATIVE_INDIC.search(combined)
                 if relative:
                     joined, score = combined, min(score, next_region.confidence)
             if relative and re.match(r"^\s*(?:or\b|and\b|/|\d)", joined[relative.end():], re.IGNORECASE):
@@ -200,10 +211,26 @@ def _relative_candidate(classification, text, match, score, candidates, floor) -
 
     if score < floor:
         return result(issue="low_ocr_confidence")
-    if match is None or int(match["amount"]) < 1:
+    if match is None:
         return result(issue="unreadable_duration")
-    ref_lower = match["reference"].lower()
-    kind = "packaging" if ref_lower.startswith(("pack", "pkd")) else "manufacturing"
+    gd = match.groupdict()
+    if gd.get("amount"):
+        raw_amount, raw_unit, raw_ref = gd["amount"], gd["unit"].lower(), gd["reference"].lower()
+        kind = "packaging" if raw_ref.startswith(("pack", "pkd", "pkg")) else "manufacturing"
+    elif gd.get("amt_hi"):
+        raw_amount, raw_ref = gd["amt_hi"], gd["ref_hi"]
+        unit_map_hi = {"दिन": "day", "सप्ताह": "week", "हफ्ते": "week", "महीने": "month", "माह": "month", "वर्ष": "year", "साल": "year"}
+        raw_unit = unit_map_hi.get(gd["unit_hi"], "month")
+        kind = "packaging" if "पैकिंग" in raw_ref else "manufacturing"
+    elif gd.get("amt_ta"):
+        raw_amount, raw_ref = gd["amt_ta"], gd["ref_ta"]
+        unit_map_ta = {"நாட்கள்": "day", "நாள்": "day", "வாரங்கள்": "week", "மாதங்கள்": "month", "மாதம்": "month", "ஆண்டுகள்": "year", "வருடம்": "year"}
+        raw_unit = unit_map_ta.get(gd["unit_ta"], "month")
+        kind = "packaging" if "பொதி" in raw_ref else "manufacturing"
+    else:
+        return result(issue="unreadable_duration")
+    if int(raw_amount) < 1:
+        return result(issue="unreadable_duration")
     references = [candidate for candidate in candidates if candidate.classification == kind]
     distinct = {candidate.normalized_date for candidate in references if not candidate.issue}
     if len(distinct) > 1:
@@ -214,7 +241,7 @@ def _relative_candidate(classification, text, match, score, candidates, floor) -
     score = min(score, reference.ocr_confidence)
     month_only = reference.precision == "month"
     start = date.fromisoformat(reference.normalized_date + ("-01" if month_only else ""))
-    amount, unit = int(match["amount"]), match["unit"].lower()
+    amount, unit = int(raw_amount), raw_unit
     assumption = f"Calculated from the printed {kind} date using calendar arithmetic."
     if reference.calculation_assumption:
         assumption += " " + reference.calculation_assumption

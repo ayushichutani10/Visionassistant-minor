@@ -41,7 +41,14 @@ _EXTRACT_SPECIFIC_RE = re.compile(
 _MFG_RE = re.compile(r"(?:mfg|mfd|manufactured|pkd|packed)\s*(?:date|on)?\s*[:.\-]?\s*([0-9]{1,2}[/\-.][0-9]{2,4}|[A-Za-z]{3,9}\s+[0-9]{2,4})", re.I)
 _EXP_RE = re.compile(r"(?:exp|expiry|best before|use by)\s*(?:date)?\s*[:.\-]?\s*([0-9]{1,2}[/\-.][0-9]{2,4}|[A-Za-z]{3,9}\s+[0-9]{2,4})", re.I)
 _PRICE_RE = re.compile(r"(?:mrp|m\.r\.p\.?|price|rs\.?|inr|₹|\$)\s*[:.\-]?\s*(?:rs\.?|inr|₹|\$)?\s*([0-9]+(?:[.,][0-9]{1,2})?)", re.I)
-_TOTAL_RE = re.compile(r"(?:grand\s+total|net\s+total|net\s+amount|bill\s+total|total\s*(?:amount|due|payable)?)\s*[:.\-]?\s*(?:rs\.?|inr|₹|\$)?\s*([0-9]+(?:[.,][0-9]{1,2})?)", re.I)
+_TOTAL_RE = re.compile(r"\b(?:grand\s+total|net\s+total|net\s+amount|bill\s+total|(?<!sub )total(?:\s*(?:amount|due|payable))?)\s*[:.\-]?\s*(?:rs\.?|inr|₹|\$)?\s*([0-9]+(?:[.,][0-9]{1,2})?)", re.I)
+_SUBTOTAL_RE = re.compile(r"(?:sub\s*total|subtotal)\s*[:.\-]?\s*(?:rs\.?|inr|₹|\$)?\s*([0-9]+(?:[.,][0-9]{1,2})?)", re.I)
+_TAX_RE = re.compile(r"(?:gst|cgst|sgst|vat|tax)(?:\s*[0-9.]+%)?\s*[:.\-]?\s*(?:rs\.?|inr|₹|\$)?\s*([0-9]+(?:[.,][0-9]{1,2})?)", re.I)
+_LINE_ITEM_RE = re.compile(
+    r"^(?:(?P<qty>\d+)\s*[xX×]\s+)?(?P<name>[A-Za-z0-9][A-Za-z0-9 &./\-]{1,36}?)\s+"
+    r"(?P<price>(?:rs\.?|inr|₹|\$)\s*[0-9]+(?:[.,][0-9]{1,2})?)$",
+    re.I,
+)
 
 
 @dataclass(frozen=True)
@@ -57,6 +64,9 @@ class StructuredDocumentInfo:
     verbatim_text: str
     uncertainty_notes: tuple[str, ...]
     medicine_name: str | None = None
+    subtotal_amount: str | None = None
+    tax_amount: str | None = None
+    line_items: tuple[dict[str, str], ...] = ()
 
     def to_metadata(self) -> dict:
         return {
@@ -67,7 +77,10 @@ class StructuredDocumentInfo:
             "manufacturing_date": self.manufacturing_date,
             "expiry_date": self.expiry_date,
             "prices": list(self.prices),
+            "subtotal_amount": self.subtotal_amount,
+            "tax_amount": self.tax_amount,
             "total_amount": self.total_amount,
+            "line_items": list(self.line_items),
             "summary_lines": list(self.summary_lines),
             "uncertainty_notes": list(self.uncertainty_notes),
         }
@@ -175,7 +188,20 @@ def extract_structured_document(
     mfg_m = _MFG_RE.search(joined)
     exp_m = _EXP_RE.search(joined)
     total_m = _TOTAL_RE.search(joined)
+    sub_m = _SUBTOTAL_RE.search(joined)
+    tax_m = _TAX_RE.search(joined)
     prices = tuple(dict.fromkeys(m.group(0).strip() for m in _PRICE_RE.finditer(joined)))[:6]
+
+    line_items: list[dict[str, str]] = []
+    for ln in lines:
+        if _TOTAL_RE.search(ln) or _SUBTOTAL_RE.search(ln) or _TAX_RE.search(ln) or _MFG_RE.search(ln) or _EXP_RE.search(ln):
+            continue
+        im = _LINE_ITEM_RE.match(ln)
+        if im:
+            entry = {"name": im.group("name").strip(), "price": im.group("price").strip()}
+            if im.group("qty"):
+                entry["quantity"] = im.group("qty")
+            line_items.append(entry)
 
     headings = tuple(lines[:2])
     key_lines: list[str] = []
@@ -212,6 +238,9 @@ def extract_structured_document(
         verbatim_text=joined,
         uncertainty_notes=tuple(notes),
         medicine_name=med_name,
+        subtotal_amount=sub_m.group(1).strip() if sub_m else None,
+        tax_amount=tax_m.group(1).strip() if tax_m else None,
+        line_items=tuple(line_items[:12]),
     )
 
 

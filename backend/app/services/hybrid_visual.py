@@ -7,6 +7,7 @@ Vision-Language Model (VLM) provider into concise, honest EN/HI/TA spoken respon
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from PIL import Image
@@ -14,9 +15,11 @@ from PIL import Image
 from ..coco_labels import COCO_LABELS
 from ..language import Language, message
 from ..schemas import BoundingBox, DetectedObject, DetectionResult
+from .continuous_vision import compute_dhash
 from .grounding_guard import validate_vlm_answer
 from .hand_localization import (
     analyze_dominant_colour,
+    chromatic_foreground_stats,
     default_center_focus_region,
     detect_hand_regions,
     select_held_object_candidates,
@@ -289,8 +292,24 @@ def evaluate_contextual_scene(
     if intent.category in {"ocr_text", "product_identification", "followup_clarification"}:
         return None
 
+    # Phase A37: Perceptual frame-freshness check prevents stale attributes from an earlier
+    # unrelated object/scene from contaminating current answers after a scene switch.
+    frame_dhash = compute_dhash(image) if image is not None else None
+    scene_switched = bool(
+        visual_memory is not None
+        and frame_dhash is not None
+        and visual_memory.is_context_switched(frame_dhash)
+    )
+    if visual_memory is not None and frame_dhash is not None:
+        visual_memory.current_frame_dhash = frame_dhash
+    effective_history = (
+        ()
+        if (scene_switched and intent.category != "temporal_comparison" and intent.frame_policy != "earlier_image")
+        else conversation_history
+    )
+
     # Phase L3.5: Conservative multi-object reference clarification when genuinely ambiguous.
-    if visual_memory is not None and intent.refers_to_active_subject:
+    if visual_memory is not None and intent.refers_to_active_subject and not scene_switched:
         ref = visual_memory.resolve_reference(query)
         if ref.needs_clarification and ref.clarification_prompt:
             return HybridVisualOutcome(
@@ -364,6 +383,12 @@ def evaluate_contextual_scene(
 
     def _with_gloss(base_hint: str) -> str:
         parts = [base_hint]
+        if scene_switched and intent.category != "temporal_comparison":
+            parts.append("New camera view detected: answer strictly from the CURRENT image without reusing attributes from earlier objects")
+        if re.search(r"\b(?:cap|lid|open|closed|uncapped|empty|full)\b|ढक्कन|खुला|बंद|மூடி|திறந்து", query, re.I):
+            parts.append("Inspect the top opening/cap or interior closely; state clearly if a solid cap is closed on top or if the opening is visibly open, or say honestly if unclear")
+        if re.search(r"\b(?:real or|illustration|drawing|picture of|printed|screen)\b", query, re.I):
+            parts.append("Distinguish clearly between a physical 3D object and a printed picture, drawing, or screen image")
         if spatial_hint and intent.category in {"spatial_relation", "object_location", "counting", "general_visual_qa"}:
             parts.append(spatial_hint)
         if lang_gloss:
@@ -489,7 +514,7 @@ def evaluate_contextual_scene(
                     "Identify the exact visible colour of the specific requested object (ignoring background table or wall colours); mention distinct frame vs lens colours if relevant"
                 ),
                 used_crop=used_crop,
-                conversation_history=conversation_history,
+                conversation_history=effective_history,
                 detected_summary=None if requested_side is not None else det_summary,
                 quality_notes=merged_quality,
                 detailed=intent.detailed,
@@ -501,6 +526,16 @@ def evaluate_contextual_scene(
                     vlm_res.confidence_band == "uncertain",
                     fallback_text=colour.localized[language],
                 )
+                # Phase A36: Foreground-vs-background colour cross-check on spatial-band queries:
+                # if VLM reports a neutral wall colour (white/gray) while the requested spatial band
+                # contains a prominent chromatic foreground object (>= 15% chromatic pixels), reconcile cleanly.
+                if requested_side is not None and re.search(
+                    r"\b(?:white|gray|grey)\b|வெள்ளை|சாம்பல்|सफ़ेद|सफेद|धूसर", safe_text, re.I
+                ):
+                    chrom_col, chrom_ratio = chromatic_foreground_stats(image, focus)
+                    if chrom_col is not None and chrom_ratio >= 0.15:
+                        safe_text = colour.localized[language]
+                        is_unc = False
                 return HybridVisualOutcome(
                     spoken_text=safe_text,
                     query_category="color_appearance",
@@ -621,13 +656,18 @@ def evaluate_contextual_scene(
         if provider.enabled and image is not None and (needs_vlm or intent.category == "held_object"):
             vlm_img, used_crop = _select_vlm_crop(image, analysis.focus_region, prefer_crop=bool(hand_regions))
             held_hint = _summarize_detections(list(analysis.held_candidates))
+            held_prompt = (
+                "Focus strictly on the object held in the hand near the foreground; ignore any person in the background; if the hand is empty, say the hand looks empty"
+                if hand_regions
+                else "Identify the main foreground object presented in the center of the camera view (do NOT invent a hand if no hand is visible); if it appears to be a flat picture or drawing, note that honestly"
+            )
             vlm_res = provider.answer_visual_question(
                 vlm_img,
                 query,
                 language=language,
-                focus_hint=_with_gloss("Focus strictly on the object being held or shown close to the camera; ignore any person in the background; if the hand is empty, say the hand looks empty"),
+                focus_hint=_with_gloss(held_prompt),
                 used_crop=used_crop,
-                conversation_history=conversation_history,
+                conversation_history=effective_history,
                 detected_summary=held_hint,
                 ocr_text=ocr_text,
                 quality_notes=merged_quality,
@@ -669,7 +709,7 @@ def evaluate_contextual_scene(
                 language=language,
                 focus_hint=_with_gloss(focus_hint),
                 used_crop=used_crop,
-                conversation_history=conversation_history,
+                conversation_history=effective_history,
                 detected_summary=det_summary,
                 ocr_text=ocr_text,
                 quality_notes=merged_quality,

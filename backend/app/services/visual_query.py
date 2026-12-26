@@ -150,21 +150,22 @@ _GENERAL_VISUAL_QA_PATTERNS = re.compile(
     r"texture|material|fabric|metal|plastic|wood|glass|leather|cotton|shape|size|pattern|striped|checked|plain|round|rectangular|square|"
     r"button|buttons|dial|knob|switch|control|controls|appliance|microwave|oven|washing machine|kettle|stove|ac|remote|"
     r"screen|monitor|display|showing|on the screen|error message|battery|indicator|light on|is the light|"
-    r"food|drink|inside|container|bowl|plate|cup|jar|packet|box|bottle|open|closed|empty|full|half|"
+    r"food|drink|inside|container|bowl|plate|cup|jar|packet|box|bottle|cap|lid|open|closed|empty|full|half|"
+    r"real or (?:a )?(?:picture|photo|drawing|illustration)|is this real|printed picture|"
     r"shirt|dress|pants|jeans|jacket|shoe|shoes|sock|socks|clothes|clothing|wearing|outfit|"
     r"compare|difference|which (?:one|is|button|object|side|colour|color)|how many|count|left or right|on my left|on my right|beside|"
     r"what time do the hands|hands point to|hold the camera|camera steadier|steadier|follow the instructions|"
-    r"look like|looks like|what kind of|what type of|is this|is it|are these|are there|does this|does it|"
+    r"look like|looks like|what kind of|what type of|is this|is it|is its|are these|are there|does this|does it|"
     r"can you check|tell me about|describe (?:the|this|it|my))\b|"
-    r"(?:दाग|टूटा|खराब|बटन|स्क्रीन|कपड़े|शर्ट|अंदर क्या|कितने|कौन सा|तुलना|"
-    r"daag|toota|tuta|kharab|button|screen|kapde|andar kya|kitne|kaun sa|kis side|kis taraf|kis rang|ab dikh raha|"
-    r"கறை|உடைந்த|பட்டன்|திரை|ஆடை|உள்ளே என்ன|எத்தனை|எந்த|ஒப்பிடு)",
+    r"(?:दाग|टूटा|खराब|बटन|स्क्रीन|कपड़े|शर्ट|अंदर क्या|कितने|कौन सा|तुलना|ढक्कन|"
+    r"daag|toota|tuta|kharab|button|screen|kapde|andar kya|kitne|kaun sa|kis side|kis taraf|kis rang|ab dikh raha|dhakkan|"
+    r"கறை|உடைந்த|பட்டன்|திரை|ஆடை|உள்ளே என்ன|எத்தனை|எந்த|ஒப்பிடு|மூடி)",
     re.I,
 )
 
 _PRONOUN_FOLLOWUP_PATTERNS = re.compile(
-    r"\b(?:is it|does it|what colour is it|what color is it|its side|on it|about it|see it|is this|on this|tell me more)\b|"
-    r"(?:iska|isme|is par|ispe|yeh kaisa|इसका|इसमें|इस पर|இதன்|இதில்|இது)",
+    r"\b(?:is it|is its|does it|what colour is it|what color is it|its side|its cap|its lid|on it|beside it|next to it|about it|see it|is this|on this|tell me more)\b|"
+    r"(?:iska|isme|is par|ispe|iske paas|yeh kaisa|इसका|इसमें|इस पर|इसके पास|இதன்|இதில்|அதன் அருகில்|இது)",
     re.I,
 )
 
@@ -240,7 +241,7 @@ def multilingual_visual_gloss(query: str, language: str) -> str | None:
 
     hints: list[str] = []
     if re.search(r"हाथ|haath|கையில்|kaiyil|kaiyila|kaila", low):
-        hints.append("focus on the object held in the user's hand (ignore the person behind it)")
+        hints.append("identify the main foreground object shown close to the camera (ignore any person behind it; do not invent a hand if no hand is visible)")
     if re.search(r"बाईं|बाएँ|bain|baayin|left|இடது|idathu", low):
         hints.append("look specifically at the object on the FAR LEFT side of the full image")
     elif re.search(r"दाईं|दाएँ|dain|daayin|right|வலது|valathu", low):

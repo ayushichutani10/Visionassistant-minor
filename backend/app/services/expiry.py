@@ -40,7 +40,27 @@ def analyze(
         )
     settings = load_expiry_settings()
     recognized = ocr.recognize_text(image, languages=languages) if languages else ocr.recognize_text(image)
-    return _analyze_recognized(image.quality, recognized, settings, today, started)
+    out = _analyze_recognized(image.quality, recognized, settings, today, started)
+    # Phase A35: If initial OCR found no expiry date on a rotated or low-contrast package,
+    # try bounded reversible preprocessing + 90°/270° rotation passes without weakening date validation.
+    if out.status == "ok" and isinstance(out.result, dict) and out.result.get("status") == "not_found" and image.original is not None:
+        from .document_understanding import preprocess_document_crop
+        from .product_ocr import enhance_for_ocr
+        for variant in (
+            enhance_for_ocr(image.original),
+            preprocess_document_crop(image.original),
+            enhance_for_ocr(image.original.rotate(90, expand=True)),
+            enhance_for_ocr(image.original.rotate(270, expand=True)),
+        ):
+            try:
+                v_prep = PreprocessedImage(original=variant, resized=variant, quality=image.quality)
+                v_rec = ocr.recognize_text(v_prep, languages=languages) if languages else ocr.recognize_text(v_prep)
+                v_out = _analyze_recognized(image.quality, v_rec, settings, today, started)
+                if isinstance(v_out.result, dict) and v_out.result.get("status") != "not_found":
+                    return v_out
+            except Exception:
+                continue
+    return out
 
 
 def analyze_recognized(

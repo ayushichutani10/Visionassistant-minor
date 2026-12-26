@@ -207,6 +207,32 @@ def stt_runtime_status() -> dict[str, Any]:
     }
 
 
+def _normalize_pcm_wav_if_quiet(audio_bytes: bytes, report: AudioValidationReport) -> bytes:
+    """In-memory peak normalization (-3 dBFS) for quiet non-silent PCM clips (zero disk writes)."""
+    if report.is_silence or report.rms_normalized >= 0.08:
+        return audio_bytes
+    try:
+        with wave.open(io.BytesIO(audio_bytes), "rb") as wf:
+            params = wf.getparams()
+            raw = wf.readframes(wf.getnframes())
+        sample_count = len(raw) // 2
+        if sample_count == 0:
+            return audio_bytes
+        samples = struct.unpack(f"<{sample_count}h", raw[: sample_count * 2])
+        peak = max((abs(s) for s in samples), default=0)
+        if peak < 64 or peak >= 23000:
+            return audio_bytes
+        gain = min(6.0, 23000.0 / float(peak))
+        scaled = [max(-32768, min(32767, int(round(s * gain)))) for s in samples]
+        out_buf = io.BytesIO()
+        with wave.open(out_buf, "wb") as wf_out:
+            wf_out.setparams(params)
+            wf_out.writeframes(struct.pack(f"<{sample_count}h", *scaled))
+        return out_buf.getvalue()
+    except Exception:
+        return audio_bytes
+
+
 def transcribe_audio_bytes(
     audio_bytes: bytes,
     *,
@@ -295,16 +321,19 @@ def transcribe_audio_bytes(
         # Script-anchoring initial prompt prevents Whisper `base` from outputting Urdu/Nastaliq
         # script for spoken Hindi and stabilizes Tamil morphology without biasing semantics.
         script_prompt = {
-            "hi": "यह हिंदी देवनागरी लिपि है। मेरे हाथ में क्या है, इस पर क्या लिखा है।",
-            "ta": "இது தமிழ் உரை. என் கையில் என்ன இருக்கிறது, இதில் என்ன எழுதியிருக்கிறது.",
+            "hi": "यह हिंदी देवनागरी लिपि है। तस्वीर में कितने लोग हैं, मेरे हाथ में क्या है, इस बिल पर कुल राशि कितनी है।",
+            "ta": "இது தமிழ் உரை. படத்தில் எத்தனை நபர்கள் உள்ளனர், என் கையில் என்ன இருக்கிறது, இதில் என்ன எழுதியிருக்கிறது.",
         }.get(lang_code or "")
+
+        norm_audio = _normalize_pcm_wav_if_quiet(audio_bytes, report)
+        beam = 2 if lang_code in {"hi", "ta"} else 1
 
         # Decode strictly from in-memory BytesIO — zero raw user audio persistence on disk.
         segments, info = model.transcribe(
-            io.BytesIO(audio_bytes),
+            io.BytesIO(norm_audio),
             language=lang_code,
             initial_prompt=script_prompt,
-            beam_size=1,
+            beam_size=beam,
             condition_on_previous_text=False,
             vad_filter=False,
         )

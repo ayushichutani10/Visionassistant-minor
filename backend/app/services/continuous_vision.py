@@ -81,11 +81,14 @@ class _TrackedObj:
 class _SessionObserveState:
     last_touch: float = field(default_factory=monotonic)
     last_client_ts_ms: int = 0
+    last_request_seq: int = 0
     last_dhash: int | None = None
     duplicate_streak: int = 0
+    stable_frame_streak: int = 0
     next_track_num: int = 0
     tracks: list[_TrackedObj] = field(default_factory=list)
     last_signature: str = ""
+    last_announced_signature: str = ""
     last_proactive_at: dict[str, float] = field(default_factory=dict)
 
 
@@ -135,12 +138,17 @@ class ContinuousVisionManager:
         image: Image.Image,
         *,
         client_timestamp_ms: int | None = None,
+        request_seq: int | None = None,
     ) -> tuple[bool, bool, int, int]:
-        """Return (stale_rejected, duplicate_skipped, dhash_val, recommended_next_ms)."""
+        """Return (stale_or_superseded_rejected, duplicate_skipped, dhash_val, recommended_next_ms)."""
         now = monotonic()
         dhash = compute_dhash(image)
         with self._lock:
             st = self._get_locked(session_id, now)
+            if request_seq is not None and request_seq > 0:
+                if request_seq < st.last_request_seq:
+                    return True, False, dhash, 2500
+                st.last_request_seq = request_seq
             if client_timestamp_ms is not None and client_timestamp_ms > 0:
                 if client_timestamp_ms < st.last_client_ts_ms:
                     return True, False, dhash, 2500
@@ -211,6 +219,10 @@ class ContinuousVisionManager:
             signature = "|".join(labels)
             scene_changed = signature != st.last_signature and bool(signature or st.last_signature)
             st.last_signature = signature
+            if scene_changed:
+                st.stable_frame_streak = 0
+            else:
+                st.stable_frame_streak += 1
 
             def _can_emit(kind: ProactiveEventKind, key: str) -> bool:
                 ck = f"{kind}:{key}"
@@ -231,7 +243,9 @@ class ContinuousVisionManager:
                             "position": hit.position,
                             "message": f"The {hit.label} is visible on your {hit.position}." if hit.position != "center" else f"The {hit.label} is visible in the center.",
                         })
-                if scene_changed and labels and _can_emit("scene_changed", signature):
+                # Suppress repeated announcements of unchanged surroundings even across lighting jitter.
+                if scene_changed and labels and signature != st.last_announced_signature and _can_emit("scene_changed", signature):
+                    st.last_announced_signature = signature
                     proactive_notifications.append({
                         "kind": "scene_changed",
                         "labels": labels[:3],
@@ -243,7 +257,8 @@ class ContinuousVisionManager:
                         "message": "Printed text appears visible in the frame if you would like me to read it.",
                     })
 
-            recommended_next_ms = 2500 if scene_changed else 4500
+            # Thermal-aware adaptive backoff on Apple Silicon M4 when surroundings remain stable.
+            recommended_next_ms = 2500 if scene_changed else min(7500, 4500 + st.stable_frame_streak * 750)
 
         return {
             "skipped_duplicate": False,

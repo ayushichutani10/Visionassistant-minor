@@ -353,6 +353,8 @@ async def companion_observe(request: Request) -> dict:
     watch_object = request.headers.get("x-watch-object", "").strip()[:40] or None
     ts_raw = request.headers.get("x-frame-timestamp-ms", "").strip()
     client_ts_ms = int(ts_raw) if ts_raw.isdigit() else None
+    seq_raw = request.headers.get("x-request-sequence", "").strip()
+    request_seq = int(seq_raw) if seq_raw.isdigit() else None
 
     maximum = min(10 * MIB, request.app.state.settings.max_upload_bytes)
     raw = bytearray()
@@ -371,7 +373,7 @@ async def companion_observe(request: Request) -> dict:
         prep = None
         try:
             stale, dup, _, next_ms = continuous_vision_manager.check_frame_admission(
-                sid, loaded, client_timestamp_ms=client_ts_ms
+                sid, loaded, client_timestamp_ms=client_ts_ms, request_seq=request_seq
             )
             if stale:
                 return {

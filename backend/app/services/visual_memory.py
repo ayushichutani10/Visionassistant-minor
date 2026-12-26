@@ -28,7 +28,7 @@ MAX_MEMORY_CHARS = 2048
 
 _AMBIGUOUS_SINGLE_REF = re.compile(
     r"\b(?:what does its label say|read its label|what is written on it|what colour is it|"
-    r"what color is it|is it damaged|describe it|what is it made of)\b",
+    r"what color is it|is it damaged|describe it|what is it made of|is its cap open|what is beside it)\b",
     re.I,
 )
 _QUALIFIED_OBJECT_REF = re.compile(
@@ -38,11 +38,13 @@ _QUALIFIED_OBJECT_REF = re.compile(
 )
 _EARLIER_FRAME_REF = re.compile(
     r"\b(?:previous (?:photo|image|object|one|frame)|earlier (?:photo|image|object|one)|"
-    r"object i showed you earlier|thing i showed you earlier|before this|last photo)\b|"
+    r"object i showed you earlier|thing i showed you earlier|before this|last photo|since the previous image)\b|"
     r"पिछली तस्वीर|पहले वाली|முந்தைய படம்",
     re.I,
 )
 _OTHER_OBJECT_REF = re.compile(r"\b(?:the other (?:one|object|item|bottle|cup|mug)|other one)\b", re.I)
+
+CONTEXT_SWITCH_DHASH_BITS = 18
 
 
 @dataclass(frozen=True)
@@ -57,6 +59,7 @@ class VisualTurnRecord:
     focus_scope: str = "full_frame"
     evidence_source: EvidenceSource = "vlm_description"
     scene_change: str | None = None
+    frame_dhash: int | None = None
 
 
 @dataclass(frozen=True)
@@ -95,20 +98,33 @@ class VisualMemory:
     frame_counter: int = 0
     current_frame_id: str | None = None
     current_captured_at: str | None = None
+    current_frame_dhash: int | None = None
     preferred_language: str | None = None
 
-    def register_frame(self) -> tuple[str, str]:
+    def register_frame(self, frame_dhash: int | None = None) -> tuple[str, str]:
         self.frame_counter += 1
         fid = f"f{self.frame_counter}"
         ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         self.current_frame_id = fid
         self.current_captured_at = ts
+        if frame_dhash is not None:
+            self.current_frame_dhash = frame_dhash
         return fid, ts
+
+    def is_context_switched(self, new_dhash: int | None) -> bool:
+        """Return True when the current image visually diverges sharply from the previous turn's frame."""
+        if new_dhash is None or not self.turns:
+            return False
+        prev_hash = self.turns[-1].frame_dhash if self.turns[-1].frame_dhash is not None else self.current_frame_dhash
+        if prev_hash is None:
+            return False
+        return (prev_hash ^ new_dhash).bit_count() >= CONTEXT_SWITCH_DHASH_BITS
 
     def clear(self) -> None:
         self.turns.clear()
         self.current_frame_id = None
         self.current_captured_at = None
+        self.current_frame_dhash = None
         self.preferred_language = None
 
     def detect_contradiction(self, current_text: str, current_objects: tuple[str, ...] = ()) -> str | None:
@@ -141,9 +157,13 @@ class VisualMemory:
         evidence_source: EvidenceSource = "vlm_description",
         frame_id: str | None = None,
         captured_at: str | None = None,
+        frame_dhash: int | None = None,
     ) -> VisualTurnRecord:
         fid = frame_id or self.current_frame_id or f"f{max(1, self.frame_counter)}"
         ts = captured_at or self.current_captured_at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        eff_hash = frame_dhash if frame_dhash is not None else self.current_frame_dhash
+        if eff_hash is not None:
+            self.current_frame_dhash = eff_hash
         q_clean = " ".join((query or "").strip().split())[:140]
         r_clean = " ".join((response_text or "").strip().split())[:220]
         ocr_clean = " ".join((ocr_text or "").strip().split())[:140]
@@ -164,7 +184,7 @@ class VisualMemory:
                 scene_change = "; ".join(parts)
 
         subject = _infer_active_subject(dedup_objs, r_clean)
-        if subject is None and self.turns:
+        if subject is None and self.turns and not self.is_context_switched(eff_hash):
             subject = self.turns[-1].active_subject
 
         rec = VisualTurnRecord(
@@ -178,6 +198,7 @@ class VisualMemory:
             focus_scope=focus_scope,
             evidence_source=evidence_source,
             scene_change=scene_change,
+            frame_dhash=eff_hash,
         )
         self.turns.append(rec)
         if len(self.turns) > MAX_MEMORY_TURNS:

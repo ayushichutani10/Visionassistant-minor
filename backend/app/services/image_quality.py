@@ -92,12 +92,19 @@ class ImageQualityReport:
             haptic = "ready"
 
         spoken = self.guidance(language)
-        if spoken is None and capture_ready and task == "ocr":
-            spoken = {
-                "en": "The image is clear enough to read.",
-                "hi": "तस्वीर पढ़ने के लिए पर्याप्त साफ़ है।",
-                "ta": "படம் படிக்கப் போதுமான அளவு தெளிவாக உள்ளது.",
-            }.get(language, "The image is clear enough to read.")
+        if spoken is None and capture_ready:
+            if task == "ocr":
+                spoken = {
+                    "en": "The image is clear enough to read.",
+                    "hi": "तस्वीर पढ़ने के लिए पर्याप्त साफ़ है।",
+                    "ta": "படம் படிக்கப் போதுமான அளவு தெளிவாக உள்ளது.",
+                }.get(language, "The image is clear enough to read.")
+            else:
+                spoken = {
+                    "en": "Camera view looks clear and ready.",
+                    "hi": "कैमरा दृश्य स्पष्ट और तैयार है।",
+                    "ta": "கேமரா காட்சி தெளிவாகவும் தயாராகவும் உள்ளது.",
+                }.get(language, "Camera view looks clear and ready.")
 
         return {
             "capture_ready": capture_ready,
