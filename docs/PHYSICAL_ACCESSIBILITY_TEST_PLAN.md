@@ -43,6 +43,17 @@
 - [ ] **Tamil & Tanglish live voice:** Test *"என் கையில் என்ன இருக்கிறது?"*, *"Indha padathula eththanai per irukkanga?"*.
 - [ ] **Silence & Background Noise:** Confirm silent recordings return `is_silence=true` cleanly without bogus hallucinations, and noisy rooms return a noise warning.
 - [ ] **Fallback Resilience:** Set `LOCAL_STT_ENABLED=false`, confirm backend returns `HTTP 503` (`local_stt_unavailable`) and frontend seamlessly falls back to Web Speech / OS dictation.
+- [ ] **CLI Physical Mic Utility (`scripts/test_physical_mic_stt.py`):** Run the standalone developer check in both a quiet room and a noisy room (fan/traffic):
+  ```bash
+  cd /Users/ayushichutani/Desktop/ayushicodes/Visionassistant-backend-ai
+  /Users/ayushichutani/.venvs/visionassistant-agent/bin/python -B scripts/test_physical_mic_stt.py --status
+  /Users/ayushichutani/.venvs/visionassistant-agent/bin/python -B scripts/test_physical_mic_stt.py --wav /path/to/recorded_clip.wav --lang auto
+  ```
+- [ ] **A35–A39 Additional Physical Spot Checks:**
+  - [ ] Packaging with both `MFG.DT.` and `Best before 12 months from mfd` (verify exact calculated date and zero invented dates on blurry strips).
+  - [ ] Printed bill containing both `SUBTOTAL` and `GRAND TOTAL` (verify backend reads `GRAND TOTAL`, not `SUBTOTAL`).
+  - [ ] Multi-turn scene switch: ask *"What am I holding?"* on object A, then switch completely to object B and ask *"What colour is it?"* (verify zero stale carryover from object A).
+  - [ ] Continuous `observe` with `X-Request-Sequence` header under simulated jitter (verify stale out-of-order frames return `stale_rejected=true` and static scenes back off `recommended_next_ms`).
 
 ---
 

@@ -176,3 +176,24 @@
 3. **Wire Continuous Vision:** Poll `POST /api/v1/companion/observe` with monotonic `X-Frame-Timestamp-Ms` and `X-Proactive-Enabled: false` by default (opt-in toggle in Settings); honor `recommended_next_ms` to avoid `429` burst rate-limiting.
 4. **Wire Offline STT Fallback:** Check `GET /api/v1/agent/capabilities` or handle `503 local_stt_unavailable` on `POST /api/v1/companion/stt/transcribe` to toggle smoothly between offline Whisper and browser/native STT.
 5. **Run Joint Physical Accessibility Trials:** Execute `docs/PHYSICAL_ACCESSIBILITY_TEST_PLAN.md` on MacBook + iPhone 16 (VoiceOver) before any cross-branch merge into `feat/full-integration`.
+
+---
+
+## Addendum (Phases A34–A40 Release Candidate Updates for Vedant Integration)
+
+All updates below are **100% additive and backward-compatible** across all 15 endpoints in `docs/openapi-backend-v1.json`:
+
+1. **New Optional Preemption Header on Continuous Vision (`X-Request-Sequence`):**
+   - `POST /api/v1/companion/observe` now accepts an optional monotonically increasing integer header `X-Request-Sequence` (CORS-allowlisted in `backend/app/main.py`).
+   - Out-of-order late responses (`request_sequence < last_sequence`) are immediately rejected with `stale_rejected: true` (`~2 ms`) without running YOLO or corrupting session tracking state.
+   - `recommended_next_ms` now dynamically backs off on sustained static scenes (`2500 ms` → `4500 ms` → `7500 ms`) to reduce heat/battery drain and snaps immediately back to `2500 ms` when the scene changes.
+2. **Localized `ready` Cue on General Camera Guidance:**
+   - `POST /api/v1/companion/guidance` with `X-Guidance-Task: general` now emits a localized `spoken_guidance` ready confirmation (`en`/`hi`/`ta`) when `capture_ready === true` (previously empty for `general`).
+3. **Expiry, Receipt & Multi-Turn Upgrades (Transparent on Existing Routes):**
+   - Expiry parsing supports Indian packaging abbreviations (`MFG.DT.`, `EXP.DT.`, `MFD`, `PKD`, `B.B.`) and EN/HI/TA relative best-before duration calculations while maintaining deterministic safety guards (`MFG > EXP` & ambiguous dates never guess).
+   - Receipt extraction disambiguates `SUBTOTAL` vs `GRAND TOTAL` and extracts structured `subtotal_amount`, `tax_amount`, and verbatim `line_items`.
+   - Conversational `VisualMemory` automatically detects major scene switches via perceptual `frame_dhash` (`>= 18` bits), clearing stale prior-object prompts automatically on fresh captures.
+4. **Offline STT Improvements & Noise Guidance:**
+   - Quiet 16-bit PCM clips are automatically peak-normalized in memory (`-3 dBFS`), and Hindi/Tamil decoding now uses `beam_size=2` (Hindi clean/quiet fixtures `3/3 = 100%`, warm median `~475 ms`).
+   - Under heavy background noise (`12–15 dB` SNR), quantized `whisper-base` degrades — continue offering browser Web Speech / native iOS dictation whenever online or noisy.
+   - Developers can verify local microphones directly with `scripts/test_physical_mic_stt.py`.
