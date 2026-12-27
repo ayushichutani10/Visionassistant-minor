@@ -224,3 +224,24 @@ All Phase A41–A43 repairs are **100% backward-compatible** across all 15 route
    /Users/ayushichutani/.venvs/visionassistant-agent/bin/uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
    ```
    See [`docs/BACKEND_KNOWN_LIMITATIONS.md`](BACKEND_KNOWN_LIMITATIONS.md) for transparent hardware/model boundaries before joint physical QA.
+
+---
+
+## Addendum (Phase A44 — Final Backend Reliability Sprint Updates)
+
+All Phase A44 upgrades (`722a9b6`, `4fd0b71`) preserve **100% exact OpenAPI schema compatibility** across all 15 endpoints in [`docs/openapi-backend-v1.json`](openapi-backend-v1.json) (`0` breaking changes, `0` `frontend/` changes):
+
+1. **Instant Overexposed & Pitch-Dark Recapture (`recapture_required`, `< 15 ms`, zero VLM latency):**
+   - Severely overexposed / clipped-white frames (`too_bright`) and pitch-dark / covered-lens frames (`too_dark`) now deterministically return `status: "recapture_required"` with `recapture: "too_bright" | "too_dark"` and localized EN/HI/TA guidance in `4–14 ms` instead of stalling `~7 s` in the VLM.
+   - `/api/v1/companion/guidance` now emits localized `too_bright` / overexposed spoken cues with `capture_ready: false` and `recommended_haptic: "warning"`, while preserving `capture_ready: true` on crisp white receipts, white clothing, and glowing dark-mode appliance screens.
+2. **Foreground vs Background Colour Grounding & Wood-Desk Hand Guard:**
+   - Non-spatial colour queries across EN/HI/TA/Hinglish/Tanglish (`"இதன் நிறம் என்ன?"`, `"Idhoda niram enna?"`, `"Yeh kis colour ka hai?"`) separate foreground object colours from white/gray tables and walls without altering genuine white objects (e.g., white plate on blue cloth, white shirt on dark wood).
+   - Wooden desks and beige tabletops no longer trigger false hand detections or palm hallucinations (`status: "no_result"` with clear guidance to hold an item centered in view).
+3. **Expanded Multilingual Safety & Out-of-Scope Refusals (`< 10 ms`):**
+   - EN/HI/TA road, busy intersection, crosswalk, and pill-dosage safety questions plus non-visual external actions (ordering groceries, credit-card payments, booking cabs/flights) now refuse deterministically with `status: "unsupported"` and localized spoken capability guidance.
+4. **Improved Offline Noisy-Audio STT (`POST /api/v1/companion/stt/transcribe`):**
+   - Added `25 ms` noise-floor estimation, gated in-memory STFT Wiener spectral suppression, and adaptive `beam_size=4` on moderate/noisy clips (`10/10 = 100%` on A40 STT regression, `~495 ms` warm median, zero disk writes, `139 MB` `whisper-base` retained).
+   - Continue preferring browser Web Speech / OS dictation when online for noisy rooms (`noise_level == "noisy"`) and longer Hindi/Tamil utterances.
+5. **Phase A44 Verification & Reports:**
+   - Tests: **`1,398`** backend+agent, **`295`** core-only, **`33`** currency ML (all passing).
+   - Reports: [`docs/A44_VISUAL_RELIABILITY_REPORT.md`](A44_VISUAL_RELIABILITY_REPORT.md) and [`docs/A44_INDEPENDENT_EVALUATION_REPORT.md`](A44_INDEPENDENT_EVALUATION_REPORT.md) (frozen 44-case unseen suite: `40/44 = 90.9%`, `0` silent failures, `0` prompt injections).

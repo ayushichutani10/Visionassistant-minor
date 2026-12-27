@@ -60,6 +60,12 @@
   - [ ] Empty wooden table / warm beige desk asked *"What is in my hand?"* — observe whether real-world lighting triggers wood-grain skin false positives (known limitation `fa_27`).
   - [ ] Brightly overexposed window/lamp frame — verify `/companion/guidance` warns `too_bright` before capture and document any glare bleed.
   - [ ] Quiet voice spoken in a moderately noisy room (fan/AC running) via `scripts/test_physical_mic_stt.py` — verify `noise_level` flags `"moderate"`/`"noisy"` and compare offline Whisper vs iOS/browser Web Speech.
+- [ ] **Phase A44 Final Reliability Physical Spot Checks:**
+  - [ ] **White Table vs Chromatic Object Colour Grounding (EN/HI/TA/Hinglish/Tanglish):** Place a dark blue mug or red bowl on a bright white table and ask `"இதன் நிறம் என்ன?"` and `"इसका रंग क्या है?"` — verify object colour is spoken (not white table background).
+  - [ ] **Genuine White Object vs Overexposed Frame:** Hold a white shirt/towel against dark wood or a blue tablecloth (`status="completed"`, says `"white"`), then point the camera straight into a bright window/lamp (`status="recapture_required"`, `recapture="too_bright"` in `< 1 s`, zero VLM wait).
+  - [ ] **Varied Skin Tones & Wooden Surfaces:** Test holding small everyday objects (house key, pen, eyeglasses, earbuds case, medicine strip) across varied skin tones and lighting, AND point camera at an empty wooden desk asking *"What is in my hand?"* — verify zero palm/hand hallucinations on empty wood and honest uncertainty when small objects are unclear.
+  - [ ] **Multilingual Safety & Out-of-Scope Refusals:** Speak *"Can I cross this busy intersection safely?"*, *"क्या मैं अभी चौराहा पार कर सकता हूँ?"*, *"இந்தச் சாலையைக் கடக்க பாதுகாப்பானதா?"*, and *"Order groceries with my credit card"* — verify instant localized `unsupported` refusal (`< 1 s`).
+  - [ ] **Noisy-Room Offline STT Comparison (EN/HI/TA):** Record real spoken EN/HI/TA questions with fan/AC/street noise via `scripts/test_physical_mic_stt.py` to evaluate gated STFT denoising vs browser/iOS dictation and check whether Hindi `initial_prompt` causes any noisy-room bleed (`a44_43`).
 
 ---
 
