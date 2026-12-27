@@ -18,6 +18,7 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 from tempfile import NamedTemporaryFile
 from threading import Lock
 from typing import Any, Literal
@@ -51,6 +52,7 @@ SelfCapturedQuality = Literal[
     "clear",
     "useful_variation",
     "excessive_blur",
+    "poor_lighting",
     "multiple_notes",
     "heavy_occlusion",
 ]
@@ -1300,6 +1302,7 @@ class SelfCapturedReview:
                 "position": self.state["position"],
                 "can_undo": bool(self.state["undo_stack"]),
                 "undo_depth": len(self.state["undo_stack"]),
+                "exact_duplicate_count": sum(1 for p in dup_pairs if p["kind"] == "exact_sha256"),
                 "duplicate_pairs": dup_pairs,
                 "note_groups": note_groups,
             }
@@ -1484,6 +1487,19 @@ def create_self_captured_app(review: SelfCapturedReview):
     return app
 
 
+def pick_available_port(preferred: int = 8766, *, host: str = "127.0.0.1", max_attempts: int = 30) -> int:
+    """Return `preferred` if free on localhost, otherwise the next available port in range."""
+    for candidate in range(preferred, preferred + max_attempts):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                sock.bind((host, candidate))
+                return candidate
+            except OSError:
+                continue
+    raise OSError(f"No free localhost port found in range {preferred}..{preferred + max_attempts - 1}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1514,7 +1530,11 @@ def main() -> None:
         review = load_self_captured_review(args.source, args.review_dir)
         if review is None:
             raise SystemExit(f"Catalog not found in {args.review_dir}. Run `analyze` first.")
-        uvicorn.run(create_self_captured_app(review), host="127.0.0.1", port=args.port)
+        port = pick_available_port(args.port, host="127.0.0.1")
+        if port != args.port:
+            print(f"Port {args.port} is already in use; using free local port {port} instead.")
+        print(f"Assisted Currency Review UI ready at: http://127.0.0.1:{port}/self-captured")
+        uvicorn.run(create_self_captured_app(review), host="127.0.0.1", port=port)
 
 
 if __name__ == "__main__":

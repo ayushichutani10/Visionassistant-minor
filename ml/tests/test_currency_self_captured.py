@@ -146,3 +146,59 @@ def test_self_captured_review_server_save_undo_hash_guard_and_host_restriction(t
         photo.write_bytes(orig_bytes + b"tampered")
         conflict = client.put("/self-captured/decision/0", json=decision)
         assert conflict.status_code == 409
+
+
+def test_self_captured_ui_zoom_lighting_flag_and_port_fallback(tmp_path):
+    import socket
+    from ml.tools.currency_self_captured import pick_available_port
+
+    source = tmp_path / "Currency-Self-Captured"
+    models = tmp_path / "models"
+    existing = tmp_path / "existing"
+    output = tmp_path / "review-out"
+    (models / "ocr").mkdir(parents=True)
+    existing.mkdir(parents=True)
+
+    photo = source / "500 " / "note_dark.jpg"
+    _make_photo(photo, (45, 45, 45))
+    analyze_self_captured(source, models_dir=models, existing_dataset_dir=existing, output_dir=output)
+    review = load_self_captured_review(source, output)
+    app = create_self_captured_app(review)
+
+    with TestClient(app, base_url="http://127.0.0.1:8766") as client:
+        html = client.get("/self-captured").text
+        assert "data-zoom=\"2\"" in html
+        assert "Suggested denomination (UNVERIFIED)" in html
+        assert "poor_lighting" in html
+        assert "denom-pills" in html
+
+        # Save a decision with the explicit poor_lighting quality flag
+        saved = client.put(
+            "/self-captured/decision/0",
+            json={
+                "action": "uncertain",
+                "denomination": "uncertain",
+                "series": "unknown",
+                "legal_tender": "unknown",
+                "circulation": "unknown",
+                "side": "unknown",
+                "physical_id": "",
+                "session_id": "",
+                "image_quality": "poor_lighting",
+                "partition": "unassigned",
+                "notes": "Too dim to verify denomination",
+            },
+        )
+        assert saved.status_code == 200
+        body = saved.json()
+        assert body["exact_duplicate_count"] == 0
+        assert body["items"][0]["review"]["image_quality"] == "poor_lighting"
+
+    # Port fallback when preferred port is occupied
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as occupied:
+        occupied.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        occupied.bind(("127.0.0.1", 0))
+        occupied.listen(1)
+        busy_port = occupied.getsockname()[1]
+        picked = pick_available_port(busy_port, host="127.0.0.1")
+        assert picked != busy_port and picked > busy_port
