@@ -19,6 +19,7 @@ from .continuous_vision import compute_dhash
 from .grounding_guard import validate_vlm_answer
 from .hand_localization import (
     analyze_dominant_colour,
+    chromatic_colour_distribution,
     chromatic_foreground_stats,
     default_center_focus_region,
     detect_hand_regions,
@@ -43,6 +44,46 @@ from .visual_query import (
 from .vlm_provider import ContextualVisualProvider, load_vlm_provider
 
 _POS_EN = {"left": "on your left", "center": "in the center", "right": "on your right"}
+
+_CHROMATIC_MENTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("red", re.compile(r"\bred\b|लाल|சிவப்பு", re.I)),
+    ("orange", re.compile(r"\borange\b|नारंगी|ऑरेंज|ஆரஞ்சு", re.I)),
+    ("yellow", re.compile(r"\byellow\b|पीला|पीले|पीली|மஞ்சள்", re.I)),
+    ("green", re.compile(r"\bgreen\b|हरा|हरे|हरी|பச்சை", re.I)),
+    ("blue", re.compile(r"\bblue\b|नीला|नीले|नीली|நீல", re.I)),
+    ("purple", re.compile(r"\b(?:purple|violet)\b|बैंगनी|ஊதா", re.I)),
+    ("pink", re.compile(r"\bpink\b|गुलाबी|இளஞ்சிவப்பு", re.I)),
+)
+
+_ADJACENT_HUES: dict[str, frozenset[str]] = {
+    "red": frozenset({"red", "orange", "pink"}),
+    "orange": frozenset({"orange", "red", "yellow"}),
+    "yellow": frozenset({"yellow", "orange", "green"}),
+    "green": frozenset({"green", "yellow", "blue"}),
+    "blue": frozenset({"blue", "green", "purple"}),
+    "purple": frozenset({"purple", "blue", "pink"}),
+    "pink": frozenset({"pink", "red", "purple"}),
+}
+
+
+def _has_clear_colour_contradiction(vlm_text: str, image: Image.Image, region: BoundingBox | None) -> bool:
+    """Return True only when the VLM claims a single chromatic colour with <2% pixel support (incl. adjacent hues)
+    while an unrelated single chromatic colour strongly dominates (>=22%) the focused foreground region.
+    """
+    claimed = [name for name, pat in _CHROMATIC_MENTION_PATTERNS if pat.search(vlm_text)]
+    if len(claimed) != 1:
+        return False
+    dist = chromatic_colour_distribution(image, region)
+    if not dist:
+        return False
+    dom_col, dom_frac = max(dist.items(), key=lambda kv: kv[1])
+    if dom_frac < 0.22:
+        return False
+    neighbors = _ADJACENT_HUES.get(claimed[0], frozenset({claimed[0]}))
+    if dom_col in neighbors:
+        return False
+    claimed_support = sum(dist.get(c, 0.0) for c in neighbors)
+    return claimed_support < 0.02
 
 
 @dataclass(frozen=True)
@@ -526,9 +567,12 @@ def evaluate_contextual_scene(
                     vlm_res.confidence_band == "uncertain",
                     fallback_text=colour.localized[language],
                 )
-                # Phase A36: Foreground-vs-background colour cross-check on spatial-band queries:
-                # if VLM reports a neutral wall colour (white/gray) while the requested spatial band
-                # contains a prominent chromatic foreground object (>= 15% chromatic pixels), reconcile cleanly.
+                # Phase A36/A41: Foreground-vs-background & pixel-contradiction colour cross-checks:
+                # 1) If VLM reports a neutral wall colour (white/gray) on a spatial-band query while
+                #    the requested band has a prominent chromatic foreground (>=15%), reconcile cleanly.
+                # 2) If VLM claims a single chromatic colour that has <2% pixel support (incl. adjacent
+                #    hues) while an unrelated chromatic colour dominates (>=22%) the focused region,
+                #    reconcile to the measured HSV colour with its lighting caveat.
                 if requested_side is not None and re.search(
                     r"\b(?:white|gray|grey)\b|வெள்ளை|சாம்பல்|सफ़ेद|सफेद|धूसर", safe_text, re.I
                 ):
@@ -536,6 +580,9 @@ def evaluate_contextual_scene(
                     if chrom_col is not None and chrom_ratio >= 0.15:
                         safe_text = colour.localized[language]
                         is_unc = False
+                elif _has_clear_colour_contradiction(safe_text, image, focus):
+                    safe_text = colour.localized[language]
+                    is_unc = False
                 return HybridVisualOutcome(
                     spoken_text=safe_text,
                     query_category="color_appearance",

@@ -34,7 +34,7 @@ _IDENTIFY_PRODUCT_RE = re.compile(
 _EXTRACT_SPECIFIC_RE = re.compile(
     r"\b(?:total|amount|bill|price|mrp|cost|ingredients?|directions?|instructions?|dosage|medicine name|what medicine|"
     r"mfg|manufactured|manufacturing date|packed on|expir|best before|use by|phone|email|heading|title)\b|"
-    r"कुल|राशि|कीमत|एमआरपी|सामग्री|निर्देश|तारीख|दवाई का नाम|दवा का नाम|மொத்தம்|விலை|உள்ளடக்கம்|பயன்படுத்தும்|மருந்தின் பெயர்",
+    r"कुल|राशि|कीमत|एमआरपी|सामग्री|निर्देश|तारीख|दवाई का नाम|दवा का नाम|மொத்த|தொகை|விலை|உள்ளடக்கம்|பயன்படுத்தும்|மருந்தின் பெயர்",
     re.I,
 )
 
@@ -267,7 +267,7 @@ def format_structured_reading_reply(info: StructuredDocumentInfo, query: str | N
             reply += caveat
         return reply
 
-    if re.search(r"\b(?:total|bill amount|amount due|bill total|grand total)\b|कुल|राशि|टोटल|மொத்த", q):
+    if re.search(r"\b(?:total|bill amount|amount due|bill total|grand total)\b|कुल|राशि|टोटल|மொத்த|தொகை", q):
         if info.total_amount:
             if language == "hi":
                 return f"रसीद पर कुल राशि {info.total_amount} लिखी है।"

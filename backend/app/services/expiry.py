@@ -26,6 +26,49 @@ def spoken_expiry(result: ExpiryResult, language: Language = "en") -> str:
     return " ".join(response)
 
 
+def analyze_multipass_fallback(
+    pil_image,
+    quality: ImageQuality,
+    *,
+    today: date | None = None,
+    languages: tuple[Language, ...] | None = None,
+    deadline: float | None = None,
+) -> ServiceResult | None:
+    """Bounded reversible preprocessing + 90°/270°/180° rotation fallback when single-pass expiry OCR returns not_found.
+
+    Preserves every date validation and safety invariant in resolve_expiry; skips uniform/blank images.
+    """
+    from time import monotonic
+
+    if pil_image is None or quality.laplacian_variance == 0:
+        return None
+    settings = load_expiry_settings()
+    started = perf_counter()
+    from .document_understanding import preprocess_document_crop
+    from .product_ocr import enhance_for_ocr
+
+    variants = (
+        lambda img: enhance_for_ocr(img),
+        lambda img: preprocess_document_crop(img),
+        lambda img: enhance_for_ocr(img.rotate(90, expand=True)),
+        lambda img: enhance_for_ocr(img.rotate(270, expand=True)),
+        lambda img: enhance_for_ocr(img.rotate(180, expand=True)),
+    )
+    for build_variant in variants:
+        if deadline is not None and monotonic() >= deadline:
+            break
+        try:
+            variant = build_variant(pil_image)
+            v_prep = PreprocessedImage(original=variant, resized=variant, quality=quality)
+            v_rec = ocr.recognize_text(v_prep, languages=languages) if languages else ocr.recognize_text(v_prep)
+            v_out = _analyze_recognized(quality, v_rec, settings, today, started)
+            if isinstance(v_out.result, dict) and v_out.result.get("status") != "not_found":
+                return v_out
+        except Exception:
+            continue
+    return None
+
+
 def analyze(
     image: PreprocessedImage, query: str | None = None, *, today: date | None = None,
     languages: tuple[Language, ...] | None = None,
@@ -41,25 +84,12 @@ def analyze(
     settings = load_expiry_settings()
     recognized = ocr.recognize_text(image, languages=languages) if languages else ocr.recognize_text(image)
     out = _analyze_recognized(image.quality, recognized, settings, today, started)
-    # Phase A35: If initial OCR found no expiry date on a rotated or low-contrast package,
-    # try bounded reversible preprocessing + 90°/270° rotation passes without weakening date validation.
+    # Phase A35/A41: If initial OCR found no expiry date on a rotated or low-contrast package,
+    # try bounded reversible preprocessing + 90°/270°/180° rotation passes without weakening date validation.
     if out.status == "ok" and isinstance(out.result, dict) and out.result.get("status") == "not_found" and image.original is not None:
-        from .document_understanding import preprocess_document_crop
-        from .product_ocr import enhance_for_ocr
-        for variant in (
-            enhance_for_ocr(image.original),
-            preprocess_document_crop(image.original),
-            enhance_for_ocr(image.original.rotate(90, expand=True)),
-            enhance_for_ocr(image.original.rotate(270, expand=True)),
-        ):
-            try:
-                v_prep = PreprocessedImage(original=variant, resized=variant, quality=image.quality)
-                v_rec = ocr.recognize_text(v_prep, languages=languages) if languages else ocr.recognize_text(v_prep)
-                v_out = _analyze_recognized(image.quality, v_rec, settings, today, started)
-                if isinstance(v_out.result, dict) and v_out.result.get("status") != "not_found":
-                    return v_out
-            except Exception:
-                continue
+        recovered = analyze_multipass_fallback(image.original, image.quality, today=today, languages=languages)
+        if recovered is not None:
+            return recovered
     return out
 
 

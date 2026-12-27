@@ -319,8 +319,8 @@ def analyze_dominant_colour(image: Image.Image, region: BoundingBox | None = Non
     )
 
 
-def chromatic_foreground_stats(image: Image.Image, region: BoundingBox | None = None) -> tuple[str | None, float]:
-    """Return (dominant_chromatic_colour, fraction_of_region) excluding white/gray/black/brown backgrounds."""
+def chromatic_colour_distribution(image: Image.Image, region: BoundingBox | None = None) -> dict[str, float]:
+    """Return per-chromatic-colour pixel fractions in the focused region (excluding neutral wall/shadow pixels)."""
     rgb_img = image.convert("RGB")
     width, height = rgb_img.size
     box = region or default_center_focus_region(width, height)
@@ -337,7 +337,15 @@ def chromatic_foreground_stats(image: Image.Image, region: BoundingBox | None = 
             name = _classify_hsv_pixel(float(h), float(s), float(v))
             if name in chromatic_keys:
                 counts[name] = counts.get(name, 0) + 1
-    if not counts or total == 0:
+    if total == 0:
+        return {}
+    return {k: round(v / float(total), 4) for k, v in counts.items()}
+
+
+def chromatic_foreground_stats(image: Image.Image, region: BoundingBox | None = None) -> tuple[str | None, float]:
+    """Return (dominant_chromatic_colour, fraction_of_region) excluding white/gray/black/brown backgrounds."""
+    dist = chromatic_colour_distribution(image, region)
+    if not dist:
         return None, 0.0
-    primary, p_cnt = max(counts.items(), key=lambda kv: kv[1])
-    return primary, round(p_cnt / float(total), 4)
+    primary, frac = max(dist.items(), key=lambda kv: kv[1])
+    return primary, frac

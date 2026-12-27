@@ -99,14 +99,21 @@ def validate_wav_audio(audio_bytes: bytes) -> AudioValidationReport:
     mean_sq = sum(s * s for s in samples) / float(sample_count)
     rms = math.sqrt(mean_sq) / 32768.0
     is_silence = rms < 0.008
-    # Estimate noise floor from quietest 20% of chunks
+    # Estimate noise floor from quietest 20% of chunks using BOTH absolute RMS and
+    # relative noise-to-signal ratio (so low-volume noisy recordings are honestly flagged).
     chunk_sz = max(1, sample_count // 10)
     chunk_rms = sorted(
         math.sqrt(sum(s * s for s in samples[i : i + chunk_sz]) / float(max(1, len(samples[i : i + chunk_sz])))) / 32768.0
         for i in range(0, sample_count, chunk_sz)
     )
     floor = chunk_rms[max(0, len(chunk_rms) // 5)] if chunk_rms else 0.0
-    noise_level: NoiseLevel = "noisy" if floor > 0.08 else "moderate" if floor > 0.025 else "quiet"
+    floor_ratio = (floor / rms) if (not is_silence and rms > 1e-6) else 0.0
+    if floor > 0.08 or (not is_silence and floor > 0.012 and floor_ratio > 0.38):
+        noise_level: NoiseLevel = "noisy"
+    elif floor > 0.025 or (not is_silence and floor > 0.008 and floor_ratio > 0.22):
+        noise_level = "moderate"
+    else:
+        noise_level = "quiet"
     return AudioValidationReport(
         valid=True,
         duration_seconds=round(duration, 3),
@@ -326,7 +333,7 @@ def transcribe_audio_bytes(
         }.get(lang_code or "")
 
         norm_audio = _normalize_pcm_wav_if_quiet(audio_bytes, report)
-        beam = 2 if lang_code in {"hi", "ta"} else 1
+        beam = 2 if (lang_code in {"hi", "ta"} or report.noise_level in {"moderate", "noisy"}) else 1
 
         # Decode strictly from in-memory BytesIO — zero raw user audio persistence on disk.
         segments, info = model.transcribe(

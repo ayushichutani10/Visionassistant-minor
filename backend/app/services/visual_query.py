@@ -88,7 +88,8 @@ _HELD_PATTERNS = re.compile(
 _COLOR_PATTERNS = re.compile(
     r"\b(?:what colou?rs?|which colou?r|colou?r of (?:this|the|it)|is (?:this|it) (?:red|blue|green|black|white|yellow|brown|pink|purple|orange|grey|gray)|"
     r"do these match|do they match)\b|"
-    r"(?:iska|yeh|ye|is|kis|kaun ?se) (?:rang|colou?r)|कौन सा रंग|कौन से रंग|किस रंग|रंग क्या है|என்ன நிறம்|எந்த நிறம்|enna (?:colou?r|niram)",
+    r"(?:iska|yeh|ye|is|kis|kaun ?se) (?:rang|colou?r)|कौन सा रंग|कौन से रंग|किस रंग|रंग क्या है|रंग कौन सा|"
+    r"என்ன நிறம்|எந்த நிறம்|நிறம் என்ன|நிறம் எது|enna (?:colou?r|niram)|(?:colou?r|niram) enna",
     re.I,
 )
 

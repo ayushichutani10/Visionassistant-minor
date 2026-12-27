@@ -11,8 +11,8 @@ from langgraph.runtime import Runtime
 from langsmith import tracing_context
 
 from ..language import Language, inferred_language
-from ..schemas import RoutingMetadata
-from ..services import detection, ocr
+from ..schemas import ExpiryResult, RoutingMetadata
+from ..services import detection, expiry, ocr
 from ..services.document_understanding import classify_reading_mode
 from ..services.hybrid_visual import evaluate_contextual_scene
 from ..services.product_ocr import requested_product_section
@@ -22,7 +22,7 @@ from ..services.visual_memory import VisualMemory
 from ..services.visual_query import classify_visual_query, is_safety_critical_refusal
 from ..services.vlm_provider import load_vlm_provider
 from .config import AgentSettings
-from .execution_models import DetectionObservation, ExecutionResult, OCRObservation, StepExecution
+from .execution_models import DetectionObservation, ExecutionResult, ExpiryObservation, OCRObservation, StepExecution
 from .executor import ExecutionEngine
 from .image_context import TrustedImageContext
 from .planner import plan_request
@@ -104,7 +104,7 @@ async def _evaluate(state: State, runtime: Runtime[Turn]):
             q_cat = classify_visual_query(request.query).category
             if (
                 load_vlm_provider().enabled
-                or decision.selected_service == "ocr"
+                or decision.selected_service in {"ocr", "expiry"}
                 or q_cat in {
                     "held_object", "referenced_object", "color_appearance",
                     "counting", "spatial_relation",
@@ -191,8 +191,51 @@ async def _compose(state: State, runtime: Runtime[Turn]):
         (item.step.observation for item in evidence if isinstance(item.step.observation, OCRObservation)),
         None,
     )
+    exp_idx = next(
+        (idx for idx, item in enumerate(evidence) if isinstance(item.step.observation, ExpiryObservation)),
+        None,
+    )
+    compose_status = state["status"]
     pil_img = state.get("context_image")
     try:
+        # Phase A41: Integrate bounded rotated/enhanced expiry OCR fallback into LangGraph's
+        # check_expiry path whenever single-pass OCR returns `not_found`, preserving all date safety guards.
+        if (
+            exp_idx is not None
+            and pil_img is not None
+            and state.get("goal") in {"check_expiry", "read_text_and_check_expiry"}
+        ):
+            exp_item = evidence[exp_idx]
+            exp_obs = exp_item.step.observation
+            if isinstance(exp_obs, ExpiryObservation) and exp_obs.data.status == "not_found":
+                fb_deadline = min(turn.deadline - 0.3, monotonic() + 3.5)
+                recovered = await asyncio.to_thread(
+                    expiry.analyze_multipass_fallback,
+                    pil_img,
+                    exp_obs.quality,
+                    languages=turn.request.ocr_languages,
+                    deadline=fb_deadline,
+                )
+                if recovered is not None and recovered.status == "ok" and isinstance(recovered.result, dict):
+                    rec_data = ExpiryResult.model_validate(recovered.result)
+                    if rec_data.status != "not_found":
+                        new_step_status = (
+                            "clarification_required" if rec_data.status in {"unknown", "ambiguous"} else "ok"
+                        )
+                        new_obs = ExpiryObservation(
+                            data=rec_data,
+                            confidence=recovered.confidence,
+                            warnings=tuple(recovered.warnings),
+                            quality=exp_obs.quality,
+                        )
+                        new_step = exp_item.step.model_copy(update={"status": new_step_status, "observation": new_obs})
+                        new_steps = tuple(
+                            new_step if i == exp_idx else item.step
+                            for i, item in enumerate(evidence)
+                        )
+                        evidence = aggregate(new_steps)
+                        if compose_status in {"no_result", "recapture_required"}:
+                            compose_status = "completed" if new_step_status == "ok" else "clarification_required"
         if det_obs is not None and turn.request.query.strip():
             prev_objects = []
             for saved_step in turn.saved:
@@ -254,7 +297,7 @@ async def _compose(state: State, runtime: Runtime[Turn]):
                 pil_img.close()
             except Exception:
                 pass
-    response = compose(state["language"], state["status"], goal=state.get("goal"),
+    response = compose(state["language"], compose_status, goal=state.get("goal"),
                        error=state.get("error"), quality=state.get("quality", ()),
                        evidence=evidence, clarification=state.get("clarification"),
                        contextual=contextual, targeted_reading=targeted_reading)
