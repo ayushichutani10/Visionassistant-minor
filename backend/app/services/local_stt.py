@@ -23,6 +23,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+import numpy as np
+
 MAX_STT_AUDIO_BYTES = 5 * 1024 * 1024  # 5 MB bounded clip limit
 MAX_STT_DURATION_SECONDS = 30.0
 STT_TIMEOUT_SECONDS = 15.0
@@ -95,22 +97,24 @@ def validate_wav_audio(audio_bytes: bytes) -> AudioValidationReport:
     if sample_count == 0:
         return AudioValidationReport(True, round(duration, 3), framerate, channels, 0.0, True, "quiet")
 
-    samples = struct.unpack(f"<{sample_count}h", raw[: sample_count * 2])
-    mean_sq = sum(s * s for s in samples) / float(sample_count)
-    rms = math.sqrt(mean_sq) / 32768.0
+    samples = np.frombuffer(raw[: sample_count * 2], dtype=np.int16).astype(np.float32) / 32768.0
+    rms = float(np.sqrt(np.mean(samples ** 2)))
     is_silence = rms < 0.008
-    # Estimate noise floor from quietest 20% of chunks using BOTH absolute RMS and
-    # relative noise-to-signal ratio (so low-volume noisy recordings are honestly flagged).
-    chunk_sz = max(1, sample_count // 10)
-    chunk_rms = sorted(
-        math.sqrt(sum(s * s for s in samples[i : i + chunk_sz]) / float(max(1, len(samples[i : i + chunk_sz])))) / 32768.0
-        for i in range(0, sample_count, chunk_sz)
-    )
-    floor = chunk_rms[max(0, len(chunk_rms) // 5)] if chunk_rms else 0.0
+    # Estimate stationary noise floor from the quietest 5–10% of 25 ms frames using BOTH
+    # absolute RMS and relative noise-to-signal ratio so short clean clips are not misflagged
+    # as noisy while quiet-but-noisy captures still accurately emit noise warnings.
+    win = max(160, (framerate * channels) // 40)  # ~25 ms frames
+    n_win = max(1, len(samples) // win)
+    if n_win >= 4:
+        framed = samples[: n_win * win].reshape(n_win, win)
+        win_rms = np.sort(np.sqrt(np.mean(framed ** 2, axis=1)))
+        floor = float(win_rms[max(0, int(n_win * 0.08))])
+    else:
+        floor = rms if not is_silence else 0.0
     floor_ratio = (floor / rms) if (not is_silence and rms > 1e-6) else 0.0
-    if floor > 0.08 or (not is_silence and floor > 0.012 and floor_ratio > 0.38):
+    if floor > 0.065 or (not is_silence and floor > 0.011 and floor_ratio > 0.36):
         noise_level: NoiseLevel = "noisy"
-    elif floor > 0.025 or (not is_silence and floor > 0.008 and floor_ratio > 0.22):
+    elif floor > 0.022 or (not is_silence and floor > 0.007 and floor_ratio > 0.20):
         noise_level = "moderate"
     else:
         noise_level = "quiet"
@@ -212,6 +216,97 @@ def stt_runtime_status() -> dict[str, Any]:
         "recommended_local_setup": "Install faster-whisper (with CTranslate2 int8 base model, ~145 MB) or whisper.cpp + ggml-base.bin.",
         "fallback": "browser_web_speech",
     }
+
+
+def _denoise_pcm_wav_if_noisy(
+    audio_bytes: bytes,
+    report: AudioValidationReport,
+    *,
+    alpha: float = 1.2,
+    gain_floor: float = 0.25,
+    highpass_hz: float = 85.0,
+) -> bytes:
+    """Bounded in-memory STFT Wiener noise suppression for moderately noisy PCM clips.
+
+    Operates strictly in memory (zero disk writes) and skips both clean audio (preserving
+    original fidelity) and extreme ~0 dB noise (where spectral subtraction harms weak consonants
+    more than Whisper's end-to-end encoder + wider beam search).
+    """
+    if report.is_silence or report.noise_level == "quiet":
+        return audio_bytes
+    try:
+        with wave.open(io.BytesIO(audio_bytes), "rb") as wf:
+            sr = wf.getframerate()
+            ch = wf.getnchannels()
+            raw = wf.readframes(wf.getnframes())
+        data = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+        if ch == 2:
+            data = data.reshape(-1, 2).mean(axis=1)
+        n_samples = len(data)
+        if n_samples < 512:
+            return audio_bytes
+
+        # Measure noise-to-signal floor ratio to ensure we are in the effective Wiener band (0.15..0.55).
+        win_len = max(160, sr // 40)
+        n_w = max(1, n_samples // win_len)
+        if n_w >= 4:
+            framed_rms = np.sort(np.sqrt(np.mean(data[: n_w * win_len].reshape(n_w, win_len) ** 2, axis=1)))
+            full_rms = float(np.sqrt(np.mean(data ** 2)))
+            floor_ratio = float(framed_rms[max(0, int(n_w * 0.08))]) / max(full_rms, 1e-6)
+            if floor_ratio < 0.15 or floor_ratio > 0.55:
+                return audio_bytes
+
+        n_fft = 512
+        hop = 256
+        win = np.hanning(n_fft).astype(np.float32)
+        pad = n_fft
+        padded = np.pad(data, (pad, pad), mode="reflect")
+        n_frames = 1 + (len(padded) - n_fft) // hop
+        idx = np.arange(n_fft)[None, :] + np.arange(n_frames)[:, None] * hop
+        frames = padded[idx] * win[None, :]
+        spec = np.fft.rfft(frames, axis=1)
+        power = spec.real ** 2 + spec.imag ** 2
+
+        frame_energy = power.mean(axis=1)
+        k_quiet = max(3, int(round(n_frames * 0.25)))
+        quiet_idx = np.argsort(frame_energy)[:k_quiet]
+        noise_psd = np.median(power[quiet_idx], axis=0, keepdims=True)
+
+        raw_gain = np.clip((power - alpha * noise_psd) / (power + 1e-10), gain_floor, 1.0)
+        if n_frames >= 3:
+            smooth_gain = raw_gain.copy()
+            smooth_gain[1:-1] = 0.25 * raw_gain[:-2] + 0.5 * raw_gain[1:-1] + 0.25 * raw_gain[2:]
+        else:
+            smooth_gain = raw_gain
+
+        freqs = np.fft.rfftfreq(n_fft, d=1.0 / sr)
+        hp_mask = np.ones_like(freqs, dtype=np.float32)
+        hp_mask[freqs < highpass_hz] = 0.15
+        clean_frames = np.fft.irfft(spec * smooth_gain * hp_mask[None, :], n=n_fft, axis=1) * win[None, :]
+
+        out = np.zeros(len(padded), dtype=np.float32)
+        wsum = np.zeros(len(padded), dtype=np.float32)
+        win_sq = win ** 2
+        for i in range(n_frames):
+            s0 = i * hop
+            out[s0 : s0 + n_fft] += clean_frames[i]
+            wsum[s0 : s0 + n_fft] += win_sq
+        out = out[pad : pad + n_samples] / np.maximum(wsum[pad : pad + n_samples], 1e-6)
+
+        peak = float(np.max(np.abs(out))) if len(out) else 0.0
+        if 0.005 < peak < 0.70:
+            out = out * min(5.0, 0.70 / peak)
+        pcm = np.clip(np.round(out * 32767.0), -32768, 32767).astype(np.int16)
+
+        out_buf = io.BytesIO()
+        with wave.open(out_buf, "wb") as wf_out:
+            wf_out.setnchannels(1)
+            wf_out.setsampwidth(2)
+            wf_out.setframerate(sr)
+            wf_out.writeframes(pcm.tobytes())
+        return out_buf.getvalue()
+    except Exception:
+        return audio_bytes
 
 
 def _normalize_pcm_wav_if_quiet(audio_bytes: bytes, report: AudioValidationReport) -> bytes:
@@ -332,8 +427,14 @@ def transcribe_audio_bytes(
             "ta": "இது தமிழ் உரை. படத்தில் எத்தனை நபர்கள் உள்ளனர், என் கையில் என்ன இருக்கிறது, இதில் என்ன எழுதியிருக்கிறது.",
         }.get(lang_code or "")
 
-        norm_audio = _normalize_pcm_wav_if_quiet(audio_bytes, report)
-        beam = 2 if (lang_code in {"hi", "ta"} or report.noise_level in {"moderate", "noisy"}) else 1
+        proc_audio = _denoise_pcm_wav_if_noisy(audio_bytes, report)
+        norm_audio = _normalize_pcm_wav_if_quiet(proc_audio, report)
+        if report.noise_level in {"moderate", "noisy"}:
+            beam = 4
+        elif lang_code in {"hi", "ta"}:
+            beam = 2
+        else:
+            beam = 1
 
         # Decode strictly from in-memory BytesIO — zero raw user audio persistence on disk.
         segments, info = model.transcribe(

@@ -384,3 +384,54 @@ def test_a44_4_every_terminal_status_always_has_spoken_guidance(lang, status):
     assert resp.response_text.strip()
     assert len(resp.speech_segments) >= 1
     assert all(seg.text.strip() for seg in resp.speech_segments)
+
+
+# ---------------------------------------------------------------------------
+# A44.5 — Bounded Local STT Preprocessing & Noise-Floor Classification
+# ---------------------------------------------------------------------------
+
+
+def test_a44_5_bounded_stft_denoiser_preserves_silence_and_reduces_stationary_noise():
+    import math
+    import random
+    import struct
+    import wave
+
+    from backend.app.services.local_stt import _denoise_pcm_wav_if_noisy, validate_wav_audio
+
+    def _wav(samples: list[int], sr: int = 16000) -> bytes:
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sr)
+            wf.writeframes(struct.pack(f"<{len(samples)}h", *samples))
+        return buf.getvalue()
+
+    sr = 16000
+    # 1. Pure silence is untouched
+    silent = _wav([0] * sr, sr)
+    rep_s = validate_wav_audio(silent)
+    assert rep_s.is_silence is True
+    assert _denoise_pcm_wav_if_noisy(silent, rep_s) == silent
+
+    # 2. Clean quiet speech (leading/trailing silence + 440 Hz tone) stays untouched ("quiet")
+    clean = _wav([int(6000 * math.sin(2 * math.pi * 440 * i / sr)) if sr // 3 <= i <= 2 * sr // 3 else 0 for i in range(sr)], sr)
+    rep_c = validate_wav_audio(clean)
+    assert rep_c.valid is True and rep_c.noise_level == "quiet"
+    assert _denoise_pcm_wav_if_noisy(clean, rep_c) == clean
+
+    # 3. Moderately noisy speech (~12 dB SNR) is denoised in memory and remains valid PCM WAV
+    rng = random.Random(7)
+    noisy_samples = [
+        max(-32768, min(32767, int((9000 * math.sin(2 * math.pi * 440 * i / sr) if sr // 3 <= i <= 2 * sr // 3 else 0) + rng.gauss(0, 1200))))
+        for i in range(sr)
+    ]
+    noisy = _wav(noisy_samples, sr)
+    rep_n = validate_wav_audio(noisy)
+    assert rep_n.valid is True and rep_n.noise_level in {"moderate", "noisy"}
+    denoised = _denoise_pcm_wav_if_noisy(noisy, rep_n)
+    rep_d = validate_wav_audio(denoised)
+    assert rep_d.valid is True and rep_d.is_silence is False
+    assert denoised != noisy
+
