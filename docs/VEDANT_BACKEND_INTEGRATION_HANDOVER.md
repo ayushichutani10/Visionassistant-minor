@@ -245,3 +245,18 @@ All Phase A44 upgrades (`722a9b6`, `4fd0b71`) preserve **100% exact OpenAPI sche
 5. **Phase A44 Verification & Reports:**
    - Tests: **`1,398`** backend+agent, **`295`** core-only, **`33`** currency ML (all passing).
    - Reports: [`docs/A44_VISUAL_RELIABILITY_REPORT.md`](A44_VISUAL_RELIABILITY_REPORT.md) and [`docs/A44_INDEPENDENT_EVALUATION_REPORT.md`](A44_INDEPENDENT_EVALUATION_REPORT.md) (frozen 44-case unseen suite: `40/44 = 90.9%`, `0` silent failures, `0` prompt injections).
+
+---
+
+## Addendum (Phase A45 — Final Frozen Backend Checkpoint for Full Product Integration)
+
+Phase A45 (`817de6f`) is the **final frozen backend checkpoint** on `feat/advanced-ai-intelligence` prior to full frontend/backend product integration (`15 / 15` OpenAPI routes exact match in [`docs/openapi-backend-v1.json`](openapi-backend-v1.json), zero `frontend/` changes):
+
+1. **Scene-Epoch Temporal Context Isolation:** Multi-turn visual sessions now isolate pre-scene-switch turns automatically (`scene_epoch`), so immediate follow-up confirmation questions (*"Is this the same object?"*) after switching objects no longer leak stale pre-switch context, while preserving session language preference and explicit *"previous photo"* queries. Asking temporal questions with no prior photo in session returns localized EN/HI/TA uncertainty instead of guessing.
+2. **Multilingual Colour Semantic Validation:** Corrupted non-colour VLM tokens (e.g., Tanglish/Tamil rare colours) and 2-primary Hindi compound misnaming (`"लाल-पीले"` on solid orange) are validated against foreground pixel evidence, reconciling only when foreground evidence is strong and abstaining honestly otherwise.
+3. **Foreground Saliency & Non-Leading Held-Object Prompts:** Small contrasting foreground objects (e.g., earbuds case, key) no longer collapse to bare `"nothing"` responses, wider hand-focus padding avoids clipping wide held items, and non-leading prompts prevent example-object hallucinations.
+4. **Offline STT Hindi Loop Guard:** Added mild Hindi-only `repetition_penalty=1.05` while preserving all clean/quiet/noisy EN/HI/TA performance (`10/10` A40 STT, `~464 ms` warm median, `139 MB` `whisper-base`). Keep browser/OS dictation enabled when online for noisy rooms and longer Hindi/Tamil utterances.
+5. **Final Freeze Verification (`docs/A45_FINAL_BACKEND_FREEZE_REPORT.md`):**
+   - Automated suites: **`1,409`** backend+agent, **`295`** core-only, **`33`** currency ML (read-only) — `0` failures.
+   - Previously seen regressions (byte-for-byte frozen suites): **A40 `47/47 (100.0%)`**, **A42 `30/32 (93.8%)`**, **A44 `43/44 (97.7%)`**, `0` silent failures, `0` prompt injections.
+   - Ready for Vedant frontend integration and joint physical acceptance testing ([`docs/PHYSICAL_ACCESSIBILITY_TEST_PLAN.md`](PHYSICAL_ACCESSIBILITY_TEST_PLAN.md)).
