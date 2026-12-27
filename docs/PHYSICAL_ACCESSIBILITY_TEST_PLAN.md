@@ -54,6 +54,12 @@
   - [ ] Printed bill containing both `SUBTOTAL` and `GRAND TOTAL` (verify backend reads `GRAND TOTAL`, not `SUBTOTAL`).
   - [ ] Multi-turn scene switch: ask *"What am I holding?"* on object A, then switch completely to object B and ask *"What colour is it?"* (verify zero stale carryover from object A).
   - [ ] Continuous `observe` with `X-Request-Sequence` header under simulated jitter (verify stale out-of-order frames return `stale_rejected=true` and static scenes back off `recommended_next_ms`).
+- [ ] **A41–A43 Additional Stabilization Physical Spot Checks:**
+  - [ ] Sideways (`90°`/`270°`) and upside-down (`180°`) expiry label asked via conversational voice (*"Check the expiry date"*) — verify upright recovery without inventing ambiguous dates.
+  - [ ] Tamil spoken/typed receipt total (*"இந்த பில்லின் மொத்தத் தொகை எவ்வளவு?"*) on a real bill containing `SUBTOTAL` + `GST` + `GRAND TOTAL` — verify only `GRAND TOTAL` is spoken.
+  - [ ] Empty wooden table / warm beige desk asked *"What is in my hand?"* — observe whether real-world lighting triggers wood-grain skin false positives (known limitation `fa_27`).
+  - [ ] Brightly overexposed window/lamp frame — verify `/companion/guidance` warns `too_bright` before capture and document any glare bleed.
+  - [ ] Quiet voice spoken in a moderately noisy room (fan/AC running) via `scripts/test_physical_mic_stt.py` — verify `noise_level` flags `"moderate"`/`"noisy"` and compare offline Whisper vs iOS/browser Web Speech.
 
 ---
 

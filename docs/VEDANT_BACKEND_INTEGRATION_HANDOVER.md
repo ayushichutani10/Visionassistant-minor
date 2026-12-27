@@ -197,3 +197,30 @@ All updates below are **100% additive and backward-compatible** across all 15 en
    - Quiet 16-bit PCM clips are automatically peak-normalized in memory (`-3 dBFS`), and Hindi/Tamil decoding now uses `beam_size=2` (Hindi clean/quiet fixtures `3/3 = 100%`, warm median `~475 ms`).
    - Under heavy background noise (`12–15 dB` SNR), quantized `whisper-base` degrades — continue offering browser Web Speech / native iOS dictation whenever online or noisy.
    - Developers can verify local microphones directly with `scripts/test_physical_mic_stt.py`.
+
+---
+
+## Addendum (Phases A41–A43 Stabilization & Final Integration Readiness)
+
+All Phase A41–A43 repairs are **100% backward-compatible** across all 15 routes in [`docs/openapi-backend-v1.json`](openapi-backend-v1.json):
+
+1. **LangGraph Rotated Expiry Recovery (`POST /api/v1/agent/analyze`):**
+   - Asking *"Check the expiry date"* or *"When does this expire?"* on a `90°`, `180°`, or `270°` rotated package now automatically runs bounded reversible rotated OCR fallback (`~50–380 ms`) while strictly preserving ambiguous-date and `MFG > EXP` refusals.
+2. **Tamil Receipt Total & Natural Colour Queries:**
+   - Tamil inflected total queries (`"மொத்தத் தொகை"`, `"தொகை"`) now cleanly return only the printed `GRAND TOTAL` (disambiguated from `SUBTOTAL`).
+   - Natural Tamil/Tanglish colour phrasing (`"இதன் நிறம் என்ன?"`, `"niram enna"`, `"colour enna"`) now routes through the dedicated colour pipeline with pixel-level contradiction verification.
+3. **Accurate Quiet-Noisy STT Warnings (`POST /api/v1/companion/stt/transcribe`):**
+   - Quiet recordings captured in noisy rooms now accurately return `"noise_level": "noisy"` and a non-empty `warnings` list — use this field in the UI to prompt the user or prefer browser/OS dictation when online.
+4. **Spoken-Response Handling Rule for Frontend (`status` Values):**
+   - Always speak `response_text` when non-empty for ALL terminal statuses (`completed`, `partial`, `no_result`, `clarification_required`, `recapture_required`, `unsupported`). For example, pitch-dark frame warnings return `status: "no_result"` with actionable spoken lighting guidance (`"The image is too dark..."`).
+5. **Exact Backend Launch Command for Joint Testing:**
+   ```bash
+   cd /Users/ayushichutani/Desktop/ayushicodes/Visionassistant-backend-ai
+   AGENT_ENABLED=true VLM_PROVIDER=ollama VLM_MODEL=qwen2.5vl:3b \
+   LOCAL_STT_ENABLED=true LOCAL_STT_OFFLINE_ONLY=true \
+   CURRENCY_ENABLED=false AGENT_CLOUD_ALLOWED=false \
+   YOLO_MODEL_PATH=/Users/ayushichutani/Desktop/ayushicodes/Visionassistant-minor/ml/models/yolo11n.pt \
+   OCR_MODEL_DIR=/Users/ayushichutani/Desktop/ayushicodes/Visionassistant-minor/ml/models/ocr \
+   /Users/ayushichutani/.venvs/visionassistant-agent/bin/uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
+   ```
+   See [`docs/BACKEND_KNOWN_LIMITATIONS.md`](BACKEND_KNOWN_LIMITATIONS.md) for transparent hardware/model boundaries before joint physical QA.
