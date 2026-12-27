@@ -60,6 +60,7 @@ class VisualTurnRecord:
     evidence_source: EvidenceSource = "vlm_description"
     scene_change: str | None = None
     frame_dhash: int | None = None
+    scene_epoch: int = 0
 
 
 @dataclass(frozen=True)
@@ -99,6 +100,7 @@ class VisualMemory:
     current_frame_id: str | None = None
     current_captured_at: str | None = None
     current_frame_dhash: int | None = None
+    current_scene_epoch: int = 0
     preferred_language: str | None = None
 
     def register_frame(self, frame_dhash: int | None = None) -> tuple[str, str]:
@@ -111,27 +113,35 @@ class VisualMemory:
             self.current_frame_dhash = frame_dhash
         return fid, ts
 
-    def is_context_switched(self, new_dhash: int | None) -> bool:
-        """Return True when the current image visually diverges sharply from the previous turn's frame."""
+    def dhash_distance(self, new_dhash: int | None) -> int | None:
+        """Return perceptual Hamming distance between `new_dhash` and the previous turn's frame."""
         if new_dhash is None or not self.turns:
-            return False
+            return None
         prev_hash = self.turns[-1].frame_dhash if self.turns[-1].frame_dhash is not None else self.current_frame_dhash
         if prev_hash is None:
-            return False
-        return (prev_hash ^ new_dhash).bit_count() >= CONTEXT_SWITCH_DHASH_BITS
+            return None
+        return (prev_hash ^ new_dhash).bit_count()
+
+    def is_context_switched(self, new_dhash: int | None) -> bool:
+        """Return True when the current image visually diverges sharply from the previous turn's frame."""
+        dist = self.dhash_distance(new_dhash)
+        return dist is not None and dist >= CONTEXT_SWITCH_DHASH_BITS
 
     def clear(self) -> None:
         self.turns.clear()
         self.current_frame_id = None
         self.current_captured_at = None
         self.current_frame_dhash = None
+        self.current_scene_epoch = 0
         self.preferred_language = None
 
     def detect_contradiction(self, current_text: str, current_objects: tuple[str, ...] = ()) -> str | None:
-        """Detect explicit state or presence changes vs the previous turn (Phase A5 & A13)."""
+        """Detect explicit state or presence changes vs the previous turn in the same scene epoch."""
         if not self.turns:
             return None
         prev = self.turns[-1]
+        if prev.scene_epoch != self.current_scene_epoch:
+            return None
         prev_low = prev.response_summary.lower()
         curr_low = (current_text or "").lower()
         state_pairs = (("open", "closed"), ("empty", "full"), ("on", "off"))
@@ -183,8 +193,12 @@ class VisualMemory:
                     parts.append(f"no longer in view: {', '.join(removed)}")
                 scene_change = "; ".join(parts)
 
+        switched = self.is_context_switched(eff_hash)
+        if switched:
+            self.current_scene_epoch += 1
+
         subject = _infer_active_subject(dedup_objs, r_clean)
-        if subject is None and self.turns and not self.is_context_switched(eff_hash):
+        if subject is None and self.turns and not switched:
             subject = self.turns[-1].active_subject
 
         rec = VisualTurnRecord(
@@ -199,6 +213,7 @@ class VisualMemory:
             evidence_source=evidence_source,
             scene_change=scene_change,
             frame_dhash=eff_hash,
+            scene_epoch=self.current_scene_epoch,
         )
         self.turns.append(rec)
         if len(self.turns) > MAX_MEMORY_TURNS:
@@ -209,11 +224,33 @@ class VisualMemory:
             self.turns.pop(0)
         return rec
 
-    def as_pairs(self) -> tuple[tuple[str, str], ...]:
-        """Backward-compatible (query, answer) history tuples for VLM prompts."""
+    def as_pairs(self, *, current_scene_only: bool = True) -> tuple[tuple[str, str], ...]:
+        """Bounded (query, answer) history tuples for VLM prompts.
+
+        By default (`current_scene_only=True`), isolates visual observations to the active
+        `current_scene_epoch` so pre-scene-switch objects never leak into new-scene follow-ups.
+        """
+        source_turns = (
+            [t for t in self.turns if t.scene_epoch == self.current_scene_epoch]
+            if current_scene_only
+            else list(self.turns)
+        )
+        pairs: list[tuple[str, str]] = []
+        for t in source_turns[-4:]:
+            meta = f"[{t.frame_id}]"
+            if t.detected_objects:
+                meta += f" objects={','.join(t.detected_objects[:4])}"
+            if t.ocr_snippet:
+                meta += f" ocr='{t.ocr_snippet[:60]}'"
+            pairs.append((f"{meta} {t.query}", t.response_summary))
+        return tuple(pairs)
+
+    def historical_pairs(self) -> tuple[tuple[str, str], ...]:
+        """Return bounded history explicitly distinguishing earlier scenes from the current scene."""
         pairs: list[tuple[str, str]] = []
         for t in self.turns[-4:]:
-            meta = f"[{t.frame_id}]"
+            scope = "CURRENT SCENE" if t.scene_epoch == self.current_scene_epoch else "EARLIER SCENE"
+            meta = f"[{scope} {t.frame_id}]"
             if t.detected_objects:
                 meta += f" objects={','.join(t.detected_objects[:4])}"
             if t.ocr_snippet:

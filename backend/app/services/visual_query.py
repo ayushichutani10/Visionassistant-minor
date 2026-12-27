@@ -255,9 +255,9 @@ def multilingual_visual_gloss(query: str, language: str) -> str | None:
     if re.search(r"रंग|rang|colour|color|நிறம்|niram", low):
         hints.append("state the exact visible colour of the main foreground object (ignoring any white, gray, or wooden background surface)")
         if language == "hi":
-            hints.append("use exact Hindi colour words: red=लाल, blue=नीला, green=हरा, yellow=पीला, black=काला, white=सफ़ेद, brown=भूरा, orange=नारंगी")
+            hints.append("use exact Hindi colour words: red=लाल, blue=नीला, green=हरा, yellow=पीला, black=काला, white=सफ़ेद, brown=भूरा, orange=नारंगी, purple=बैंगनी, pink=गुलाबी, gray=धूसर")
         elif language == "ta":
-            hints.append("use exact Tamil colour words: red=சிவப்பு, blue=நீலம், green=பச்சை, yellow=மஞ்சள், black=கருப்பு, white=வெள்ளை, brown=பழுப்பு, orange=ஆரஞ்சு")
+            hints.append("use exact Tamil colour words: red=சிவப்பு, blue=நீலம், green=பச்சை, yellow=மஞ்சள், black=கருப்பு, white=வெள்ளை, brown=பழுப்பு, orange=ஆரஞ்சு, purple=ஊதா, pink=இளஞ்சிவப்பு, gray=சாம்பல்")
     if re.search(r"लिखा|likha|எழுதி|ezhuthi|ezhudhi|read|पढ़ो|படி", low):
         hints.append("read the visible printed text accurately")
     if re.search(r"दाग|daag|கறை|टूटा|tuta|toota|உடைந்த", low):

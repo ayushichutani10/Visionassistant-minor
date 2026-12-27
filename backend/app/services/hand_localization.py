@@ -82,11 +82,11 @@ def _clamp_box(x1: float, y1: float, x2: float, y2: float, width: int, height: i
 
 
 def _expand_hand_to_object_focus(hand_box: BoundingBox, width: int, height: int) -> BoundingBox:
-    """Expand a detected hand box upward and laterally to enclose a held object."""
+    """Expand a detected hand box upward and laterally to enclose a held object without clipping wide items."""
     bw = hand_box.x_max - hand_box.x_min
     bh = hand_box.y_max - hand_box.y_min
-    pad_x = max(bw * 0.65, width * 0.08)
-    pad_top = max(bh * 0.95, height * 0.12)
+    pad_x = max(bw * 0.90, width * 0.12)
+    pad_top = max(bh * 1.00, height * 0.14)
     pad_bottom = max(bh * 0.35, height * 0.04)
     expanded = _clamp_box(
         hand_box.x_min - pad_x,
@@ -427,12 +427,11 @@ def foreground_background_colour_evidence(
     bg_neutral = (bg_counts.get("white", 0) + bg_counts.get("gray", 0) + bg_counts.get("black", 0)) / float(bg_total)
     bg_primary = max(bg_counts.items(), key=lambda kv: kv[1])[0] if bg_counts else "gray"
 
-    crop = rgb_img.crop((
-        int(box.x_min),
-        int(box.y_min),
-        max(int(box.x_min) + 1, int(box.x_max)),
-        max(int(box.y_min) + 1, int(box.y_max)),
-    )).resize((64, 64), Image.Resampling.BILINEAR)
+    x1 = max(0, min(width - 1, int(box.x_min)))
+    y1 = max(0, min(height - 1, int(box.y_min)))
+    x2 = max(x1 + 1, min(width, int(box.x_max)))
+    y2 = max(y1 + 1, min(height, int(box.y_max)))
+    crop = rgb_img.crop((x1, y1, x2, y2)).resize((64, 64), Image.Resampling.BILINEAR)
     crop_rgb = np.asarray(crop)
     crop_hsv = cv2.cvtColor(crop_rgb, cv2.COLOR_RGB2HSV)
 
@@ -528,7 +527,11 @@ def chromatic_colour_distribution(image: Image.Image, region: BoundingBox | None
     rgb_img = image.convert("RGB")
     width, height = rgb_img.size
     box = region or default_center_focus_region(width, height)
-    crop = rgb_img.crop((int(box.x_min), int(box.y_min), max(int(box.x_min) + 1, int(box.x_max)), max(int(box.y_min) + 1, int(box.y_max))))
+    x1 = max(0, min(width - 1, int(box.x_min)))
+    y1 = max(0, min(height - 1, int(box.y_min)))
+    x2 = max(x1 + 1, min(width, int(box.x_max)))
+    y2 = max(y1 + 1, min(height, int(box.y_max)))
+    crop = rgb_img.crop((x1, y1, x2, y2))
     crop = crop.resize((64, 64), Image.Resampling.BILINEAR)
     hsv = cv2.cvtColor(np.asarray(crop), cv2.COLOR_RGB2HSV)
 

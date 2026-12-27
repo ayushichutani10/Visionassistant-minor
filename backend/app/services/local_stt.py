@@ -421,7 +421,8 @@ def transcribe_audio_bytes(
             raise RuntimeError(f"Local Whisper model '{model_name}' unavailable offline.") from exc
 
         # Script-anchoring initial prompt prevents Whisper `base` from outputting Urdu/Nastaliq
-        # script for spoken Hindi and stabilizes Tamil morphology without biasing semantics.
+        # script for spoken Hindi and stabilizes Tamil morphology (retained after A45.4 experiments
+        # confirmed prompt removal/shortening caused Urdu script regression and lower accuracy).
         script_prompt = {
             "hi": "यह हिंदी देवनागरी लिपि है। तस्वीर में कितने लोग हैं, मेरे हाथ में क्या है, इस बिल पर कुल राशि कितनी है।",
             "ta": "இது தமிழ் உரை. படத்தில் எத்தனை நபர்கள் உள்ளனர், என் கையில் என்ன இருக்கிறது, இதில் என்ன எழுதியிருக்கிறது.",
@@ -437,6 +438,7 @@ def transcribe_audio_bytes(
             beam = 1
 
         # Decode strictly from in-memory BytesIO — zero raw user audio persistence on disk.
+        # Mild repetition penalty (1.05) on Hindi suppresses noisy syllable loops without affecting EN/TA.
         segments, info = model.transcribe(
             io.BytesIO(norm_audio),
             language=lang_code,
@@ -444,6 +446,7 @@ def transcribe_audio_bytes(
             beam_size=beam,
             condition_on_previous_text=False,
             vad_filter=False,
+            repetition_penalty=1.05 if lang_code == "hi" else 1.0,
         )
         seg_list = list(segments)
         text = " ".join(seg.text.strip() for seg in seg_list if seg.text.strip())

@@ -123,24 +123,77 @@ def _has_background_colour_contamination(
     return False
 
 
-def _has_clear_colour_contradiction(vlm_text: str, image: Image.Image, region: BoundingBox | None) -> bool:
-    """Return True only when the VLM claims a single chromatic colour with <2% pixel support (incl. adjacent hues)
-    while an unrelated single chromatic colour strongly dominates (>=22%) the focused foreground region.
+_INTERMEDIATE_HUE_PAIRS: dict[frozenset[str], str] = {
+    frozenset({"red", "yellow"}): "orange",
+    frozenset({"red", "blue"}): "purple",
+    frozenset({"blue", "yellow"}): "green",
+}
+
+_ANY_COLOUR_WORD_RE = re.compile(
+    r"(?:\b(?:red|orange|yellow|green|blue|purple|violet|pink|brown|black|white|gr[ae]y|"
+    r"silver|gold|golden|beige|cream|navy|maroon|teal|cyan|turquoise|magenta|indigo|tan|"
+    r"multicolou?r(?:ed)?|dark|light|laal|lal|neela|nila|hara|peela|pila|kala|kaala|safed|"
+    r"bhoora|bhura|narangi|gulabi|baingani|sivappu|neelam|pachai|manjal|karuppu|vellai|oodha|pazhuppu)\b|"
+    r"लाल|नारंगी|संतरी|केसरिया|पीला|पीले|पीली|हरा|हरे|हरी|नीला|नीले|नीली|बैंगनी|जामुनी|"
+    r"गुलाबी|भूरा|भूरे|भूरी|काला|काले|काली|सफ़ेद|सफेद|धूसर|स्लेटी|"
+    r"சிவப்பு|ஆரஞ்சு|மஞ்சள்|பச்சை|நீல|நீலம்|ஊதா|இளஞ்சிவப்பு|பழுப்பு|கருப்பு|வெள்ளை|சாம்பல்)",
+    re.I,
+)
+
+_COLOR_MATCH_QUERY_RE = re.compile(r"\b(?:do these match|do they match|match each other)\b", re.I)
+
+
+def _has_clear_colour_contradiction(
+    vlm_text: str,
+    image: Image.Image,
+    region: BoundingBox | None,
+    *,
+    fg_ev: ForegroundColourEvidence | None = None,
+) -> bool:
+    """Return True when the VLM's chromatic colour claim clearly contradicts measured pixel evidence:
+
+    1) Single chromatic colour claim with <2% pixel support (incl. adjacent hues) while an
+       unrelated chromatic colour strongly dominates (>=22%) the focused region.
+    2) Two-primary compound claim (e.g. Hindi 'लाल-पीले' / 'red-yellow') where NEITHER claimed
+       primary has >=5% pixel support while their exact intermediate hue (e.g. orange) strongly
+       dominates (>=30% of focus box and >=55% of foreground pixels). Preserves genuinely
+       multi-coloured objects where both claimed hues are actually present.
     """
     claimed = [name for name, pat in _CHROMATIC_MENTION_PATTERNS if pat.search(vlm_text)]
-    if len(claimed) != 1:
+    if not claimed:
         return False
     dist = chromatic_colour_distribution(image, region)
     if not dist:
         return False
-    dom_col, dom_frac = max(dist.items(), key=lambda kv: kv[1])
-    if dom_frac < 0.22:
+
+    if len(claimed) == 1:
+        dom_col, dom_frac = max(dist.items(), key=lambda kv: kv[1])
+        if dom_frac < 0.22:
+            return False
+        neighbors = _ADJACENT_HUES.get(claimed[0], frozenset({claimed[0]}))
+        if dom_col in neighbors:
+            return False
+        claimed_support = sum(dist.get(c, 0.0) for c in neighbors)
+        return claimed_support < 0.02
+
+    if len(claimed) == 2:
+        intermediate = _INTERMEDIATE_HUE_PAIRS.get(frozenset(claimed))
+        if intermediate is None:
+            return False
+        if dist.get(claimed[0], 0.0) >= 0.05 or dist.get(claimed[1], 0.0) >= 0.05:
+            return False
+        ev = fg_ev if fg_ev is not None else foreground_background_colour_evidence(image, region)
+        return dist.get(intermediate, 0.0) >= 0.30 and ev.fg_chromatic_dist.get(intermediate, 0.0) >= 0.55
+
+    return False
+
+
+def _is_malformed_colour_reply(vlm_text: str, query: str, *, is_uncertain: bool) -> bool:
+    """Return True when a colour query gets a non-uncertain reply with zero recognized colour words
+    (e.g., corrupted Tamil/Hindi non-colour tokens from a 3B VLM)."""
+    if is_uncertain or _COLOR_MATCH_QUERY_RE.search(query or ""):
         return False
-    neighbors = _ADJACENT_HUES.get(claimed[0], frozenset({claimed[0]}))
-    if dom_col in neighbors:
-        return False
-    claimed_support = sum(dist.get(c, 0.0) for c in neighbors)
-    return claimed_support < 0.02
+    return not bool(_ANY_COLOUR_WORD_RE.search(vlm_text or ""))
 
 
 def _vlm_colour_matches_strong_evidence(vlm_text: str, fg_ev: ForegroundColourEvidence) -> bool:
@@ -421,9 +474,16 @@ def evaluate_contextual_scene(
     if intent.category in {"ocr_text", "product_identification", "followup_clarification"}:
         return None
 
-    # Phase A37: Perceptual frame-freshness check prevents stale attributes from an earlier
-    # unrelated object/scene from contaminating current answers after a scene switch.
+    # Phase A37 & A45.1: Evidence-aware scene-epoch context isolation prevents stale visual
+    # observations from pre-scene-switch turns from leaking into new-scene follow-ups or
+    # immediate post-switch temporal confirmation queries, while preserving legitimate
+    # current-scene context and explicit historical lookups.
     frame_dhash = compute_dhash(image) if image is not None else None
+    dhash_dist = (
+        visual_memory.dhash_distance(frame_dhash)
+        if (visual_memory is not None and frame_dhash is not None)
+        else None
+    )
     scene_switched = bool(
         visual_memory is not None
         and frame_dhash is not None
@@ -431,11 +491,14 @@ def evaluate_contextual_scene(
     )
     if visual_memory is not None and frame_dhash is not None:
         visual_memory.current_frame_dhash = frame_dhash
-    effective_history = (
-        ()
-        if (scene_switched and intent.category != "temporal_comparison" and intent.frame_policy != "earlier_image")
-        else conversation_history
-    )
+    if intent.frame_policy == "earlier_image" and visual_memory is not None:
+        effective_history = visual_memory.historical_pairs()
+    elif scene_switched and intent.category != "temporal_comparison":
+        effective_history = ()
+    elif visual_memory is not None and visual_memory.turns:
+        effective_history = visual_memory.as_pairs(current_scene_only=True)
+    else:
+        effective_history = conversation_history
 
     # Phase L3.5: Conservative multi-object reference clarification when genuinely ambiguous.
     if visual_memory is not None and intent.refers_to_active_subject and not scene_switched:
@@ -566,7 +629,7 @@ def evaluate_contextual_scene(
                 language=language,
                 focus_hint=_with_gloss("Count ONLY clearly visible items matching the user's question; never guess occluded items"),
                 used_crop=False,
-                conversation_history=conversation_history,
+                conversation_history=effective_history,
                 detected_summary=det_summary,
                 ocr_text=ocr_text,
                 quality_notes=merged_quality,
@@ -605,7 +668,7 @@ def evaluate_contextual_scene(
                 language=language,
                 focus_hint=_with_gloss("Answer strictly using 2D camera-relative positions (left, right, center, above, below, beside); never invent metric distances"),
                 used_crop=False,
-                conversation_history=conversation_history,
+                conversation_history=effective_history,
                 detected_summary=det_summary,
                 ocr_text=ocr_text,
                 quality_notes=merged_quality,
@@ -691,9 +754,23 @@ def evaluate_contextual_scene(
                 ):
                     safe_text = colour.localized[language]
                     is_unc = False
-                elif _has_clear_colour_contradiction(safe_text, image, focus):
+                elif _has_clear_colour_contradiction(safe_text, image, focus, fg_ev=fg_ev):
                     safe_text = colour.localized[language]
                     is_unc = False
+                elif _is_malformed_colour_reply(safe_text, query, is_uncertain=is_unc):
+                    # Phase A45.2: Reject corrupted/non-colour VLM responses. Reconcile to grounded
+                    # HSV colour ONLY when foreground colour evidence is strong; otherwise abstain honestly.
+                    top_fg_share = max(fg_ev.fg_colour_dist.values(), default=0.0)
+                    if fg_ev.has_distinct_foreground and top_fg_share >= 0.35:
+                        safe_text = colour.localized[language]
+                        is_unc = False
+                    else:
+                        safe_text = {
+                            "en": "I could not reliably confirm the object's colour from this view. Please hold it centered in good lighting.",
+                            "hi": "इस तस्वीर से मैं वस्तु के रंग की पक्की पुष्टि नहीं कर सका। कृपया इसे अच्छी रोशनी में बीच में रखें।",
+                            "ta": "இந்தப் படத்திலிருந்து பொருளின் நிறத்தை உறுதியாகக் கூற முடியவில்லை. நல்ல வெளிச்சத்தில் நடுவில் காட்டுங்கள்.",
+                        }[language]
+                        is_unc = True
                 elif is_unc and _vlm_colour_matches_strong_evidence(safe_text, fg_ev) and not re.search(
                     r"\b(?:blurry|too dark|cannot see clearly|not clearly visible|hard to tell|no object)\b|"
                     r"धुंधली|स्पष्ट नहीं|மங்கலாக|தெளிவாகத் தெரியவில்லை",
@@ -756,7 +833,7 @@ def evaluate_contextual_scene(
                 language=language,
                 focus_hint=_with_gloss("State clearly if the requested item is visible and whether it is on the left, center, or right, or say if it is not visible"),
                 used_crop=False,
-                conversation_history=conversation_history,
+                conversation_history=effective_history,
                 detected_summary=det_summary,
                 ocr_text=ocr_text,
                 quality_notes=merged_quality,
@@ -789,14 +866,67 @@ def evaluate_contextual_scene(
         )
 
     if intent.category == "temporal_comparison":
+        has_prior_context = bool(
+            (visual_memory is not None and visual_memory.turns)
+            or previous_objects
+            or conversation_history
+        )
+        if not has_prior_context and re.search(
+            r"\b(?:same|changed?|different|still there)\b|wahi|वही|அதே",
+            query,
+            re.I,
+        ):
+            no_prior_msg = {
+                "en": "I don't have an earlier photo in this session to compare against. Please show the item again after taking an initial view.",
+                "hi": "तुलना करने के लिए इस सत्र में मेरे पास कोई पिछली तस्वीर नहीं है। कृपया पहले एक तस्वीर दिखाएँ और फिर तुलना पूछें।",
+                "ta": "ஒப்பிடுவதற்கு இந்த அமர்வில் முந்தைய படம் எதுவும் இல்லை. முதலில் ஒரு படத்தைக் காட்டி பின்னர் ஒப்பிடக் கேளுங்கள்.",
+            }[language]
+            return HybridVisualOutcome(
+                spoken_text=no_prior_msg,
+                query_category="temporal_comparison",
+                model_used="Temporal Context Resolver",
+                focus_region=None,
+                hand_regions=hand_boxes,
+                uncertain=True,
+                evidence_source="uncertain",
+                camera_guidance=camera_guidance,
+            )
+
         if provider.enabled and image is not None:
+            if dhash_dist is not None and dhash_dist <= 6:
+                temp_history = (
+                    visual_memory.as_pairs(current_scene_only=True)
+                    if (visual_memory is not None and visual_memory.turns)
+                    else effective_history
+                )
+                temp_hint = (
+                    "Visual continuity evidence: the current camera view closely matches the immediately preceding frame in this scene (no scene change since the last turn). "
+                    "Confirm briefly that it is the same object/view and describe what is currently visible"
+                )
+            elif scene_switched and visual_memory is not None and visual_memory.turns:
+                last_t = visual_memory.turns[-1]
+                temp_history = ((f"[PREVIOUS VIEW {last_t.frame_id}] {last_t.query}", last_t.response_summary),)
+                temp_hint = (
+                    "Visual continuity evidence: a major scene change occurred compared to the immediately preceding view. "
+                    "State clearly that it is a different object/scene now and describe what is currently visible"
+                )
+            else:
+                temp_history = (
+                    visual_memory.as_pairs(current_scene_only=True)
+                    if (visual_memory is not None and visual_memory.turns)
+                    else effective_history
+                )
+                temp_hint = (
+                    "Compare the current camera view carefully with the immediately preceding turn in this scene; "
+                    "state honestly if the object is clearer, changed, or if you cannot be certain whether it is the same object"
+                )
             vlm_res = provider.answer_visual_question(
                 image,
                 query,
                 language=language,
-                focus_hint=_with_gloss("Compare the current camera view with the recent conversation context; state honestly if the object is clearer, changed, or still unclear"),
+                focus_hint=_with_gloss(temp_hint),
                 used_crop=False,
-                conversation_history=conversation_history,
+                conversation_history=temp_history,
                 detected_summary=det_summary,
                 ocr_text=ocr_text,
                 quality_notes=merged_quality,
@@ -863,7 +993,7 @@ def evaluate_contextual_scene(
             vlm_img, used_crop = _select_vlm_crop(image, crop_target, prefer_crop=bool(hand_regions or fg_box))
             held_hint = _summarize_detections(list(analysis.held_candidates))
             held_prompt = (
-                "Focus strictly on the small or everyday object held in the hand near the foreground (such as keys, glasses, pen, medicine strip, bottle, mug, earbuds, or phone); ignore any person in the background; if the hand is empty or the item is unclear, say so honestly without guessing"
+                "Focus strictly on any object held in the hand near the foreground; ignore any person behind it; if the hand is empty or you cannot clearly identify the object, state honestly that you cannot identify it clearly without guessing"
                 if hand_regions
                 else "First check whether a hand or a clear foreground object is actually visible (do NOT invent a hand or palm on a wooden desk, table, wall, or empty surface). If only an empty surface is visible, state that no hand or object is visible. If a foreground object is visible, identify it accurately or state honestly if unsure"
             )
@@ -901,14 +1031,19 @@ def evaluate_contextual_scene(
     if intent.category in {"general_visual_qa", "scene_description"}:
         analysis = select_held_object_candidates(detections, hand_regions, detection_result.image_size)
         use_hand_focus = bool(intent.refers_to_active_subject and hand_regions)
-        focus = analysis.focus_region if use_hand_focus else None
+        fg_box = None if (use_hand_focus or detections or image is None) else locate_foreground_object_box(image)
+        focus = analysis.focus_region if use_hand_focus else fg_box
         if provider.enabled and image is not None:
             vlm_img, used_crop = _select_vlm_crop(image, focus, prefer_crop=use_hand_focus)
-            focus_hint = (
-                "Answer the user's question directly about the subject from the recent conversation or foreground"
-                if intent.refers_to_active_subject
-                else "Answer the user's visual question directly and concisely based only on visible evidence"
-            )
+            if intent.refers_to_active_subject:
+                focus_hint = "Answer the user's question directly about the subject from the recent conversation or foreground"
+            elif fg_box is not None:
+                focus_hint = (
+                    "Describe the main visible foreground object(s), shape, and colour clearly based on visible evidence; "
+                    "if the exact item type is uncertain, describe its visible shape and colour honestly rather than saying nothing"
+                )
+            else:
+                focus_hint = "Answer the user's visual question directly and concisely based only on visible evidence"
             vlm_res = provider.answer_visual_question(
                 vlm_img,
                 query,
@@ -924,6 +1059,17 @@ def evaluate_contextual_scene(
             )
             if vlm_res is not None:
                 safe_desc, is_unc = _guard_vlm(vlm_res.description, vlm_res.confidence_band == "uncertain")
+                # Phase A45.3: If a clear high-contrast foreground object was localized but the
+                # 3B VLM collapsed to a bare dismissive "nothing"/"none", surface honest uncertainty
+                # rather than falsely claiming the surface is empty.
+                if fg_box is not None and re.fullmatch(r"(?:nothing|none|empty|कुछ नहीं|எதுவும் இல்லை)\.?", safe_desc.strip(), re.I):
+                    fg_col = analyze_dominant_colour(image, fg_box)
+                    safe_desc = {
+                        "en": f"There appears to be a small {fg_col.primary} object in view, though I cannot identify it clearly. Please bring the camera slightly closer.",
+                        "hi": f"दृश्य में एक छोटी वस्तु दिखाई दे रही है, लेकिन मैं इसकी पक्की पहचान नहीं कर पा रहा हूँ। कृपया कैमरा थोड़ा पास लाएँ।",
+                        "ta": "காட்சியில் ஒரு சிறிய பொருள் தெரிகிறது, ஆனால் அதை உறுதியாக அடையாளம் காண முடியவில்லை. கேமராவைச் சற்று அருகில் கொண்டு வாருங்கள்.",
+                    }[language]
+                    is_unc = True
                 return HybridVisualOutcome(
                     spoken_text=safe_desc,
                     query_category=intent.category,
