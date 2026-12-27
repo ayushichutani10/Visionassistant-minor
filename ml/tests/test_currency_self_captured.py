@@ -202,3 +202,102 @@ def test_self_captured_ui_zoom_lighting_flag_and_port_fallback(tmp_path):
         busy_port = occupied.getsockname()[1]
         picked = pick_available_port(busy_port, host="127.0.0.1")
         assert picked != busy_port and picked > busy_port
+
+
+def test_self_captured_rotation_quality_flags_7class_scope_and_path_reconciliation(tmp_path):
+    import io
+    from ml.tools.currency_self_captured import reconcile_source_paths
+
+    source = tmp_path / "Currency-Self-Captured"
+    models = tmp_path / "models"
+    existing = tmp_path / "existing"
+    output = tmp_path / "review-out"
+    (models / "ocr").mkdir(parents=True)
+    existing.mkdir(parents=True)
+
+    # Create a landscape photo (320x180) in root and a second photo in 100/
+    p_root = source / "PHOTO-2026-12-14-19-14-55.jpg"
+    p_100 = source / "100" / "note_100.jpg"
+    _make_photo(p_root, (220, 160, 40))
+    _make_photo(p_100, (165, 140, 200))
+    root_bytes = p_root.read_bytes()
+
+    analyze_self_captured(source, models_dir=models, existing_dataset_dir=existing, output_dir=output)
+    review = load_self_captured_review(source, output)
+    assert review is not None
+    app = create_self_captured_app(review)
+
+    with TestClient(app, base_url="http://127.0.0.1:8766") as client:
+        html = client.get("/self-captured").text
+        # Rotation controls, quality flags, and 7-class active scope (no 2000 in UI label array)
+        assert 'data-rotate-step="-90"' in html
+        assert 'data-rotate-step="90"' in html
+        assert "quality-flag-pills" in html
+        assert "same-phys" in html
+        assert "edit-last" in html
+        assert "const labels = ['10', '20', '50', '100', '200', '500', 'background', 'uncertain'];" in html
+
+        # Image rotation: 0° is landscape (320x180), 90° and 270° swap to portrait (180x320)
+        img0 = Image.open(io.BytesIO(client.get("/self-captured/image/0?rotate=0").content))
+        img90 = Image.open(io.BytesIO(client.get("/self-captured/image/0?rotate=90").content))
+        img180 = Image.open(io.BytesIO(client.get("/self-captured/image/0?rotate=180").content))
+        img270 = Image.open(io.BytesIO(client.get("/self-captured/image/0?rotate=270").content))
+        assert img0.size == (320, 180)
+        assert img90.size == (180, 320)
+        assert img180.size == (320, 180)
+        assert img270.size == (180, 320)
+        assert client.get("/self-captured/image/0?rotate=45").status_code == 400
+
+        # Save decision with quality_flags and verify snapshot counters & resumption
+        root_idx = next(i for i, it in enumerate(review.items) if it["path"] == "PHOTO-2026-12-14-19-14-55.jpg")
+        saved = client.put(
+            f"/self-captured/decision/{root_idx}",
+            json={
+                "action": "confirm",
+                "denomination": "200",
+                "series": "modern",
+                "legal_tender": "unknown",
+                "circulation": "unknown",
+                "side": "front",
+                "physical_id": "sc_note_200_001",
+                "session_id": "",
+                "image_quality": "useful_variation",
+                "quality_flags": ["folded", "poor_lighting", "folded"],
+                "partition": "unassigned",
+                "notes": "Folded corner",
+            },
+        )
+        assert saved.status_code == 200
+        snap = saved.json()
+        assert snap["reviewed_count"] == 1
+        assert snap["pending_count"] == 1
+        assert snap["confirmed_by_denomination"]["200"] == 1
+        assert snap["supported_denominations"] == ["10", "20", "50", "100", "200", "500", "background"]
+        assert snap["last_reviewed_index"] == root_idx
+        assert snap["last_saved_utc"] is not None
+        assert snap["items"][root_idx]["review"]["quality_flags"] == ["folded", "poor_lighting"]
+
+    # Simulate user moving the root photo into a denomination subfolder ("200 ")
+    moved_path = source / "200 " / "PHOTO-2026-12-14-19-14-55.jpg"
+    moved_path.parent.mkdir(parents=True, exist_ok=True)
+    p_root.rename(moved_path)
+    assert moved_path.read_bytes() == root_bytes
+
+    res = reconcile_source_paths(source, output)
+    assert res["reconciled"] == 1
+    assert res["migrated_decisions"] == 1
+    assert res["missing"] == 0
+
+    # Reload review after reconciliation: human decision is preserved and image loads cleanly
+    reloaded = load_self_captured_review(source, output)
+    assert reloaded is not None
+    snap2 = reloaded.snapshot()
+    assert snap2["reviewed_count"] == 1
+    moved_item = next(it for it in snap2["items"] if it["path"] == "200 /PHOTO-2026-12-14-19-14-55.jpg")
+    assert moved_item["review"]["denomination"] == "200"
+    assert moved_item["review"]["physical_id"] == "sc_note_200_001"
+    assert moved_item["verified"]["folder_hint"] == "200"
+
+    app2 = create_self_captured_app(reloaded)
+    with TestClient(app2, base_url="http://127.0.0.1:8766") as client2:
+        assert client2.get(f"/self-captured/image/{moved_item['index']}").status_code == 200

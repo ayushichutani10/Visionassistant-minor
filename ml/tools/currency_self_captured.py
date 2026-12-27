@@ -39,6 +39,8 @@ except ImportError:
 from ml.tools.currency_design import Circulation, LegalTender, Series, Side
 
 DENOMINATIONS = ("10", "20", "50", "100", "200", "500", "2000")
+ACTIVE_DENOMINATIONS = ("10", "20", "50", "100", "200", "500")
+ACTIVE_LABELS = (*ACTIVE_DENOMINATIONS, "background")
 VALID_LABELS = (*DENOMINATIONS, "background")
 SUPPORTED_REVIEW_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
 API_SUPPORTED_FORMATS = {"JPEG", "PNG", "WEBP"}
@@ -56,6 +58,17 @@ SelfCapturedQuality = Literal[
     "multiple_notes",
     "heavy_occlusion",
 ]
+SelfCapturedQualityFlag = Literal[
+    "blur",
+    "poor_lighting",
+    "glare",
+    "heavy_occlusion",
+    "folded",
+    "cropped",
+    "multiple_notes",
+    "low_resolution",
+]
+VALID_ROTATIONS = frozenset({0, 90, 180, 270})
 BULK_ALLOWED_FIELDS = frozenset({
     "denomination",
     "series",
@@ -82,13 +95,16 @@ class SelfCapturedDecision(BaseModel):
     physical_id: str = Field(default="", max_length=64, pattern=r"^[A-Za-z0-9_-]*$")
     session_id: str = Field(default="", max_length=64, pattern=r"^[A-Za-z0-9_-]*$")
     image_quality: SelfCapturedQuality = "unknown"
+    quality_flags: list[SelfCapturedQualityFlag] = Field(default_factory=list, max_length=8)
     partition: SelfCapturedPartition = "unassigned"
     notes: str = Field(default="", max_length=600)
 
     @model_validator(mode="after")
     def require_concrete_denomination_when_confirming(self) -> "SelfCapturedDecision":
+        if self.quality_flags:
+            self.quality_flags = list(dict.fromkeys(self.quality_flags))
         if self.action == "confirm" and self.denomination == "uncertain":
-            raise ValueError("Confirming requires a concrete denomination (10..2000 or background); use Flag Uncertain otherwise.")
+            raise ValueError("Confirming requires a concrete denomination (10..500 or background); use Flag Uncertain otherwise.")
         return self
 
 
@@ -141,10 +157,19 @@ def safe_source_path(source_root: Path, relative_path: str) -> Path:
     return resolved
 
 
-def render_browser_jpeg(path: Path, *, thumb: bool = False) -> bytes:
+def render_browser_jpeg(path: Path, *, thumb: bool = False, rotate: int = 0) -> bytes:
     """Render any readable photo (including HEIC/MPO) to browser-safe JPEG in memory."""
+    angle = rotate % 360
+    if angle not in VALID_ROTATIONS:
+        raise ValueError("Rotation must be a multiple of 90 degrees (0, 90, 180, 270)")
     with Image.open(path) as source:
         image = ImageOps.exif_transpose(source).convert("RGB")
+        if angle == 90:
+            image = image.transpose(Image.Transpose.ROTATE_270)
+        elif angle == 180:
+            image = image.transpose(Image.Transpose.ROTATE_180)
+        elif angle == 270:
+            image = image.transpose(Image.Transpose.ROTATE_90)
         if thumb:
             image.thumbnail((240, 180), Image.Resampling.LANCZOS)
         elif max(image.size) > 1600:
@@ -1215,6 +1240,174 @@ def analyze_self_captured(
     return summary
 
 
+def reconcile_source_paths(source_root: Path, output_dir: Path) -> dict[str, Any]:
+    """Reconcile moved source photographs by exact SHA-256 without modifying originals or losing human decisions.
+
+    If original photographs were reorganized into subfolders after initial analysis, this locates
+    moved files via read-only SHA-256 matching, refreshes folder-derived provisional hints using
+    already-cached ML/OCR/color/quality signals (zero model re-inference), updates duplicate lead
+    references, and migrates any matching keys in `self-captured-decisions.json`.
+    """
+    source_root = source_root.resolve(strict=True)
+    catalog_path = output_dir / "self-captured-proposals.json"
+    if not catalog_path.is_file():
+        return {"reconciled": 0, "migrated_decisions": 0, "missing": 0}
+
+    items: list[dict[str, Any]] = json.loads(catalog_path.read_text(encoding="utf-8"))
+    missing_indices = [
+        idx for idx, item in enumerate(items)
+        if not (source_root / item["path"]).is_file()
+    ]
+    if not missing_indices:
+        return {"reconciled": 0, "migrated_decisions": 0, "missing": 0}
+
+    # Hash only disk files not already accounted for by existing catalog paths
+    matched_disk_rels = {
+        item["path"] for idx, item in enumerate(items) if idx not in set(missing_indices)
+    }
+    unmatched_by_sha: dict[str, list[str]] = defaultdict(list)
+    for disk_path in sorted(source_root.rglob("*")):
+        if not disk_path.is_file() or disk_path.name == ".DS_Store" or disk_path.name.startswith("._"):
+            continue
+        rel_str = str(disk_path.relative_to(source_root))
+        if rel_str in matched_disk_rels:
+            continue
+        with disk_path.open("rb") as stream:
+            sha = hashlib.file_digest(stream, "sha256").hexdigest()
+        unmatched_by_sha[sha].append(rel_str)
+
+    renamed: dict[str, str] = {}
+    still_missing = 0
+    for idx in missing_indices:
+        item = items[idx]
+        sha = item["sha256"]
+        candidates = unmatched_by_sha.get(sha, [])
+        if not candidates:
+            still_missing += 1
+            continue
+        new_rel = candidates.pop(0)
+        old_rel = item["path"]
+        renamed[old_rel] = new_rel
+
+        rel_obj = Path(new_rel)
+        raw_folder, folder_hint = _parse_folder_hint(rel_obj)
+        item["path"] = new_rel
+        verified = item.get("verified", {})
+        verified["relative_path"] = new_rel
+        verified["filename"] = rel_obj.name
+        verified["source_folder"] = raw_folder
+        verified["folder_hint"] = folder_hint
+
+        # Refresh provisional fields from already-stored signals (never auto-approves)
+        inf = item.get("inferred_signals", {})
+        ml_info = inf.get("ml_signal") or {"label": "unknown", "confidence": 0.0, "agreement": False, "votes": {}}
+        ocr_info = inf.get("ocr_signal") or {
+            "text_snippet": "", "denominations": [], "side_hint": "unknown", "series_hint": "unknown", "rbi_cue": False
+        }
+        color_info = inf.get("color_signal") or {"palette": "unknown", "candidate_denominations": []}
+        prev_quality = item.get("fields", {}).get("image_quality", "unknown")
+        quality_info = {"provisional_quality": prev_quality}
+
+        new_fields, new_reasons, new_uncertainty = _infer_provisional_fields(
+            folder_hint=folder_hint,
+            ml_info=ml_info,
+            ocr_info=ocr_info,
+            color_info=color_info,
+            quality_info=quality_info,
+        )
+        item["uncertainty"] = new_uncertainty
+        item["uncertainty_reasons"] = new_reasons
+        item["priority"] = idx + 1 if new_uncertainty == "high" else None
+        inf["denomination_source"] = new_fields["denomination_source"]
+        item["fields"].update({
+            "denomination": new_fields["denomination"] if new_fields["denomination"] in VALID_LABELS else "background",
+            "provisional_denomination_raw": new_fields["denomination"],
+            "series": new_fields["series"],
+            "legal_tender": new_fields["legal_tender"],
+            "circulation": new_fields["circulation"],
+            "side": new_fields["side"],
+        })
+        has_dups = bool(verified.get("exact_duplicate_peers") or item.get("duplicate_leads"))
+        if not verified.get("readable", True):
+            item["recommendation"] = "reject"
+        elif has_dups:
+            item["recommendation"] = "possible_duplicate"
+        elif new_uncertainty == "high" or new_fields["denomination"] == "uncertain":
+            item["recommendation"] = "uncertain"
+        else:
+            item["recommendation"] = "confirm"
+
+    if not renamed:
+        return {"reconciled": 0, "migrated_decisions": 0, "missing": still_missing}
+
+    # Update cross-references in duplicate leads and exact duplicate peers
+    for item in items:
+        v = item.get("verified", {})
+        if v.get("exact_duplicate_peers"):
+            v["exact_duplicate_peers"] = [renamed.get(p, p) for p in v["exact_duplicate_peers"]]
+        if item.get("duplicate_leads"):
+            updated_leads = []
+            for lead in item["duplicate_leads"]:
+                peer_path, sep, suffix = lead.partition(" (")
+                mapped = renamed.get(peer_path, peer_path)
+                updated_leads.append(f"{mapped}{sep}{suffix}" if sep else mapped)
+            item["duplicate_leads"] = updated_leads
+
+    write_json_atomic(catalog_path, items)
+
+    # Refresh summary file if present so folder/distribution stats match disk
+    summary_path = output_dir / "self-captured-summary.json"
+    if summary_path.is_file():
+        summary = json.loads(summary_path.read_text(encoding="utf-8"))
+        summary["reconciled_utc"] = datetime.now(tz=timezone.utc).isoformat()
+        summary["verified_folder_counts"] = dict(Counter(i["verified"]["source_folder"] for i in items))
+        summary["provisional_denomination_distribution"] = dict(
+            Counter(i["fields"].get("provisional_denomination_raw", i["fields"]["denomination"]) for i in items if i["verified"].get("readable"))
+        )
+        summary["uncertainty_distribution"] = dict(Counter(i["uncertainty"] for i in items))
+        if summary.get("near_duplicate_pairs_sample"):
+            for pair in summary["near_duplicate_pairs_sample"]:
+                pair["path_a"] = renamed.get(pair["path_a"], pair["path_a"])
+                pair["path_b"] = renamed.get(pair["path_b"], pair["path_b"])
+        write_json_atomic(summary_path, summary)
+
+    # Preserve and migrate any human decisions whose key referenced a moved path
+    migrated_decisions = 0
+    decisions_path = output_dir / "self-captured-decisions.json"
+    if decisions_path.is_file():
+        state = json.loads(decisions_path.read_text(encoding="utf-8"))
+        old_decisions: dict[str, Any] = state.get("decisions", {})
+        new_decisions: dict[str, Any] = {}
+        key_remap: dict[str, str] = {}
+        for key, val in old_decisions.items():
+            sha, sep, old_rel = key.partition(":")
+            if sep and old_rel in renamed:
+                new_key = f"{sha}:{renamed[old_rel]}"
+                new_decisions[new_key] = val
+                key_remap[key] = new_key
+                migrated_decisions += 1
+            else:
+                new_decisions[key] = val
+        if migrated_decisions:
+            state["decisions"] = new_decisions
+            if state.get("undo") and isinstance(state["undo"], dict):
+                if "key" in state["undo"] and state["undo"]["key"] in key_remap:
+                    state["undo"]["key"] = key_remap[state["undo"]["key"]]
+                if "changes" in state["undo"] and isinstance(state["undo"]["changes"], dict):
+                    state["undo"]["changes"] = {
+                        key_remap.get(k, k): v for k, v in state["undo"]["changes"].items()
+                    }
+            if state.get("undo_stack"):
+                for entry in state["undo_stack"]:
+                    if isinstance(entry, dict) and isinstance(entry.get("changes"), dict):
+                        entry["changes"] = {
+                            key_remap.get(k, k): v for k, v in entry["changes"].items()
+                        }
+            write_json_atomic(decisions_path, state)
+
+    return {"reconciled": len(renamed), "migrated_decisions": migrated_decisions, "missing": still_missing}
+
+
 class SelfCapturedReview:
     """Isolated assisted review state for self-captured photographs (never mutates originals)."""
 
@@ -1234,10 +1427,15 @@ class SelfCapturedReview:
         undo_stack = list(raw_state.get("undo_stack", []))
         if not undo_stack and raw_state.get("undo"):
             legacy = raw_state["undo"]
-            undo_stack.append({"changes": {legacy["key"]: legacy["previous"]}, "position": raw_state.get("position", 0)})
+            if "key" in legacy:
+                undo_stack.append({"changes": {legacy["key"]: legacy["previous"]}, "position": raw_state.get("position", 0)})
+            elif "changes" in legacy:
+                undo_stack.append(legacy)
         self.state = {
             "decisions": dict(raw_state.get("decisions", {})),
             "position": int(raw_state.get("position", 0)),
+            "last_reviewed_index": raw_state.get("last_reviewed_index"),
+            "last_saved_utc": raw_state.get("last_saved_utc"),
             "undo": undo_stack[-1] if undo_stack else None,
             "undo_stack": undo_stack[-self.MAX_UNDO_STEPS :],
         }
@@ -1291,15 +1489,31 @@ class SelfCapturedReview:
     def snapshot(self) -> dict[str, Any]:
         with self.lock:
             decisions = self.state["decisions"]
-            action_counts = Counter(row["action"] for row in decisions.values())
+            item_keys = {self.key(item): idx for idx, item in enumerate(self.items)}
+            matched_decisions = {k: v for k, v in decisions.items() if k in item_keys}
+            action_counts = Counter(row["action"] for row in matched_decisions.values())
+            confirmed_by_denom = Counter(
+                row["denomination"]
+                for row in matched_decisions.values()
+                if row.get("action") == "confirm"
+            )
             dup_pairs, note_groups = self._comparison_groups()
+            last_idx = self.state.get("last_reviewed_index")
+            if last_idx is None and matched_decisions:
+                last_key = next(reversed(matched_decisions))
+                last_idx = item_keys.get(last_key)
             return {
                 "source_root": str(self.source_root),
+                "supported_denominations": list(ACTIVE_LABELS),
                 "items": [{**item, "review": decisions.get(self.key(item))} for item in self.items],
-                "reviewed_count": len(decisions),
+                "reviewed_count": len(matched_decisions),
+                "pending_count": len(self.items) - len(matched_decisions),
                 "total_count": len(self.items),
                 "action_counts": dict(action_counts),
+                "confirmed_by_denomination": {lbl: confirmed_by_denom.get(lbl, 0) for lbl in ACTIVE_LABELS},
                 "position": self.state["position"],
+                "last_reviewed_index": last_idx,
+                "last_saved_utc": self.state.get("last_saved_utc"),
                 "can_undo": bool(self.state["undo_stack"]),
                 "undo_depth": len(self.state["undo_stack"]),
                 "exact_duplicate_count": sum(1 for p in dup_pairs if p["kind"] == "exact_sha256"),
@@ -1326,6 +1540,8 @@ class SelfCapturedReview:
             next_state = {
                 "decisions": {**decisions, key: decision.model_dump()},
                 "position": index,
+                "last_reviewed_index": index,
+                "last_saved_utc": datetime.now(tz=timezone.utc).isoformat(),
                 "undo": undo_stack[-1],
                 "undo_stack": undo_stack,
             }
@@ -1357,6 +1573,7 @@ class SelfCapturedReview:
                     "physical_id": "",
                     "session_id": "",
                     "image_quality": "unknown",
+                    "quality_flags": [],
                     "partition": "unassigned",
                     "notes": "",
                 }
@@ -1372,6 +1589,8 @@ class SelfCapturedReview:
             next_state = {
                 "decisions": decisions,
                 "position": bulk.indices[0],
+                "last_reviewed_index": bulk.indices[-1],
+                "last_saved_utc": datetime.now(tz=timezone.utc).isoformat(),
                 "undo": undo_stack[-1],
                 "undo_stack": undo_stack,
             }
@@ -1394,6 +1613,8 @@ class SelfCapturedReview:
             next_state = {
                 "decisions": decisions,
                 "position": pos,
+                "last_reviewed_index": self.state.get("last_reviewed_index"),
+                "last_saved_utc": datetime.now(tz=timezone.utc).isoformat(),
                 "undo": undo_stack[-1] if undo_stack else None,
                 "undo_stack": undo_stack,
             }
@@ -1406,6 +1627,7 @@ def load_self_captured_review(source_root: Path, output_dir: Path) -> SelfCaptur
     catalog = output_dir / "self-captured-proposals.json"
     if not catalog.exists():
         return None
+    reconcile_source_paths(source_root, output_dir)
     items = json.loads(catalog.read_text(encoding="utf-8"))
     return SelfCapturedReview(source_root, items, output_dir / "self-captured-decisions.json")
 
@@ -1441,11 +1663,13 @@ def create_self_captured_app(review: SelfCapturedReview):
         return review.snapshot()
 
     @app.get("/self-captured/image/{index}")
-    def image(index: int, thumb: bool = False):
+    def image(index: int, thumb: bool = False, rotate: int = 0):
+        if rotate % 360 not in VALID_ROTATIONS:
+            raise HTTPException(400, "Rotation must be 0, 90, 180, or 270 degrees")
         try:
             item = review.item(index)
             path = safe_source_path(review.source_root, item["path"])
-            return Response(render_browser_jpeg(path, thumb=thumb), media_type="image/jpeg")
+            return Response(render_browser_jpeg(path, thumb=thumb, rotate=rotate), media_type="image/jpeg")
         except (OSError, ValueError) as exc:
             raise HTTPException(404, "Review image unavailable") from exc
 
@@ -1510,6 +1734,10 @@ def main() -> None:
     p_analyze.add_argument("--existing-dataset-dir", type=Path, required=True)
     p_analyze.add_argument("--output-dir", type=Path, required=True)
 
+    p_sync = sub.add_parser("sync", help="Reconcile moved source photographs by SHA-256 without modifying originals")
+    p_sync.add_argument("--source", type=Path, required=True)
+    p_sync.add_argument("--review-dir", type=Path, required=True)
+
     p_serve = sub.add_parser("serve", help="Launch local browser assisted review UI for self-captured photos")
     p_serve.add_argument("--source", type=Path, required=True)
     p_serve.add_argument("--review-dir", type=Path, required=True)
@@ -1524,6 +1752,9 @@ def main() -> None:
             output_dir=args.output_dir,
         )
         print(json.dumps(summary, indent=2, ensure_ascii=False))
+    elif args.command == "sync":
+        result = reconcile_source_paths(args.source, args.review_dir)
+        print(json.dumps(result, indent=2, ensure_ascii=False))
     elif args.command == "serve":
         import uvicorn
 
