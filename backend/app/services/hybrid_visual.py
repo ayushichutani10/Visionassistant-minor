@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Literal
 
 from PIL import Image
 
@@ -18,11 +19,15 @@ from ..schemas import BoundingBox, DetectedObject, DetectionResult
 from .continuous_vision import compute_dhash
 from .grounding_guard import validate_vlm_answer
 from .hand_localization import (
+    ForegroundColourEvidence,
     analyze_dominant_colour,
     chromatic_colour_distribution,
     chromatic_foreground_stats,
     default_center_focus_region,
     detect_hand_regions,
+    foreground_background_colour_evidence,
+    is_plain_empty_surface,
+    locate_foreground_object_box,
     select_held_object_candidates,
 )
 from .image_quality import assess_image_quality
@@ -66,6 +71,58 @@ _ADJACENT_HUES: dict[str, frozenset[str]] = {
 }
 
 
+_NEUTRAL_WHITE_GRAY_RE = re.compile(
+    r"\b(?:white|gray|grey)\b|வெள்ளை|சாம்பல்|सफ़ेद|सफेद|धूसर",
+    re.I,
+)
+
+
+def _has_background_colour_contamination(
+    vlm_text: str,
+    image: Image.Image,
+    region: BoundingBox | None,
+    *,
+    requested_side: str | None,
+    fg_ev: ForegroundColourEvidence | None = None,
+) -> bool:
+    """Return True when the VLM reports a neutral background colour (white/gray) while the
+    foreground object inside `region` is clearly a distinct chromatic colour.
+
+    Strictly preserves genuinely white objects (e.g. white shirt on dark wood, white cup on
+    blue cloth, or white shirt with a small logo).
+    """
+    if not _NEUTRAL_WHITE_GRAY_RE.search(vlm_text):
+        return False
+    # If the VLM already named a chromatic colour alongside white/gray (e.g., "blue and white"), keep it.
+    if any(pat.search(vlm_text) for _, pat in _CHROMATIC_MENTION_PATTERNS):
+        return False
+
+    if requested_side is not None:
+        chrom_col, chrom_ratio = chromatic_foreground_stats(image, region)
+        return chrom_col is not None and chrom_ratio >= 0.15
+
+    ev = fg_ev if fg_ev is not None else foreground_background_colour_evidence(image, region)
+    if not ev.fg_chromatic_dist or not ev.box_chromatic_dist:
+        return False
+    fg_dom_col, fg_dom_frac = max(ev.fg_chromatic_dist.items(), key=lambda kv: kv[1])
+    box_dom_frac = ev.box_chromatic_dist.get(fg_dom_col, 0.0)
+    fg_white_gray = ev.fg_colour_dist.get("white", 0.0) + ev.fg_colour_dist.get("gray", 0.0)
+
+    # Neutral table/wall background with a strongly chromatic foreground object:
+    if (
+        ev.bg_white_gray_ratio >= 0.50
+        and fg_dom_frac >= 0.45
+        and box_dom_frac >= 0.18
+        and fg_white_gray < 0.25
+    ):
+        return True
+    # Even on non-uniform backgrounds, if the focused foreground is overwhelmingly chromatic
+    # (>= 35% of the entire box and >= 65% of foreground pixels, with < 15% white/gray foreground):
+    if fg_dom_frac >= 0.65 and box_dom_frac >= 0.35 and fg_white_gray < 0.15:
+        return True
+    return False
+
+
 def _has_clear_colour_contradiction(vlm_text: str, image: Image.Image, region: BoundingBox | None) -> bool:
     """Return True only when the VLM claims a single chromatic colour with <2% pixel support (incl. adjacent hues)
     while an unrelated single chromatic colour strongly dominates (>=22%) the focused foreground region.
@@ -86,6 +143,20 @@ def _has_clear_colour_contradiction(vlm_text: str, image: Image.Image, region: B
     return claimed_support < 0.02
 
 
+def _vlm_colour_matches_strong_evidence(vlm_text: str, fg_ev: ForegroundColourEvidence) -> bool:
+    """Return True when the VLM named a chromatic colour strongly supported by foreground pixels."""
+    claimed = [name for name, pat in _CHROMATIC_MENTION_PATTERNS if pat.search(vlm_text)]
+    if not claimed or not fg_ev.fg_chromatic_dist:
+        return False
+    for col in claimed:
+        neighbors = _ADJACENT_HUES.get(col, frozenset({col}))
+        fg_support = sum(fg_ev.fg_chromatic_dist.get(c, 0.0) for c in neighbors)
+        box_support = sum(fg_ev.box_chromatic_dist.get(c, 0.0) for c in neighbors)
+        if fg_support >= 0.45 and box_support >= 0.20:
+            return True
+    return False
+
+
 @dataclass(frozen=True)
 class HybridVisualOutcome:
     spoken_text: str
@@ -97,6 +168,7 @@ class HybridVisualOutcome:
     evidence_source: EvidenceSource = "vlm_description"
     camera_guidance: str | None = None
     needs_clarification: bool = False
+    recapture_reason: Literal["blurry", "too_dark", "too_bright"] | None = None
 
 
 def _article_en(label: str) -> str:
@@ -126,6 +198,22 @@ def _dark_image_message(lang: Language, *, held: bool = False) -> str:
     if lang == "ta":
         return "படம் மிகவும் இருட்டாக இருப்பதால் தெளிவாகப் பார்க்க முடியவில்லை. தயவுசெய்து வெளிச்சமான இடத்தில் மீண்டும் முயற்சிக்கவும்."
     return "The image is too dark to see clearly. Please move towards better lighting and try again."
+
+
+def _overexposed_image_message(lang: Language) -> str:
+    if lang == "hi":
+        return "तस्वीर बहुत अधिक उजली या ओवरएक्सपोज़्ड है, इसलिए कुछ स्पष्ट दिखाई नहीं दे रहा है। कृपया सीधी रोशनी से दूर हटकर दोबारा कोशिश करें।"
+    if lang == "ta":
+        return "படம் மிகவும் பிரகாசமாக இருப்பதால் எதையும் தெளிவாகப் பார்க்க முடியவில்லை. தயவுசெய்து நேரடி வெளிச்சத்திலிருந்து விலகி மீண்டும் முயற்சிக்கவும்."
+    return "The image is too bright or overexposed to see clearly. Please move away from direct light and try again."
+
+
+def _empty_surface_held_message(lang: Language) -> str:
+    if lang == "hi":
+        return "मुझे तस्वीर में कोई हाथ या हाथ में पकड़ी गई वस्तु दिखाई नहीं दे रही है—केवल एक खाली सतह दिख रही है। कृपया वस्तु को कैमरे के सामने बीच में लाएँ।"
+    if lang == "ta":
+        return "படத்தில் கையோ கையில் பிடித்த பொருளோ தெரியவில்லை—வெற்று மேற்பரப்பு மட்டுமே தெரிகிறது. தயவுசெய்து பொருளை கேமராவிற்கு முன் நடுவில் காட்டுங்கள்."
+    return "I cannot see a hand or a held object in view—only a plain empty surface is visible. Please hold the item centered and slightly closer to the camera."
 
 
 def _summarize_detections(detections: list[DetectedObject], *, min_conf: float = 0.45) -> str | None:
@@ -436,8 +524,12 @@ def evaluate_contextual_scene(
             parts.append(lang_gloss)
         return ". ".join(parts)
 
-    # Immediate honest dark-frame short-circuit so we never hallucinate in pitch-black frames.
-    if image is not None and _mean_brightness(image) < 22.0:
+    # Immediate honest quality short-circuits so we never waste VLM inference or hallucinate
+    # on pitch-dark/covered-lens or severely overexposed clipped-white frames.
+    if image is not None and (
+        (q_report is not None and q_report.severely_underexposed)
+        or (_mean_brightness(image) < 22.0 and (q_report is None or q_report.laplacian_variance < 150.0))
+    ):
         is_held = intent.category in {"held_object", "referenced_object"}
         return HybridVisualOutcome(
             spoken_text=_dark_image_message(language, held=is_held),
@@ -448,6 +540,20 @@ def evaluate_contextual_scene(
             uncertain=True,
             evidence_source="uncertain",
             camera_guidance=camera_guidance,
+            recapture_reason="too_dark",
+        )
+
+    if image is not None and q_report is not None and q_report.severely_overexposed:
+        return HybridVisualOutcome(
+            spoken_text=_overexposed_image_message(language),
+            query_category=intent.category,
+            model_used="Image Quality Guard (Overexposed)",
+            focus_region=default_center_focus_region(detection_result.image_size.width, detection_result.image_size.height),
+            hand_regions=hand_boxes,
+            uncertain=True,
+            evidence_source="uncertain",
+            camera_guidance=camera_guidance,
+            recapture_reason="too_bright",
         )
 
     # Phase A2: Dedicated evidence-based object counting (YOLO + VLM verification when non-COCO or uncertain).
@@ -541,10 +647,16 @@ def evaluate_contextual_scene(
             # positions cleanly and reuses Ollama's vision KV-cache across follow-up turns.
             vlm_img, used_crop = image, False
         else:
-            focus = analysis.held_candidates[0].bounding_box if analysis.held_candidates else analysis.focus_region
+            if analysis.held_candidates:
+                focus = analysis.held_candidates[0].bounding_box
+            elif hand_regions:
+                focus = analysis.focus_region
+            else:
+                focus = locate_foreground_object_box(image) or analysis.focus_region
             vlm_img, used_crop = _select_vlm_crop(
                 image, focus, prefer_crop=bool(hand_regions or analysis.held_candidates)
             )
+        fg_ev = foreground_background_colour_evidence(image, focus)
         colour = analyze_dominant_colour(image, focus)
         if provider.enabled:
             vlm_res = provider.answer_visual_question(
@@ -552,7 +664,7 @@ def evaluate_contextual_scene(
                 query,
                 language=language,
                 focus_hint=_with_gloss(
-                    "Identify the exact visible colour of the specific requested object (ignoring background table or wall colours); mention distinct frame vs lens colours if relevant"
+                    "Look directly at the attached photo and identify ONLY the visible colour of the main foreground object (ignoring any white, gray, or wooden table or wall background); mention distinct frame vs lens colours if relevant; if no distinct object is visible, say so honestly"
                 ),
                 used_crop=used_crop,
                 conversation_history=effective_history,
@@ -565,23 +677,31 @@ def evaluate_contextual_scene(
                 safe_text, is_unc = _guard_vlm(
                     vlm_res.description,
                     vlm_res.confidence_band == "uncertain",
-                    fallback_text=colour.localized[language],
+                    fallback_text=colour.localized[language] if fg_ev.has_distinct_foreground else None,
                 )
-                # Phase A36/A41: Foreground-vs-background & pixel-contradiction colour cross-checks:
-                # 1) If VLM reports a neutral wall colour (white/gray) on a spatial-band query while
-                #    the requested band has a prominent chromatic foreground (>=15%), reconcile cleanly.
+                # Phase A36/A41/A44.1: Foreground-vs-background & pixel-contradiction colour cross-checks:
+                # 1) If VLM reports a neutral wall/table colour (white/gray) while the focused
+                #    foreground object is strongly chromatic (works for both spatial & non-spatial queries),
+                #    reconcile to the foreground HSV colour without touching genuinely white objects.
                 # 2) If VLM claims a single chromatic colour that has <2% pixel support (incl. adjacent
                 #    hues) while an unrelated chromatic colour dominates (>=22%) the focused region,
                 #    reconcile to the measured HSV colour with its lighting caveat.
-                if requested_side is not None and re.search(
-                    r"\b(?:white|gray|grey)\b|வெள்ளை|சாம்பல்|सफ़ेद|सफेद|धूसर", safe_text, re.I
+                if _has_background_colour_contamination(
+                    safe_text, image, focus, requested_side=requested_side, fg_ev=fg_ev
                 ):
-                    chrom_col, chrom_ratio = chromatic_foreground_stats(image, focus)
-                    if chrom_col is not None and chrom_ratio >= 0.15:
-                        safe_text = colour.localized[language]
-                        is_unc = False
+                    safe_text = colour.localized[language]
+                    is_unc = False
                 elif _has_clear_colour_contradiction(safe_text, image, focus):
                     safe_text = colour.localized[language]
+                    is_unc = False
+                elif is_unc and _vlm_colour_matches_strong_evidence(safe_text, fg_ev) and not re.search(
+                    r"\b(?:blurry|too dark|cannot see clearly|not clearly visible|hard to tell|no object)\b|"
+                    r"धुंधली|स्पष्ट नहीं|மங்கலாக|தெளிவாகத் தெரியவில்லை",
+                    safe_text,
+                    re.I,
+                ):
+                    # VLM directly named the pixel-confirmed foreground colour with only generic
+                    # conversational hedging rather than genuine visual uncertainty.
                     is_unc = False
                 return HybridVisualOutcome(
                     spoken_text=safe_text,
@@ -593,6 +713,22 @@ def evaluate_contextual_scene(
                     evidence_source="uncertain" if is_unc else "vlm_description",
                     camera_guidance=camera_guidance,
                 )
+        if not fg_ev.has_distinct_foreground and not detections and not hand_regions:
+            uncertain_col = {
+                "en": "I cannot clearly localize an object in view to confirm its colour. Please hold the item centered in good lighting.",
+                "hi": "रंग की पुष्टि के लिए मुझे तस्वीर में कोई स्पष्ट वस्तु दिखाई नहीं दे रही है। कृपया वस्तु को अच्छी रोशनी में बीच में रखें।",
+                "ta": "நிறத்தை உறுதிப்படுத்த தெளிவான பொருள் எதுவும் தெரியவில்லை. நல்ல வெளிச்சத்தில் பொருளை நடுவில் காட்டுங்கள்.",
+            }[language]
+            return HybridVisualOutcome(
+                spoken_text=uncertain_col,
+                query_category="color_appearance",
+                model_used="YOLO11n + Foreground Localization Guard",
+                focus_region=focus,
+                hand_regions=hand_boxes,
+                uncertain=True,
+                evidence_source="uncertain",
+                camera_guidance=camera_guidance,
+            )
         return HybridVisualOutcome(
             spoken_text=colour.localized[language],
             query_category="color_appearance",
@@ -693,6 +829,27 @@ def evaluate_contextual_scene(
 
     if intent.category in {"held_object", "referenced_object"}:
         analysis = select_held_object_candidates(detections, hand_regions, detection_result.image_size)
+        # Phase A44.3: When asking what is in the user's hand on a visually plain/empty surface
+        # (e.g. empty wooden desk or blank wall) with zero hands and zero detected objects,
+        # avoid VLM hallucination (such as mistaking wood grain for palm lines).
+        if (
+            intent.category == "held_object"
+            and not hand_regions
+            and not detections
+            and image is not None
+            and is_plain_empty_surface(image)
+        ):
+            return HybridVisualOutcome(
+                spoken_text=_empty_surface_held_message(language),
+                query_category=intent.category,
+                model_used="Foreground Surface Guard",
+                focus_region=analysis.focus_region,
+                hand_regions=(),
+                uncertain=True,
+                evidence_source="uncertain",
+                camera_guidance=camera_guidance,
+            )
+
         vlm_text = None
         vlm_uncertain = False
         model_used = "YOLO11n + Hand-Aware Focus" if hand_regions else "YOLO11n + Foreground Focus"
@@ -701,12 +858,14 @@ def evaluate_contextual_scene(
             analysis.held_candidates[0].label, analysis.held_candidates[0].confidence
         ) != "confident"
         if provider.enabled and image is not None and (needs_vlm or intent.category == "held_object"):
-            vlm_img, used_crop = _select_vlm_crop(image, analysis.focus_region, prefer_crop=bool(hand_regions))
+            fg_box = None if (hand_regions or analysis.held_candidates) else locate_foreground_object_box(image)
+            crop_target = analysis.focus_region if (hand_regions or analysis.held_candidates) else fg_box
+            vlm_img, used_crop = _select_vlm_crop(image, crop_target, prefer_crop=bool(hand_regions or fg_box))
             held_hint = _summarize_detections(list(analysis.held_candidates))
             held_prompt = (
-                "Focus strictly on the object held in the hand near the foreground; ignore any person in the background; if the hand is empty, say the hand looks empty"
+                "Focus strictly on the small or everyday object held in the hand near the foreground (such as keys, glasses, pen, medicine strip, bottle, mug, earbuds, or phone); ignore any person in the background; if the hand is empty or the item is unclear, say so honestly without guessing"
                 if hand_regions
-                else "Identify the main foreground object presented in the center of the camera view (do NOT invent a hand if no hand is visible); if it appears to be a flat picture or drawing, note that honestly"
+                else "First check whether a hand or a clear foreground object is actually visible (do NOT invent a hand or palm on a wooden desk, table, wall, or empty surface). If only an empty surface is visible, state that no hand or object is visible. If a foreground object is visible, identify it accurately or state honestly if unsure"
             )
             vlm_res = provider.answer_visual_question(
                 vlm_img,

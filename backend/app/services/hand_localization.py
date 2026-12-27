@@ -44,6 +44,18 @@ class ColourAnalysis:
     localized: dict[Language, str]
 
 
+@dataclass(frozen=True)
+class ForegroundColourEvidence:
+    bg_neutral_ratio: float
+    bg_white_gray_ratio: float
+    bg_primary: str
+    fg_ratio: float
+    fg_colour_dist: dict[str, float]
+    fg_chromatic_dist: dict[str, float]
+    box_chromatic_dist: dict[str, float]
+    has_distinct_foreground: bool
+
+
 _COLOUR_NAMES: dict[str, dict[Language, str]] = {
     "black": {"en": "black", "hi": "काला", "ta": "கருப்பு"},
     "white": {"en": "white", "hi": "सफ़ेद", "ta": "வெள்ளை"},
@@ -112,7 +124,11 @@ def detect_hand_regions(
     image: Image.Image,
     person_boxes: list[BoundingBox] | None = None,
 ) -> list[HandRegion]:
-    """Locate probable hand regions using OpenCV YCrCb+HSV skin contours (excluding upper face zone)."""
+    """Locate probable hand regions using spatial, geometric, and multi-skin-tone visual cues.
+
+    Rejects wooden tables, beige desks, walls, and full-width background surfaces instead of
+    relying exclusively on raw skin colour thresholds.
+    """
     rgb = np.asarray(image.convert("RGB"))
     height, width = rgb.shape[:2]
     if width < 32 or height < 32:
@@ -127,8 +143,11 @@ def detect_hand_regions(
     ycrcb = cv2.cvtColor(small, cv2.COLOR_RGB2YCrCb)
     hsv = cv2.cvtColor(small, cv2.COLOR_RGB2HSV)
 
-    mask_ycrcb = cv2.inRange(ycrcb, np.array([35, 133, 77], dtype=np.uint8), np.array([250, 175, 130], dtype=np.uint8))
-    mask_hsv = cv2.inRange(hsv, np.array([0, 25, 45], dtype=np.uint8), np.array([28, 195, 255], dtype=np.uint8))
+    # Inclusive multi-skin-tone band (light, olive, medium, brown, and deep brown skin tones).
+    mask_ycrcb = cv2.inRange(ycrcb, np.array([25, 132, 75], dtype=np.uint8), np.array([250, 178, 135], dtype=np.uint8))
+    mask_hsv_lo = cv2.inRange(hsv, np.array([0, 22, 32], dtype=np.uint8), np.array([28, 215, 255], dtype=np.uint8))
+    mask_hsv_hi = cv2.inRange(hsv, np.array([166, 22, 32], dtype=np.uint8), np.array([180, 185, 255], dtype=np.uint8))
+    mask_hsv = cv2.bitwise_or(mask_hsv_lo, mask_hsv_hi)
     skin_mask = cv2.bitwise_and(mask_ycrcb, mask_hsv)
 
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
@@ -147,9 +166,25 @@ def detect_hand_regions(
             if fx2 > fx1 and fy2 > fy1:
                 skin_mask[fy1:fy2, fx1:fx2] = 0
 
+    # Global background-surface guard: when >55% of the entire frame or >60% of the outer
+    # top/left/right perimeter matches skin colour with no detected person, the background itself
+    # is a warm wooden desk, beige wall, or tan surface rather than a foreground hand.
+    frame_skin_ratio = float((skin_mask > 0).mean())
+    b_t = max(2, int(work_h * 0.08))
+    b_s = max(2, int(work_w * 0.08))
+    border_pixels = np.concatenate([
+        skin_mask[:b_t, :].ravel(),
+        skin_mask[:, :b_s].ravel(),
+        skin_mask[:, work_w - b_s:].ravel(),
+    ])
+    border_skin_ratio = float((border_pixels > 0).mean()) if border_pixels.size else 0.0
+    if not person_boxes and (frame_skin_ratio > 0.55 or border_skin_ratio > 0.60):
+        return []
+
     contours, _ = cv2.findContours(skin_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     min_area = work_w * work_h * 0.012
-    max_area = work_w * work_h * 0.45
+    max_area = work_w * work_h * 0.42
+    edge_tol = 2
 
     regions: list[tuple[float, HandRegion]] = []
     for cnt in contours:
@@ -158,8 +193,29 @@ def detect_hand_regions(
             continue
         x, y, cw, ch = cv2.boundingRect(cnt)
         aspect = cw / max(1.0, float(ch))
-        if aspect > 4.0 or aspect < 0.2:
+        if aspect > 3.2 or aspect < 0.22:
             continue
+
+        # Geometric background/tabletop rejection:
+        # 1) Full-width or full-height spans belong to surfaces/walls/tables, not a hand.
+        if cw >= work_w * 0.85 or ch >= work_h * 0.85:
+            continue
+        # 2) Contours touching both left & right edges, or >=3 frame borders, are surfaces.
+        touches_left = x <= edge_tol
+        touches_right = (x + cw) >= (work_w - edge_tol)
+        touches_top = y <= edge_tol
+        touches_bottom = (y + ch) >= (work_h - edge_tol)
+        if (touches_left and touches_right) or (int(touches_left) + int(touches_right) + int(touches_top) + int(touches_bottom) >= 3):
+            continue
+        # 3) Wide rectangular horizontal planks along the top/bottom edge without a person.
+        extent = area / max(1.0, float(cw * ch))
+        if not person_boxes and (touches_top or touches_bottom) and aspect > 2.2 and extent > 0.88:
+            continue
+        # 4) Reject isolated skin-coloured blobs strictly in the upper third when no person is detected
+        #    (wooden shelves, warm ceiling/wall patches) unless compact and clearly foreground.
+        if not person_boxes and (y + ch) < work_h * 0.35 and touches_top:
+            continue
+
         hand_box = _clamp_box(x / scale, y / scale, (x + cw) / scale, (y + ch) / scale, width, height)
         if hand_box is None:
             continue
@@ -268,36 +324,184 @@ def _classify_hsv_pixel(h: float, s: float, v: float) -> str:
     return "pink"
 
 
-def analyze_dominant_colour(image: Image.Image, region: BoundingBox | None = None) -> ColourAnalysis:
-    """Estimate dominant non-skin colour(s) within the focused foreground region."""
+def _border_rgb_and_hsv(rgb_arr: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    h, w = rgb_arr.shape[:2]
+    bh = max(2, int(round(h * 0.10)))
+    bw = max(2, int(round(w * 0.10)))
+    strips = [
+        rgb_arr[:bh, :, :].reshape(-1, 3),
+        rgb_arr[h - bh:, :, :].reshape(-1, 3),
+        rgb_arr[bh : max(bh + 1, h - bh), :bw, :].reshape(-1, 3),
+        rgb_arr[bh : max(bh + 1, h - bh), w - bw:, :].reshape(-1, 3),
+    ]
+    border_rgb = np.concatenate(strips, axis=0)
+    border_hsv = cv2.cvtColor(border_rgb.reshape(1, -1, 3), cv2.COLOR_RGB2HSV).reshape(-1, 3)
+    return border_rgb, border_hsv
+
+
+def is_plain_empty_surface(image: Image.Image) -> bool:
+    """Return True when the frame is a visually uniform/plain surface (e.g., empty wooden desk or blank wall)
+    with virtually zero foreground object contrast."""
+    small = image.convert("RGB")
+    small = small.resize((96, 72), Image.Resampling.BILINEAR)
+    arr = np.asarray(small, dtype=np.float32)
+    max_channel_std = float(max(arr[:, :, 0].std(), arr[:, :, 1].std(), arr[:, :, 2].std()))
+    if max_channel_std >= 11.0:
+        return False
+    border_rgb, _ = _border_rgb_and_hsv(arr.astype(np.uint8))
+    bg_median = np.median(border_rgb.astype(np.float32), axis=0)
+    dist = np.linalg.norm(arr - bg_median.reshape(1, 1, 3), axis=2)
+    fg_frac = float((dist > 30.0).mean())
+    return fg_frac < 0.025
+
+
+def locate_foreground_object_box(image: Image.Image) -> BoundingBox | None:
+    """Locate a contrasting central foreground object bounding box relative to the outer border background.
+
+    Returns None when the scene is uniform/plain or lacks a coherent foreground region.
+    """
+    rgb_img = image.convert("RGB")
+    width, height = rgb_img.size
+    if width < 32 or height < 32:
+        return None
+    work_w = min(width, 160)
+    scale = work_w / float(width)
+    work_h = max(24, int(round(height * scale)))
+    small = np.asarray(rgb_img.resize((work_w, work_h), Image.Resampling.BILINEAR))
+
+    border_rgb, _ = _border_rgb_and_hsv(small)
+    # Require a reasonably coherent border background before doing border-difference segmentation.
+    if float(border_rgb.astype(np.float32).std(axis=0).max()) > 48.0:
+        return None
+    bg_median = np.median(border_rgb.astype(np.float32), axis=0)
+    dist = np.linalg.norm(small.astype(np.float32) - bg_median.reshape(1, 1, 3), axis=2)
+    fg_mask = (dist > 34.0).astype(np.uint8) * 255
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    fg_mask = cv2.morphologyEx(fg_mask, cv2.MORPH_OPEN, kernel)
+    fg_mask = cv2.morphologyEx(fg_mask, cv2.MORPH_CLOSE, kernel)
+
+    contours, _ = cv2.findContours(fg_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        return None
+    frame_area = float(work_w * work_h)
+    best_cnt = None
+    best_score = 0.0
+    for cnt in contours:
+        area = cv2.contourArea(cnt)
+        frac = area / frame_area
+        if frac < 0.03 or frac > 0.82:
+            continue
+        x, y, cw, ch = cv2.boundingRect(cnt)
+        cx = (x + cw / 2.0) / float(work_w)
+        cy = (y + ch / 2.0) / float(work_h)
+        center_weight = max(0.2, 1.0 - ((cx - 0.5) ** 2 + (cy - 0.5) ** 2) ** 0.5)
+        score = area * center_weight
+        if score > best_score:
+            best_score = score
+            best_cnt = (x, y, cw, ch)
+    if best_cnt is None:
+        return None
+    x, y, cw, ch = best_cnt
+    return _clamp_box(x / scale, y / scale, (x + cw) / scale, (y + ch) / scale, width, height)
+
+
+def foreground_background_colour_evidence(
+    image: Image.Image,
+    region: BoundingBox | None = None,
+) -> ForegroundColourEvidence:
+    """Separate foreground object colours from outer-border background colours inside `region`."""
     rgb_img = image.convert("RGB")
     width, height = rgb_img.size
     box = region or default_center_focus_region(width, height)
-    crop = rgb_img.crop((int(box.x_min), int(box.y_min), max(int(box.x_min) + 1, int(box.x_max)), max(int(box.y_min) + 1, int(box.y_max))))
-    crop = crop.resize((64, 64), Image.Resampling.BILINEAR)
-    arr = np.asarray(crop)
-    hsv = cv2.cvtColor(arr, cv2.COLOR_RGB2HSV)
 
-    counts: dict[str, int] = {}
-    for row in hsv:
-        for h, s, v in row:
-            name = _classify_hsv_pixel(float(h), float(s), float(v))
-            counts[name] = counts.get(name, 0) + 1
+    small_full = np.asarray(rgb_img.resize((96, 72), Image.Resampling.BILINEAR))
+    border_rgb, border_hsv = _border_rgb_and_hsv(small_full)
+    bg_median = np.median(border_rgb.astype(np.float32), axis=0)
 
-    total = sum(counts.values()) or 1
+    bg_counts: dict[str, int] = {}
+    for h_v, s_v, v_v in border_hsv[::2]:
+        name = _classify_hsv_pixel(float(h_v), float(s_v), float(v_v))
+        bg_counts[name] = bg_counts.get(name, 0) + 1
+    bg_total = max(1, sum(bg_counts.values()))
+    bg_white_gray = (bg_counts.get("white", 0) + bg_counts.get("gray", 0)) / float(bg_total)
+    bg_neutral = (bg_counts.get("white", 0) + bg_counts.get("gray", 0) + bg_counts.get("black", 0)) / float(bg_total)
+    bg_primary = max(bg_counts.items(), key=lambda kv: kv[1])[0] if bg_counts else "gray"
+
+    crop = rgb_img.crop((
+        int(box.x_min),
+        int(box.y_min),
+        max(int(box.x_min) + 1, int(box.x_max)),
+        max(int(box.y_min) + 1, int(box.y_max)),
+    )).resize((64, 64), Image.Resampling.BILINEAR)
+    crop_rgb = np.asarray(crop)
+    crop_hsv = cv2.cvtColor(crop_rgb, cv2.COLOR_RGB2HSV)
+
+    dist = np.linalg.norm(crop_rgb.astype(np.float32) - bg_median.reshape(1, 1, 3), axis=2)
+    fg_mask = dist > 36.0
+    fg_ratio = float(fg_mask.mean())
+
+    chromatic_keys = {"red", "orange", "yellow", "green", "blue", "purple", "pink"}
+    box_chrom_counts: dict[str, int] = {}
+    fg_counts: dict[str, int] = {}
+    all_counts: dict[str, int] = {}
+    total_px = 64 * 64
+    use_fg_mask = 0.06 <= fg_ratio <= 0.96
+
+    for r_idx in range(64):
+        for c_idx in range(64):
+            h_v, s_v, v_v = crop_hsv[r_idx, c_idx]
+            name = _classify_hsv_pixel(float(h_v), float(s_v), float(v_v))
+            all_counts[name] = all_counts.get(name, 0) + 1
+            if name in chromatic_keys:
+                box_chrom_counts[name] = box_chrom_counts.get(name, 0) + 1
+            if use_fg_mask and fg_mask[r_idx, c_idx]:
+                fg_counts[name] = fg_counts.get(name, 0) + 1
+
+    active_counts = fg_counts if (use_fg_mask and fg_counts) else all_counts
+    active_total = max(1, sum(active_counts.values()))
+    fg_colour_dist = {k: round(v / float(active_total), 4) for k, v in active_counts.items()}
+    fg_chromatic_dist = {k: v for k, v in fg_colour_dist.items() if k in chromatic_keys}
+    box_chromatic_dist = {k: round(v / float(total_px), 4) for k, v in box_chrom_counts.items()}
+
+    crop_std = float(crop_rgb.astype(np.float32).std(axis=(0, 1)).max())
+    has_distinct_fg = (fg_ratio >= 0.06) or (crop_std >= 16.0) or (sum(box_chromatic_dist.values()) >= 0.15)
+
+    return ForegroundColourEvidence(
+        bg_neutral_ratio=round(bg_neutral, 4),
+        bg_white_gray_ratio=round(bg_white_gray, 4),
+        bg_primary=bg_primary,
+        fg_ratio=round(fg_ratio, 4),
+        fg_colour_dist=fg_colour_dist,
+        fg_chromatic_dist=fg_chromatic_dist,
+        box_chromatic_dist=box_chromatic_dist,
+        has_distinct_foreground=has_distinct_fg,
+    )
+
+
+def analyze_dominant_colour(image: Image.Image, region: BoundingBox | None = None) -> ColourAnalysis:
+    """Estimate dominant foreground object colour(s), separating object pixels from background surfaces."""
+    rgb_img = image.convert("RGB")
+    width, height = rgb_img.size
+    box = region or default_center_focus_region(width, height)
+    ev = foreground_background_colour_evidence(rgb_img, box)
+
+    # Prefer foreground-separated distribution when a clear foreground object stands out from border background.
+    counts = ev.fg_colour_dist
     chromatic_keys = ("red", "orange", "yellow", "green", "blue", "purple", "pink")
-    chromatic_counts = {k: v for k, v in counts.items() if k in chromatic_keys and v > 0}
+    chromatic_counts = {k: v for k, v in counts.items() if k in chromatic_keys and v > 0.0}
     chromatic_total = sum(chromatic_counts.values())
-    # When a clear chromatic foreground object sits against a white/gray wall or table,
-    # prioritize the chromatic object colour instead of the neutral background pixels.
-    if chromatic_counts and (chromatic_total / total) >= 0.12:
+
+    # Only prioritize chromatic hues over neutral foreground pixels when chromaticity is genuinely
+    # significant (>= 25% of foreground pixels, or >= 12% when background itself is neutral white/gray).
+    chrom_thresh = 0.12 if ev.bg_white_gray_ratio >= 0.50 else 0.25
+    if chromatic_counts and chromatic_total >= chrom_thresh:
         ranked = sorted(chromatic_counts.items(), key=lambda kv: kv[1], reverse=True)
         primary = ranked[0][0]
-        secondary = ranked[1][0] if len(ranked) > 1 and (ranked[1][1] / max(1, chromatic_total)) >= 0.25 else None
+        secondary = ranked[1][0] if len(ranked) > 1 and (ranked[1][1] / max(1e-6, chromatic_total)) >= 0.25 else None
     else:
         ranked = sorted(counts.items(), key=lambda kv: kv[1], reverse=True)
         primary = ranked[0][0] if ranked else "gray"
-        secondary = ranked[1][0] if len(ranked) > 1 and (ranked[1][1] / total) >= 0.22 else None
+        secondary = ranked[1][0] if len(ranked) > 1 and ranked[1][1] >= 0.22 else None
 
     def phrase(lang: Language) -> str:
         p = _COLOUR_NAMES[primary][lang]

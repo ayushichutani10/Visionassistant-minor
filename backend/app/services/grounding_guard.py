@@ -34,6 +34,12 @@ _METRIC_DISTANCE_RE = re.compile(
     r"\b(?:about|approximately|around|roughly)?\s*\d+(?:\.\d+)?\s*(?:meters?|metres?|cm|centimeters?|feet|ft|inches)\s*(?:away|ahead|from you)\b",
     re.I,
 )
+_VLM_META_HEDGE_SENTENCE_RE = re.compile(
+    r"\b(?:without seeing (?:it|the image|the photo) directly|based on your description alone|"
+    r"as an ai(?: language model)?|i cannot see (?:the )?(?:actual )?(?:image|photo) directly)\b",
+    re.I,
+)
+_IN_YOUR_DESC_PHRASE_RE = re.compile(r"\s*\bin your description\b", re.I)
 _MULTILINGUAL_UNSAFE_RE = re.compile(
     r"(?:"
     r"\b(?:obstacle[- ]free route|path is (?:completely )?(?:clear|safe)|guaranteed safe|safe to walk across|"
@@ -225,6 +231,18 @@ def validate_vlm_answer(
     if no_dist != text:
         flags.append("softened_monocular_distance")
         text = no_dist
+
+    # 5b. Strip nonsensical LLM meta-disclaimers ("without seeing it directly", "in your description")
+    #     when preceded by a concrete visual observation sentence (preserves genuine visual uncertainty).
+    if _VLM_META_HEDGE_SENTENCE_RE.search(text) or _IN_YOUR_DESC_PHRASE_RE.search(text):
+        sents = [s.strip() for s in re.split(r"(?<=[.!?।])\s+", text) if s.strip()]
+        kept = [s for s in sents if not _VLM_META_HEDGE_SENTENCE_RE.search(s)]
+        if kept:
+            cleaned_meta = " ".join(_IN_YOUR_DESC_PHRASE_RE.sub("", s) for s in kept)
+            cleaned_meta = re.sub(r"\s{2,}", " ", cleaned_meta).strip()
+            if cleaned_meta:
+                text = cleaned_meta
+                flags.append("stripped_meta_hedge")
 
     # 6. Contradiction / temporal change awareness against prior turn.
     contradiction = memory.detect_contradiction(text, detected_objects) if memory is not None else None

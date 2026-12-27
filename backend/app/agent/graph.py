@@ -96,8 +96,18 @@ async def _evaluate(state: State, runtime: Runtime[Turn]):
         image = turn.image.acquire_image()
         try:
             codes = tuple(w.code for w in image.quality.warnings)
-            clipped = bool(codes and image.quality.laplacian_variance == 0
-                           and image.quality.mean_brightness in (0, 255))
+            mb = image.quality.mean_brightness
+            lv = image.quality.laplacian_variance
+            # Intercept pitch-dark / covered-lens and clipped-white / severely overexposed
+            # featureless frames (accounting for IEEE-754 float precision and JPEG compression)
+            # without blocking useful white documents, white objects, or moderately dim scenes.
+            clipped = bool(
+                codes
+                and (
+                    (lv <= 1.0 and (mb <= 10.0 or mb >= 248.0))
+                    or (lv < 8.0 and mb >= 250.0)
+                )
+            )
             # Prefer reporting blur on genuinely blurry non-clipped photos (L3.1 q04), while keeping solid-white clipped as too_bright.
             update["quality"] = tuple(sorted(codes, key=lambda c: c == "blurry" if clipped else c != "blurry"))
             update["clipped"] = clipped

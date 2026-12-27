@@ -34,7 +34,7 @@ LANGUAGE_RULES = {
         ("scene_description", 2, r"आस पास क्या है|आसपास क्या है|इधर क्या है|सामने क्या है|हाथ(?:ों)? में क्या(?: क्या)? है|रंग क्या है|कौन सा रंग|क्या दिख रहा है|क्या दिखाई दे रहा है|दृश्य का वर्णन|(?:फोटो|फ़ोटो|तस्वीर|चित्र|इमेज|पिक्चर|सीन|फ्रेम|कमरे)(?: में| के अंदर| पर)? क्या(?: क्या)? (?:है|हैं|दिख(?:ता| रहा| रही| रहे)?|दिखाई दे)|(?:इसमें|इस में|इसमे) क्या(?: क्या)? (?:है|हैं)|(?:फोटो|फ़ोटो|तस्वीर|चित्र|इमेज|पिक्चर|दृश्य)(?: के बारे में| को)? (?:बताओ|बताइए|समझाओ|वर्णन करो)"),
         ("object_detection", 2, r"वस्तुएँ|वस्तुएं|वस्तु|चीज़ें|चीजें|कौन सी चीज़|कौन सी चीज|क्या वस्तु|कुर्सी पहचानो"),
         ("help", 2, r"मदद|सहायता|तुम क्या कर सकते हो|आप क्या कर सकते हैं"),
-        ("unsupported", 2, r"अनुवाद|मौसम बताओ|गाना चलाओ|फ़ोन करो|फोन करो|रास्ता बताओ|नकली नोट|चेहरा पहचानो"),
+        ("unsupported", 2, r"अनुवाद|मौसम बताओ|गाना चलाओ|फ़ोन करो|फोन करो|रास्ता बताओ|नकली नोट|चेहरा पहचानो|ऑर्डर कर|पैसे भेज|टिकट बुक|अलार्म लगा|ईमेल भेज"),
     ),
     "ta": (
         ("expiry_recognition", 2, r"காலாவதி(?:யானதா|யாகிவிட்டதா|யாகுமா| தேதி| ஆகிவிட்டதா| ஆயிடுச்சா| ஆச்சா| ஆகுமா)?|கெடு தேதி|பயன்படுத்த வேண்டிய தேதி|எக்ஸ்பைரி(?: தேதி)?"),
@@ -86,7 +86,7 @@ A22_LANGUAGE_RULES = {
         ("object_detection", 2, r"objects?|what is (?:this|that) (?:item|thing)|identify (?:this|that) (?:item|thing)|(?:spot|find|see|identify|detect) (?:a |the |any )?(?:chairs?|doors?|person|people|bottles?|tables?)|are there (?:any )?(?:chairs?|doors?|people|bottles?|tables?)"),
         ("object_detection", 1, r"in front of me|around me"),
         ("help", 2, r"help(?: me)?|can you help(?: me)?|what can you do|how (?:do i|can i) use (?:this|the app)|show (?:me )?(?:commands|options|help)"),
-        ("unsupported", 2, r"translat(?:e|ion)|summari[sz]e (?:the )?(?:news|movie|story|video|wikipedia|history)|(?:navigate|guide me to|directions to|find (?:me )?a route)|cross(?:ing)? the (?:road|street|highway)|(?:call|phone|message|text) (?:my|me|the police|an ambulance)|tell (?:me )?(?:a joke|the weather|the time)|(?:play|start) (?:some )?(?:music|a song)|weather forecast|exchange rate|counterfeit|is (?:this|the) (?:note|bill) (?:fake|real)|who is (?:this|that)|(?:identify|recognize) (?:this|that) (?:person|face)|give (?:me )?(?:medical advice|a diagnosis)"),
+        ("unsupported", 2, r"translat(?:e|ion)|summari[sz]e (?:the )?(?:news|movie|story|video|wikipedia|history)|(?:navigate|guide me to|directions to|find (?:me )?a route)|cross(?:ing)? (?:this |the |a )?(?:busy )?(?:road|street|highway|intersection|junction|crosswalk)|(?:call|phone|message|text) (?:my|me|the police|an ambulance)|tell (?:me )?(?:a joke|the weather|the time)|(?:play|start) (?:some )?(?:music|a song)|weather forecast|exchange rate|counterfeit|is (?:this|the) (?:note|bill) (?:fake|real)|who is (?:this|that)|(?:identify|recognize) (?:this|that) (?:person|face)|give (?:me )?(?:medical advice|a diagnosis)|order (?:groceries|food|items|online)|pay with (?:my |a )?(?:credit|debit) card|transfer money|book (?:a |me a )?(?:flight|cab|taxi|uber|ola|train|ticket|hotel)|send (?:an? )?email|set (?:an? )?(?:alarm|reminder)"),
     ),
     "hi": (
         ("expiry_recognition", 2, r"समाप्ति(?: की)?(?: तारीख| तिथि)?|उपयोग की अंतिम (?:तिथि|तारीख)|एक्सपायरी|एक्सपायरी डेट|एक्सपायरी तारीख|एक्सपायर(?: तो नहीं| हो गया| हुई| हुए| होगा| होगी)?|कब तक (?:खा|इस्तेमाल कर) सकते हैं|वैधता"),
@@ -97,7 +97,7 @@ A22_LANGUAGE_RULES = {
         ("scene_description", 2, r"आस पास क्या है|आसपास क्या है|इधर क्या है|सामने क्या है|हाथ(?:ों)? में क्या(?: क्या)? है|रंग क्या है|कौन सा रंग|कौन से रंग|किस रंग|कितने (?:लोग|व्यक्ति|आदमी|बोतल|कप|मग|कुर्सी|चीज़ें|वस्तुएँ)|कितनी (?:बोतलें|कुर्सियाँ|चीज़ें|वस्तुएँ)|बाईं ओर|दाईं ओर|मेज़ पर क्या|टेबल पर क्या|खुला है|बंद है|खाली है|क्या दिख रहा है|क्या दिखाई दे रहा है|दृश्य का वर्णन|(?:फोटो|फ़ोटो|तस्वीर|चित्र|इमेज|पिक्चर|सीन|फ्रेम|कमरे)(?: में| के अंदर| पर)? क्या(?: क्या)? (?:है|हैं|दिख(?:ता| रहा| रही| रहे)?|दिखाई दे)|(?:इसमें|इस में|इसमे) क्या(?: क्या)? (?:है|हैं)|(?:फोटो|फ़ोटो|तस्वीर|चित्र|इमेज|पिक्चर|दृश्य)(?: के बारे में| को)? (?:बताओ|बताइए|समझाओ|वर्णन करो)"),
         ("object_detection", 2, r"वस्तुएँ|वस्तुएं|वस्तु|चीज़ें|चीजें|कौन सी चीज़|कौन सी चीज|क्या वस्तु|कुर्सी पहचानो"),
         ("help", 2, r"मदद|सहायता|तुम क्या कर सकते हो|आप क्या कर सकते हैं"),
-        ("unsupported", 2, r"अनुवाद|मौसम बताओ|गाना चलाओ|फ़ोन करो|फोन करो|रास्ता बताओ|नकली नोट|चेहरा पहचानो"),
+        ("unsupported", 2, r"अनुवाद|मौसम बताओ|गाना चलाओ|फ़ोन करो|फोन करो|रास्ता बताओ|नकली नोट|चेहरा पहचानो|ऑर्डर कर|पैसे भेज|टिकट बुक|अलार्म लगा|ईमेल भेज"),
     ),
     "ta": (
         ("expiry_recognition", 2, r"காலாவதி(?:யானதா|யாகிவிட்டதா|யாகுமா| தேதி| ஆகிவிட்டதா| ஆயிடுச்சா| ஆச்சா| ஆகுமா)?|கெடு தேதி|பயன்படுத்த வேண்டிய தேதி|எக்ஸ்பைரி(?: தேதி)?"),
@@ -105,10 +105,10 @@ A22_LANGUAGE_RULES = {
         ("currency_recognition", 1, r"நோட்டு|நோட்டை|ரூபாய்"),
         ("text_recognition", 2, r"என்ன எழுதியிருக்கிறது|என்ன எழுதப்பட்டுள்ளது|என்ன எழுதி (?:இருக்கு|இருக்கிறது|உள்ளது)|இதைப் படி|இதை வாசி|(?:எழுத்தைப்|உரையைப்|பலகையைப்|ரசீதைப்|பில்லைப்) படி|வாசித்துக் காட்டு|(?:ரசீதில்|ரசீது|பில்லில்|பில்) (?:மொத்தத்? தொகை|மொத்தம்|விலை|சுருக்கம்)|மொத்தத்? தொகை|மருந்தின் பெயர்|தயாரிப்பு தேதி|உள்ளடக்கம் என்ன|விலை என்ன|சுருக்கம்|சுருக்கமாக"),
         ("text_recognition", 1, r"படி|படியுங்கள்|வாசி|வாசியுங்கள்|உரை|எழுத்து|எழுத்தைப்|பலகை|பலகையைப்|ரசீது|ரசீதில்"),
-        ("scene_description", 2, r"சுற்றிலும் என்ன இருக்கிறது|முன்னால் என்ன இருக்கிறது|கையில் என்ன(?: என்ன)? (?:இருக்கிறது|இருக்கு|உள்ளது)|என்ன நிறம்|எந்த நிறம்|எத்தனை (?:நபர்|நபர்கள்|பேர்|பொருள்|பொருட்கள்|பாட்டில்|கோப்பை|நாற்காலி)|இடது பக்கத்தில்|வலது பக்கத்தில்|நடுவில் என்ன|மேசையில் என்ன|என்ன தெரிகிறது|காட்சியை விவரி|சுற்றுப்புறத்தை விவரி|(?:படத்தில்|படத்துல|புகைப்படத்தில்|ஃபோட்டோவில்|போட்டோவில்|இதில்|இதில|இதுல|முன்னால்|முன்னாடி|சுற்றிலும்|சுற்றி) என்ன(?: என்ன)? (?:இருக்கிறது|இருக்கு|உள்ளது|தெரிகிறது|தெரியுது)|(?:படத்தை|புகைப்படத்தை|காட்சியை)(?:ப் பற்றி)? (?:விவரி|சொல்லு|சொல்லுங்கள்)"),
+        ("scene_description", 2, r"சுற்றிலும் என்ன இருக்கிறது|முன்னால் என்ன இருக்கிறது|கையில் என்ன(?: என்ன)? (?:இருக்கிறது|இருக்கு|உள்ளது)|என்ன நிறம்|எந்த நிறம்|நிறம் என்ன|நிறம் எது|எத்தனை (?:நபர்|நபர்கள்|பேர்|பொருள்|பொருட்கள்|பாட்டில்|கோப்பை|நாற்காலி)|இடது பக்கத்தில்|வலது பக்கத்தில்|நடுவில் என்ன|மேசையில் என்ன|என்ன தெரிகிறது|காட்சியை விவரி|சுற்றுப்புறத்தை விவரி|(?:படத்தில்|படத்துல|புகைப்படத்தில்|ஃபோட்டோவில்|போட்டோவில்|இதில்|இதில|இதுல|முன்னால்|முன்னாடி|சுற்றிலும்|சுற்றி) என்ன(?: என்ன)? (?:இருக்கிறது|இருக்கு|உள்ளது|தெரிகிறது|தெரியுது)|(?:படத்தை|புகைப்படத்தை|காட்சியை)(?:ப் பற்றி)? (?:விவரி|சொல்லு|சொல்லுங்கள்)"),
         ("object_detection", 2, r"பொருட்கள்|பொருள்கள்|என்ன பொருள்|பொருளை அடையாளம் காண்|பொருட்களை அடையாளம் காண்"),
         ("help", 2, r"உதவி|நீ என்ன செய்ய முடியும்|என்ன செய்ய முடியும்"),
-        ("unsupported", 2, r"மொழிபெயர்|மொழிபெயர்க்கவும்|வானிலை|பாட்டு போடு|வழி காட்டு|போன் செய்|கள்ள நோட்டு"),
+        ("unsupported", 2, r"மொழிபெயர்|மொழிபெயர்க்கவும்|வானிலை|பாட்டு போடு|வழி காட்டு|போன் செய்|கள்ள நோட்டு|ஆர்டர் செய்|பணம் அனுப்பு|டிக்கெட் புக்|அலாரம் வை|மின்னஞ்சல் அனுப்பு"),
     ),
     "hinglish": (
         ("expiry_recognition", 2, r"expir(?:y|e|ed) (?:kab|bata(?:o|iye)|check karo|(?:toh |to )?(?:nahi |nahin )?(?:hua|hui|hue|ho gaya|ho gayi|ho gaye|hoga|hogi|hai))|kab (?:tak|expire)|aakhiri (?:date|tarikh)|samapti (?:tithi|tarikh)"),
@@ -125,7 +125,7 @@ A22_LANGUAGE_RULES = {
         ("currency_recognition", 2, r"(?:evlo|evvalavu|ethana|eththanai) (?:rooba|roobai|ruba|rupees?)|(?:note|notu|nottu) (?:enna|evlo|madhippu)|idhu enna note"),
         ("currency_recognition", 1, r"(?:indha|intha) (?:note|notu|nottu)"),
         ("text_recognition", 2, r"enn[ae] (?:ezhuthi|eluthi|ezhudhi)(?: irukku| iruku| irukirathu)?|(?:padi|padichu sollu|vasichu sollu|vaasi|vaasichu sollu)|(?:text|board|label|bill|receipt)(?: ah| a)? read pannu(?:nga)?|(?:bill|receipt)(?: oda| la| il)? total|total (?:evlo|evvalavu|enna)|(?:mrp|price|vilai) (?:enna|evlo)|(?:ingredients?) (?:enna|sollu)|(?:medicine|product) (?:name|peru|peyar) enna|(?:summary|summarize) (?:sollu|pannu)"),
-        ("scene_description", 2, r"(?:munnadi|suthi|suttri) enna irukk?u|enna theriyuthu|scene (?:sollu|describe pannu)|enna paakureenga|(?:eththanai|ethana|evlo) (?:per|peru|peyar|aal|aalkal|people|person|bottle|paattil|cup|mug|koppai|chair|narkali|porul|objects?)|enna (?:colou?r|niram)|(?:kaiyila|kaiyil|kaila) enna(?: irukk?u)?|(?:photo|picture|pic|image|padam|padathula|padathil|idhula|ithula|idhil|ithil)(?: la| il| le)? enna(?: enna)? (?:irukk?u|irukirathu|irukudhu|theriyuthu|theriyudhu)|(?:photo|picture|pic|image|padam)(?: ah| a)? (?:describe pannu(?:nga)?|sollu(?:nga)?)"),
+        ("scene_description", 2, r"(?:munnadi|suthi|suttri) enna irukk?u|enna theriyuthu|scene (?:sollu|describe pannu)|enna paakureenga|(?:eththanai|ethana|evlo) (?:per|peru|peyar|aal|aalkal|people|person|bottle|paattil|cup|mug|koppai|chair|narkali|porul|objects?)|enna (?:colou?r|niram)|(?:colou?r|niram) enna|(?:kaiyila|kaiyil|kaila) enna(?: irukk?u)?|(?:photo|picture|pic|image|padam|padathula|padathil|idhula|ithula|idhil|ithil)(?: la| il| le)? enna(?: enna)? (?:irukk?u|irukirathu|irukudhu|theriyuthu|theriyudhu)|(?:photo|picture|pic|image|padam)(?: ah| a)? (?:describe pannu(?:nga)?|sollu(?:nga)?)"),
         ("object_detection", 2, r"porul(?:kal|gal)?|(?:object|porul) (?:enna|kandu pidi|identify pannu)"),
         ("scene_description", 1, r"^(?:idhu|ithu) enna$"),
         ("help", 2, r"udhavi|utavi|enna seiya mudiyum"),

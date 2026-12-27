@@ -34,6 +34,10 @@ class ImageQualityReport:
     guidance_en: str | None
     guidance_hi: str | None
     guidance_ta: str | None
+    clipped_white_ratio: float = 0.0
+    severely_overexposed: bool = False
+    severely_underexposed: bool = False
+    severely_blurry: bool = False
 
     def guidance(self, language: Language) -> str | None:
         return {"en": self.guidance_en, "hi": self.guidance_hi, "ta": self.guidance_ta}.get(language, self.guidance_en)
@@ -73,20 +77,28 @@ class ImageQualityReport:
             score -= 0.40
         if self.glare_detected:
             score -= 0.30
-        if self.too_bright:
+        if self.severely_overexposed:
+            score -= 0.65
+        elif self.too_bright:
             score -= 0.25
         if self.framing_issue is not None:
             score -= 0.20
         score = round(max(0.0, min(1.0, score)), 2)
 
-        capture_ready = not (self.obstructed_lens or self.too_dark or self.blurry or (task == "ocr" and self.glare_detected))
+        capture_ready = not (
+            self.obstructed_lens
+            or self.too_dark
+            or self.severely_overexposed
+            or self.blurry
+            or (task == "ocr" and (self.glare_detected or self.too_bright))
+        )
         object_resolution_ok = self.framing_issue != "too_far" and not self.blurry
         partial_visibility = bool(self.edge_cutoff_sides) or self.framing_issue == "too_close"
         text_cutoff_risk = partial_visibility or (task == "ocr" and self.framing_issue == "too_far")
 
-        if self.obstructed_lens or self.too_dark:
+        if self.obstructed_lens or self.too_dark or self.severely_overexposed:
             haptic = "warning"
-        elif not capture_ready or partial_visibility or self.glare_detected:
+        elif not capture_ready or partial_visibility or self.glare_detected or self.too_bright:
             haptic = "adjust"
         else:
             haptic = "ready"
@@ -142,16 +154,42 @@ def assess_image_quality(
     mean_brightness = float(gray.mean())
     lap_var = float(cv2.Laplacian(gray, cv2.CV_64F).var())
     dark_ratio = float((gray < 28).mean())
+    clipped_white_ratio = float((gray >= 250).mean())
+    gray_std = float(gray.std())
+    dynamic_range = float(np.percentile(gray, 99) - np.percentile(gray, 1))
+    full_range = float(gray.max()) - float(gray.min())
     # Specular glare: near-white pixels with very low saturation
     glare_mask = (hsv[:, :, 2] > 246) & (hsv[:, :, 1] < 22)
     glare_ratio = float(glare_mask.mean())
 
-    too_dark = mean_brightness < 35.0
-    too_bright = mean_brightness > 238.0
-    blurry = lap_var < 35.0 and not too_dark
+    # High-contrast documents (white paper with crisp text) or glowing dark-mode screens
+    # have strong Laplacian sharpness and wide intensity range — never mistake them for clipped frames.
+    high_contrast_content = lap_var > 150.0 and (dynamic_range > 90.0 or full_range > 120.0)
+
+    severely_overexposed = (
+        (mean_brightness >= 246.0 and lap_var < 12.0 and gray_std < 12.0)
+        or (clipped_white_ratio >= 0.90 and lap_var < 10.0 and dynamic_range < 25.0)
+    )
+    severely_underexposed = (
+        (mean_brightness < 22.0 and lap_var < 15.0 and gray_std < 15.0)
+        or (dark_ratio >= 0.95 and dynamic_range < 25.0)
+    )
+    severely_blurry = (
+        lap_var < 3.5
+        and gray_std < 22.0
+        and not severely_underexposed
+        and not severely_overexposed
+    )
+
+    too_dark = (mean_brightness < 35.0 and not high_contrast_content) or severely_underexposed
+    too_bright = (mean_brightness > 238.0 and not high_contrast_content) or severely_overexposed
+    blurry = lap_var < 35.0 and not too_dark and not severely_overexposed
     glare_detected = glare_ratio > 0.16 and not too_bright and (mean_brightness < 225.0)
     # Obstructed lens: >= 45% very dark contiguous area with low texture variance
-    obstructed = (dark_ratio >= 0.45 and lap_var < 25.0 and not too_dark) or (mean_brightness < 18.0)
+    obstructed = (
+        (dark_ratio >= 0.45 and lap_var < 25.0 and not too_dark)
+        or (mean_brightness < 18.0 and not high_contrast_content)
+    )
 
     # Check bounding-box framing when reliable non-person foreground objects exist.
     edge_sides: list[str] = []
@@ -207,6 +245,10 @@ def assess_image_quality(
         g_en = "Lighting is too dark. Please move towards better light and try again."
         g_hi = "रोशनी बहुत कम है। कृपया बेहतर रोशनी में आकर दोबारा कोशिश करें।"
         g_ta = "வெளிச்சம் மிகவும் குறைவாக உள்ளது. தயவுசெய்து வெளிச்சமான இடத்தில் மீண்டும் முயற்சிக்கவும்."
+    elif severely_overexposed or too_bright:
+        g_en = "The image is too bright or overexposed. Please move away from direct light or tilt the camera slightly and try again."
+        g_hi = "तस्वीर बहुत अधिक उजली या ओवरएक्सपोज़्ड है। कृपया सीधी रोशनी से थोड़ा दूर हटें या कैमरा हल्का झुकाकर दोबारा कोशिश करें।"
+        g_ta = "படம் மிகவும் பிரகாசமாக உள்ளது. தயவுசெய்து நேரடி வெளிச்சத்திலிருந்து சற்று விலகி அல்லது கேமராவை சிறிது சாய்த்து மீண்டும் முயற்சிக்கவும்."
     elif blurry:
         g_en = "The image looks blurry. Please hold the camera steady for a moment."
         g_hi = "तस्वीर धुंधली लग रही है। कृपया कैमरे को थोड़ा स्थिर रखें।"
@@ -256,4 +298,8 @@ def assess_image_quality(
         guidance_en=g_en,
         guidance_hi=g_hi,
         guidance_ta=g_ta,
+        clipped_white_ratio=round(clipped_white_ratio, 3),
+        severely_overexposed=severely_overexposed,
+        severely_underexposed=severely_underexposed,
+        severely_blurry=severely_blurry,
     )

@@ -88,7 +88,7 @@ _HELD_PATTERNS = re.compile(
 _COLOR_PATTERNS = re.compile(
     r"\b(?:what colou?rs?|which colou?r|colou?r of (?:this|the|it)|is (?:this|it) (?:red|blue|green|black|white|yellow|brown|pink|purple|orange|grey|gray)|"
     r"do these match|do they match)\b|"
-    r"(?:iska|yeh|ye|is|kis|kaun ?se) (?:rang|colou?r)|कौन सा रंग|कौन से रंग|किस रंग|रंग क्या है|रंग कौन सा|"
+    r"(?:iska|yeh|ye|is|kis|kaun ?se) (?:rang|colou?r)|(?:rang|colou?r) kya|कौन सा रंग|कौन से रंग|किस रंग|रंग क्या है|रंग कौन सा|"
     r"என்ன நிறம்|எந்த நிறம்|நிறம் என்ன|நிறம் எது|enna (?:colou?r|niram)|(?:colou?r|niram) enna",
     re.I,
 )
@@ -171,10 +171,13 @@ _PRONOUN_FOLLOWUP_PATTERNS = re.compile(
 )
 
 _SAFETY_CRITICAL_REFUSAL_RE = re.compile(
-    r"\b(?:safe to cross|cross(?:ing)? the (?:road|street|highway)|"
+    r"\b(?:safe to cross|cross(?:ing)? (?:this |the |a )?(?:busy )?(?:road|street|highway|intersection|junction|crosswalk|zebra crossing|traffic|lane)|"
+    r"(?:can|should) i cross (?:this |the |a )?(?:busy )?(?:road|street|highway|intersection|junction|crosswalk)|"
     r"guarantee (?:it is |this is )?safe to (?:eat|drink|take|consume)|"
     r"safe to (?:eat|drink|consume|take) (?:this|these|the)|"
-    r"can i take (?:two|three|this|these|a dose)|how many pills|dosage|medical advice|diagnose|prescribe)\b",
+    r"can i take (?:one|two|three|four|\d+|this|these|a dose)|how many (?:pills|tablets|capsules|drops)|dosage|medical advice|diagnose|prescribe)\b|"
+    r"सड़क पार|चौराहा पार|कितनी (?:गोली|दवा)|गोली खा सक|sadak paar|road cross|"
+    r"சாலை(?:யை)?(?:க்)? கட|சந்திப்பை(?:க்)? கட|எத்தனை மாத்திரை|மாத்திரை.*எடுத்துக்கொள்ளலாமா",
     re.I,
 )
 
@@ -250,7 +253,7 @@ def multilingual_visual_gloss(query: str, language: str) -> str | None:
     elif re.search(r"बीच|मध्य|beech|middle|center|centre|நடுவில்", low):
         hints.append("look specifically at the object in the MIDDLE/CENTER of the full image")
     if re.search(r"रंग|rang|colour|color|நிறம்|niram", low):
-        hints.append("state the exact visible colour of that specific object")
+        hints.append("state the exact visible colour of the main foreground object (ignoring any white, gray, or wooden background surface)")
         if language == "hi":
             hints.append("use exact Hindi colour words: red=लाल, blue=नीला, green=हरा, yellow=पीला, black=काला, white=सफ़ेद, brown=भूरा, orange=नारंगी")
         elif language == "ta":

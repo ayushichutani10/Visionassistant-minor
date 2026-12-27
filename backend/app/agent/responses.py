@@ -164,7 +164,7 @@ def compose(language: Language, status: Status, *, goal: Goal | None = None,
     elif status == "error":
         say(message(language, "recognition_failed"))
     elif status == "recapture_required":
-        recapture = quality[0]
+        recapture = quality[0] if quality else "blurry"
         say(message(language, recapture))
     else:
         if status == "partial":
@@ -204,7 +204,9 @@ def compose(language: Language, status: Status, *, goal: Goal | None = None,
             elif isinstance(obs, DetectionObservation):
                 if contextual is not None:
                     say(contextual.spoken_text, "observation")
-                    if status == "no_result" and not contextual.uncertain and bool(contextual.spoken_text.strip()):
+                    if contextual.recapture_reason is not None and not recapture:
+                        recapture = contextual.recapture_reason
+                    elif status == "no_result" and not contextual.uncertain and bool(contextual.spoken_text.strip()):
                         status = "completed"
                 else:
                     if "objects_uncertain" in warnings:
@@ -226,6 +228,8 @@ def compose(language: Language, status: Status, *, goal: Goal | None = None,
                 say(phrase("timeout"))
             else:
                 say(message(language, "service_error"))
+        if not parts:
+            say(message(language, "recognition_failed"))
     image_size = None
     model_used = (
         contextual.model_used if contextual is not None
