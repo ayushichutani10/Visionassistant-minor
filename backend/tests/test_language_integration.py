@@ -143,6 +143,11 @@ async def test_tamil_currency_all_classes(client, monkeypatch, upload, label):
     if label == "background":
         assert body["service_result"]["result"]["rejection_reason"] == "background"
         assert "தெரியவில்லை" in body["spoken_response"]
+    elif label == "2000":
+        assert body["service_result"]["result"]["recognition_status"] == "rejected"
+        assert body["service_result"]["result"]["rejection_reason"] == "ambiguous"
+        assert body["service_result"]["result"]["denomination"] is None
+        assert "2000" not in body["spoken_response"]
     else:
         assert body["service_result"]["result"]["denomination"] == int(label)
         assert f"{label} ரூபாய்" in body["spoken_response"]

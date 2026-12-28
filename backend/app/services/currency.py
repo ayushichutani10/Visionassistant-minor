@@ -8,7 +8,12 @@ from ..language import CURRENCY_MESSAGES, Language
 from ..config import CurrencySettings, load_currency_settings
 from ..schemas import CurrencyResult, ServiceResult, ServiceWarning
 from ._placeholder import unavailable_result
-from .currency_model import CurrencyClassifier, ModelUnavailable, Prediction
+from .currency_model import (
+    SUPPORTED_DENOMINATIONS,
+    CurrencyClassifier,
+    ModelUnavailable,
+    Prediction,
+)
 from .preprocessing import PreprocessedImage
 
 logger = logging.getLogger(__name__)
@@ -28,6 +33,8 @@ def rejection_reason(prediction: Prediction, threshold: float) -> Rejection | No
         return "ambiguous"
     if prediction.label == "background":
         return "background"
+    if prediction.label not in SUPPORTED_DENOMINATIONS:
+        return "ambiguous"
     return None
 
 
