@@ -2,7 +2,7 @@
 
 - **Owner Scope:** Ayushi (Backend, FastAPI Services, LangGraph Orchestration, Computer Vision, Local VLM, OCR, Currency ML Infrastructure, Multilingual Routing, Conversational Memory, Speech Backend, Camera Guidance, M4 Performance, Security & Privacy, API Contracts, Deployment Readiness)
 - **Strict Team Boundary:** **ZERO shared `frontend/` files were modified.** Vedant's frontend, UI/UX, browser audio/mic, and mobile work remain completely untouched.
-- **Isolated Worktree:** `/Users/ayushichutani/Desktop/ayushicodes/Visionassistant-backend-ai`
+- **Isolated Worktree:** `<backend-worktree>`
 - **Development Branch:** `feat/advanced-ai-intelligence` (branched cleanly from verified `feat/full-integration` @ `d1a3e7f`; never merged into `feat/full-integration` or `main`)
 - **Hardware Verified On:** MacBook Air M4 (Apple Silicon), 16 GB unified memory, `>= 15 GB` free storage strictly maintained (`~20.4 GB` free)
 

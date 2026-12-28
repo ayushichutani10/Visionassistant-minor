@@ -1,7 +1,7 @@
 # VisionAssistant — Phase A44 Final Backend Visual, Audio & Response Reliability Report
 
 **Owner:** Ayushi (Backend, AI, ML, Computer Vision, OCR, Expiry, Multilingual Routing, Conversational Memory, Offline STT, Continuous Vision, Security, API Contracts)  
-**Worktree:** `/Users/ayushichutani/Desktop/ayushicodes/Visionassistant-backend-ai`  
+**Worktree:** `<backend-worktree>`  
 **Branch:** `feat/advanced-ai-intelligence`  
 **Starting Checkpoint:** `fd38d59` (A43 stabilization handover)  
 **Implementation Commits:** `722a9b6` (A44.1–A44.4 visual, image-quality, hand localization & response reliability), `4fd0b71` (A44.5 bounded offline STT)  

@@ -9,8 +9,8 @@
 - **Hardware:** MacBook Air M4 (front-facing webcam + built-in/Bluetooth mic) and iPhone 16 (rear & front cameras, VoiceOver, Siri/PWA).
 - **Backend Startup (from `feat/advanced-ai-intelligence`):**
   ```bash
-  cd /Users/ayushichutani/Desktop/ayushicodes/Visionassistant-backend-ai
-  /Users/ayushichutani/.venvs/visionassistant-agent/bin/python -B scripts/health_check.py --require-vlm
+  cd <backend-worktree>
+  ~/.venvs/visionassistant-agent/bin/python -B scripts/health_check.py --require-vlm
   ```
 - **Confirm Safety Defaults:** `currency=false`, `cloud_planning=false`, `vlm_enabled=true` (`qwen2.5vl:3b`), `stt_available=true` (`faster_whisper` `base` int8) or clean Web Speech fallback when `LOCAL_STT_ENABLED=false`.
 
@@ -45,9 +45,9 @@
 - [ ] **Fallback Resilience:** Set `LOCAL_STT_ENABLED=false`, confirm backend returns `HTTP 503` (`local_stt_unavailable`) and frontend seamlessly falls back to Web Speech / OS dictation.
 - [ ] **CLI Physical Mic Utility (`scripts/test_physical_mic_stt.py`):** Run the standalone developer check in both a quiet room and a noisy room (fan/traffic):
   ```bash
-  cd /Users/ayushichutani/Desktop/ayushicodes/Visionassistant-backend-ai
-  /Users/ayushichutani/.venvs/visionassistant-agent/bin/python -B scripts/test_physical_mic_stt.py --status
-  /Users/ayushichutani/.venvs/visionassistant-agent/bin/python -B scripts/test_physical_mic_stt.py --wav /path/to/recorded_clip.wav --lang auto
+  cd <backend-worktree>
+  ~/.venvs/visionassistant-agent/bin/python -B scripts/test_physical_mic_stt.py --status
+  ~/.venvs/visionassistant-agent/bin/python -B scripts/test_physical_mic_stt.py --wav /path/to/recorded_clip.wav --lang auto
   ```
 - [ ] **A35–A39 Additional Physical Spot Checks:**
   - [ ] Packaging with both `MFG.DT.` and `Best before 12 months from mfd` (verify exact calculated date and zero invented dates on blurry strips).

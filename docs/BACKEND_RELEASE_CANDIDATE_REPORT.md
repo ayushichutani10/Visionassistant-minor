@@ -1,7 +1,7 @@
 # VisionAssistant — Backend Release Candidate Report (Phase A40)
 
 **Owner:** Ayushi (Backend, AI, ML, Computer Vision, OCR, Expiry, Multilingual, Conversational Memory, Offline STT, Continuous Vision, Security, Release Readiness)  
-**Worktree:** `/Users/ayushichutani/Desktop/ayushicodes/Visionassistant-backend-ai`  
+**Worktree:** `<backend-worktree>`  
 **Branch:** `feat/advanced-ai-intelligence`  
 **Release Candidate Verdict:** **BACKEND ENGINEERING RELEASE CANDIDATE READY FOR JOINT INTEGRATION & PHYSICAL HUMAN QA** *(NOT yet certified for unsupervised real-world use by blind or low-vision individuals — see Mandatory Human Gates below).*
 

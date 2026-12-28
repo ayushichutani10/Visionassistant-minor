@@ -1,6 +1,6 @@
 # VisionAssistant — Conversational Visual Intelligence Report (Phase A37)
 
-**Worktree:** `/Users/ayushichutani/Desktop/ayushicodes/Visionassistant-backend-ai`  
+**Worktree:** `<backend-worktree>`  
 **Branch:** `feat/advanced-ai-intelligence`  
 **Scope:** Multi-turn visual memory, object-reference resolution, perceptual frame freshness, context switching, and multilingual follow-ups (EN, HI, Hinglish, TA, Tanglish). **Zero `frontend/` files modified.**
 

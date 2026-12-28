@@ -1,6 +1,6 @@
 # VisionAssistant — Real-World & Multi-Tier Evaluation Report (Phase A31)
 
-- **Repository / Worktree:** `/Users/ayushichutani/Desktop/ayushicodes/Visionassistant-backend-ai` (`feat/advanced-ai-intelligence`)
+- **Repository / Worktree:** `<backend-worktree>` (`feat/advanced-ai-intelligence`)
 - **Evaluation Runner:** `backend/evaluation/a31_comprehensive_eval.py` (218 cases) + apples-to-apples re-run of untouched `backend/evaluation/a19_backend_eval.py` (36 cases)
 - **Local ML Runtime Evaluated:** `YOLO11n` (`ml/models/yolo11n.pt`) + `Tesseract OCR (tesserocr eng/hin/tam)` + `OpenCV` + `Ollama qwen2.5vl:3b` (`100% GPU` Metal, `724 MB` VRAM) + `faster-whisper 1.2.1` (`base` int8, offline-only)
 - **Safety Flags Verified:** `CURRENCY_ENABLED=false`, `AGENT_CLOUD_ALLOWED=false`, zero external inference API calls.

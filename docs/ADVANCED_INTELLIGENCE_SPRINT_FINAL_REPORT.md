@@ -2,7 +2,7 @@
 
 - **Owner Scope:** Ayushi (Backend, FastAPI Services, LangGraph Agent, Computer Vision, Local VLM, OCR, Multilingual Routing, Grounding, Offline STT, Reliability, Security, API Contracts, Evaluation).
 - **Strict Team Boundary:** **ZERO shared `frontend/` files modified** (`ZERO_FRONTEND_FILES_TOUCHED`). Vedant's frontend branch (`feat/frontend-development`) and integration branch (`feat/full-integration`) remain completely untouched.
-- **Worktree & Branch:** `/Users/ayushichutani/Desktop/ayushicodes/Visionassistant-backend-ai` on **`feat/advanced-ai-intelligence`**
+- **Worktree & Branch:** `<backend-worktree>` on **`feat/advanced-ai-intelligence`**
 - **Starting Checkpoint:** `df7dd2e` (A0–A21 verified baseline)
 - **Hardware Verified On:** MacBook Air M4 (Apple Silicon), 16 GB unified memory, `17.63 GB` free disk space (`>= 15.0 GB` hard floor preserved)
 

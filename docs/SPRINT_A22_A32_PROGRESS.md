@@ -1,7 +1,7 @@
 # VisionAssistant — Autonomous Advanced Intelligence, Accuracy & Reliability Sprint Progress (Phases A22–A33)
 
 - **Owner Scope:** Ayushi (Backend, AI, ML, Computer Vision, OCR, Multilingual Routing, Grounding, VLM Optimization, Local STT, Reliability, Security, API Contracts, Evaluation). **ZERO shared `frontend/` files modified.**
-- **Isolated Worktree:** `/Users/ayushichutani/Desktop/ayushicodes/Visionassistant-backend-ai`
+- **Isolated Worktree:** `<backend-worktree>`
 - **Development Branch:** `feat/advanced-ai-intelligence`
 - **Starting Checkpoint:** `df7dd2e` (verified clean, synchronized with `origin/feat/advanced-ai-intelligence`)
 - **Verified Baseline (A19):**

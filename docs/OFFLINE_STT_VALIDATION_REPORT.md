@@ -1,6 +1,6 @@
 # VisionAssistant — Offline Speech Recognition Validation Report (Phase A38)
 
-**Worktree:** `/Users/ayushichutani/Desktop/ayushicodes/Visionassistant-backend-ai`  
+**Worktree:** `<backend-worktree>`  
 **Branch:** `feat/advanced-ai-intelligence`  
 **Engine:** `faster-whisper 1.2.1` (`base`, int8 CTranslate2, `~145 MB`, 100% offline, strictly in-memory `io.BytesIO` PCM decoding with zero disk writes).
 
@@ -61,8 +61,8 @@ Executed against live `faster-whisper` `base` (int8) on Apple Silicon M4 via `ba
 
 Run the included CLI utility in a real quiet room and a noisy room (fan/traffic/TV):
 ```bash
-cd /Users/ayushichutani/Desktop/ayushicodes/Visionassistant-backend-ai
-/Users/ayushichutani/.venvs/visionassistant-agent/bin/python -B scripts/test_physical_mic_stt.py --status
-/Users/ayushichutani/.venvs/visionassistant-agent/bin/python -B scripts/test_physical_mic_stt.py --wav /path/to/recorded_clip.wav --lang auto
+cd <backend-worktree>
+~/.venvs/visionassistant-agent/bin/python -B scripts/test_physical_mic_stt.py --status
+~/.venvs/visionassistant-agent/bin/python -B scripts/test_physical_mic_stt.py --wav /path/to/recorded_clip.wav --lang auto
 ```
 Complete Section 3 of [`docs/PHYSICAL_ACCESSIBILITY_TEST_PLAN.md`](PHYSICAL_ACCESSIBILITY_TEST_PLAN.md) with real EN, HI, Hinglish, TA, and Tanglish speakers before signing off on live microphone accuracy.

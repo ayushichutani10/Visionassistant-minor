@@ -1,6 +1,6 @@
 # VisionAssistant — Post-RC Regression Report (Phase A41–A42)
 
-**Worktree:** `/Users/ayushichutani/Desktop/ayushicodes/Visionassistant-backend-ai`  
+**Worktree:** `<backend-worktree>`  
 **Branch:** `feat/advanced-ai-intelligence`  
 **Post-RC Repair Commit:** `a44e609`  
 **Evaluation Runner:** `backend/evaluation/a40_release_candidate_eval.py`  

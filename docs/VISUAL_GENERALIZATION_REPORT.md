@@ -1,6 +1,6 @@
 # VisionAssistant — Visual Generalization & Grounding Report (Phase A36)
 
-**Worktree:** `/Users/ayushichutani/Desktop/ayushicodes/Visionassistant-backend-ai`  
+**Worktree:** `<backend-worktree>`  
 **Branch:** `feat/advanced-ai-intelligence`  
 **Scope:** Backend computer vision, hand localization, foreground colour grounding, and local VLM collaboration (`qwen2.5vl:3b` via Ollama loopback). **Zero `frontend/` files modified.**
 

@@ -1,6 +1,6 @@
 # VisionAssistant — Continuous Vision & M4 Performance Report (Phase A39)
 
-**Worktree:** `/Users/ayushichutani/Desktop/ayushicodes/Visionassistant-backend-ai`  
+**Worktree:** `<backend-worktree>`  
 **Branch:** `feat/advanced-ai-intelligence`  
 **Hardware:** Apple MacBook Air M4 (16 GB unified memory, macOS arm64, CPU YOLO11n + Metal/Ollama `qwen2.5vl:3b`).
 

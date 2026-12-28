@@ -477,9 +477,10 @@ if __name__ == "__main__":
     out = pathlib.Path(
         os.environ.get(
             "A40_OUTPUT_JSON",
-            "/Users/ayushichutani/.gemini/antigravity/brain/8875d86b-2a84-4825-9ea7-3eb440e59f04/scratch/a40_release_candidate_results.json",
+            str(pathlib.Path(__file__).resolve().parents[2] / "tmp/eval_results/a40_release_candidate_results.json"),
         )
     )
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
     print("\n=== A40 RELEASE CANDIDATE & UNTOUCHED HOLDOUT SUMMARY ===")

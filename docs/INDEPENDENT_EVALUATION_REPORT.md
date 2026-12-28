@@ -1,6 +1,6 @@
 # VisionAssistant — Independent Multi-Tier Evaluation Report (Phase A40)
 
-**Worktree:** `/Users/ayushichutani/Desktop/ayushicodes/Visionassistant-backend-ai`  
+**Worktree:** `<backend-worktree>`  
 **Branch:** `feat/advanced-ai-intelligence`  
 **Evaluation Runner:** `backend/evaluation/a40_release_candidate_eval.py`  
 **Methodology:** Strict separation of mocked/deterministic unit tests, historical regression suites, development benchmarks, a **brand-new untouched A40 independent holdout (zero tuning against holdout results)**, and pending human/physical validation tiers.

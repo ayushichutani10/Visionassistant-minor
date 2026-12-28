@@ -1,6 +1,6 @@
 # VisionAssistant — Fresh Accessibility Evaluation Report (Phase A42)
 
-**Worktree:** `/Users/ayushichutani/Desktop/ayushicodes/Visionassistant-backend-ai`  
+**Worktree:** `<backend-worktree>`  
 **Branch:** `feat/advanced-ai-intelligence`  
 **Frozen Evaluation Script:** `backend/evaluation/a42_fresh_accessibility_eval.py`  
 **Frozen Before Execution At Commit:** `34f41e5`  

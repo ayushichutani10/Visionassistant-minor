@@ -1,7 +1,7 @@
 # VisionAssistant — Backend Final Stabilization & Integration Readiness Report (Phases A41–A43)
 
 **Owner:** Ayushi (Backend, AI, ML, Computer Vision, OCR, Expiry, Multilingual Routing, Conversational Memory, Offline STT, Continuous Vision, Security, API Contracts)  
-**Worktree:** `/Users/ayushichutani/Desktop/ayushicodes/Visionassistant-backend-ai`  
+**Worktree:** `<backend-worktree>`  
 **Branch:** `feat/advanced-ai-intelligence`  
 **Starting Checkpoint:** `4276115`  
 **Status:** **STABILIZED & INTEGRATION-READY FOR VEDANT FRONTEND HANDOFF** *(Pending human physical camera, live microphone, VoiceOver/TalkBack, and currency dataset review gates).*
@@ -37,13 +37,13 @@ Investigated all 5 failures from the A40 untouched holdout and delivered targete
 
 ### Pre-Flight Health Check (Required Before Starting)
 ```bash
-cd /Users/ayushichutani/Desktop/ayushicodes/Visionassistant-backend-ai
-/Users/ayushichutani/.venvs/visionassistant-agent/bin/python -B scripts/health_check.py --require-vlm
+cd <backend-worktree>
+~/.venvs/visionassistant-agent/bin/python -B scripts/health_check.py --require-vlm
 ```
 
 ### Launch Full Backend (with Local VLM + Offline STT + Agent Enabled)
 ```bash
-cd /Users/ayushichutani/Desktop/ayushicodes/Visionassistant-backend-ai
+cd <backend-worktree>
 AGENT_ENABLED=true \
 VLM_PROVIDER=ollama \
 VLM_MODEL=qwen2.5vl:3b \
@@ -51,29 +51,29 @@ LOCAL_STT_ENABLED=true \
 LOCAL_STT_OFFLINE_ONLY=true \
 CURRENCY_ENABLED=false \
 AGENT_CLOUD_ALLOWED=false \
-YOLO_MODEL_PATH=/Users/ayushichutani/Desktop/ayushicodes/Visionassistant-minor/ml/models/yolo11n.pt \
-OCR_MODEL_DIR=/Users/ayushichutani/Desktop/ayushicodes/Visionassistant-minor/ml/models/ocr \
-/Users/ayushichutani/.venvs/visionassistant-agent/bin/uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
+YOLO_MODEL_PATH=<repo-root>/ml/models/yolo11n.pt \
+OCR_MODEL_DIR=<repo-root>/ml/models/ocr \
+~/.venvs/visionassistant-agent/bin/uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ```
 
 ### Run All Verification Suites
 ```bash
 # 1. Full Backend + Agent Suite (1,330 tests)
-cd /Users/ayushichutani/Desktop/ayushicodes/Visionassistant-backend-ai
-/Users/ayushichutani/.venvs/visionassistant-agent/bin/pip check
-/Users/ayushichutani/.venvs/visionassistant-agent/bin/python -B -m pytest backend/tests -q --tb=short -o faulthandler_timeout=60
+cd <backend-worktree>
+~/.venvs/visionassistant-agent/bin/pip check
+~/.venvs/visionassistant-agent/bin/python -B -m pytest backend/tests -q --tb=short -o faulthandler_timeout=60
 
 # 2. Core-Only Backend Suite (295 tests)
-/Users/ayushichutani/Desktop/ayushicodes/Visionassistant-minor/.venv/bin/python -m pip check
-/Users/ayushichutani/Desktop/ayushicodes/Visionassistant-minor/.venv/bin/python -B -m pytest backend/tests --ignore=backend/tests/agent -q --tb=short
+<repo-root>/.venv/bin/python -m pip check
+<repo-root>/.venv/bin/python -B -m pytest backend/tests --ignore=backend/tests/agent -q --tb=short
 
 # 3. Currency ML Infrastructure Suite (31 tests)
-cd /Users/ayushichutani/Desktop/ayushicodes/Visionassistant-currency
-/Users/ayushichutani/.venvs/visionassistant-agent/bin/python -B -m pytest ml/tests -q --tb=short
+cd <currency-worktree>
+~/.venvs/visionassistant-agent/bin/python -B -m pytest ml/tests -q --tb=short
 
 # 4. Physical Microphone CLI Sanity Check
-cd /Users/ayushichutani/Desktop/ayushicodes/Visionassistant-backend-ai
-/Users/ayushichutani/.venvs/visionassistant-agent/bin/python -B scripts/test_physical_mic_stt.py --status
+cd <backend-worktree>
+~/.venvs/visionassistant-agent/bin/python -B scripts/test_physical_mic_stt.py --status
 ```
 
 ---

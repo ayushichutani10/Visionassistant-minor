@@ -1,7 +1,7 @@
 # VisionAssistant — Phase A45 Final Backend Freeze & Integration Readiness Report
 
 **Owner:** Ayushi (Backend, AI, ML, Computer Vision, OCR, Expiry, Multilingual Routing, Conversational Memory, Offline STT, Continuous Vision, Security, API Contracts)  
-**Worktree:** `/Users/ayushichutani/Desktop/ayushicodes/Visionassistant-backend-ai`  
+**Worktree:** `<backend-worktree>`  
 **Branch:** `feat/advanced-ai-intelligence`  
 **Starting Checkpoint:** `a9fecd9` (Phase A44 complete)  
 **A45 Implementation Commit:** `817de6f` (A45.1–A45.4 targeted correctness fixes + 11 multilingual regression tests)  

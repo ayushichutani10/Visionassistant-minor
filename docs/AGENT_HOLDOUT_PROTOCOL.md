@@ -121,7 +121,7 @@ After collecting author CSVs and manually verifying every row contains zero PII 
 
 ```sh
 PYTHON_DOTENV_DISABLED=1 PYTHONDONTWRITEBYTECODE=1 \
-  /Users/ayushichutani/.venvs/visionassistant-agent/bin/python -B -m backend.evaluation.holdout \
+  ~/.venvs/visionassistant-agent/bin/python -B -m backend.evaluation.holdout \
   validate-submissions \
   ~/Desktop/VisionAssistant-Evaluation-Private/raw_submissions/submissions_all.csv \
   --independent-only
@@ -138,7 +138,7 @@ Once both sheets are returned, merge them into `annotations_merged.csv` and run:
 
 ```sh
 PYTHON_DOTENV_DISABLED=1 PYTHONDONTWRITEBYTECODE=1 \
-  /Users/ayushichutani/.venvs/visionassistant-agent/bin/python -B -m backend.evaluation.holdout \
+  ~/.venvs/visionassistant-agent/bin/python -B -m backend.evaluation.holdout \
   check-annotations \
   ~/Desktop/VisionAssistant-Evaluation-Private/raw_submissions/submissions_all.csv \
   ~/Desktop/VisionAssistant-Evaluation-Private/blind_annotations/annotations_merged.csv
@@ -153,7 +153,7 @@ Export the adjudicated `human_independent` records to `adjudicated_draft.jsonl` 
 
 ```sh
 PYTHON_DOTENV_DISABLED=1 PYTHONDONTWRITEBYTECODE=1 \
-  /Users/ayushichutani/.venvs/visionassistant-agent/bin/python -B -m backend.evaluation.holdout \
+  ~/.venvs/visionassistant-agent/bin/python -B -m backend.evaluation.holdout \
   freeze \
   ~/Desktop/VisionAssistant-Evaluation-Private/adjudication/adjudicated_draft.jsonl \
   ~/Desktop/VisionAssistant-Evaluation-Private/frozen/holdout-2.6.0.jsonl \
@@ -171,7 +171,7 @@ Lock file permissions (`chmod 444 ~/Desktop/VisionAssistant-Evaluation-Private/f
 
 ```sh
 PYTHON_DOTENV_DISABLED=1 PYTHONDONTWRITEBYTECODE=1 \
-  /Users/ayushichutani/.venvs/visionassistant-agent/bin/python -B -m backend.evaluation.holdout \
+  ~/.venvs/visionassistant-agent/bin/python -B -m backend.evaluation.holdout \
   verify-freeze \
   ~/Desktop/VisionAssistant-Evaluation-Private/frozen/holdout-2.6.0.jsonl \
   ~/Desktop/VisionAssistant-Evaluation-Private/frozen/holdout-2.6.0.manifest.json
@@ -190,7 +190,7 @@ PYTHON_DOTENV_DISABLED=1 PYTHONDONTWRITEBYTECODE=1 \
 
 # 2. Complete backend and agent regression suite in persistent agent environment
 PYTHON_DOTENV_DISABLED=1 PYTHONDONTWRITEBYTECODE=1 LANGSMITH_TRACING=false LANGCHAIN_TRACING_V2=false \
-  /Users/ayushichutani/.venvs/visionassistant-agent/bin/python -B -m pytest -p no:cacheprovider -q backend/tests
+  ~/.venvs/visionassistant-agent/bin/python -B -m pytest -p no:cacheprovider -q backend/tests
 
 # 3. Core backend regression suite in project .venv (subset check; do not add to 1,055 total)
 PYTHON_DOTENV_DISABLED=1 PYTHONDONTWRITEBYTECODE=1 \

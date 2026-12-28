@@ -1,7 +1,7 @@
 # VisionAssistant — Final Backend Intelligence, Generalization & Production Readiness Sprint Progress (Phases A34–A40)
 
 - **Owner Scope:** Ayushi (Backend, AI, ML, Computer Vision, OCR, Expiry, Multilingual, Conversational Memory, Offline STT, Continuous Vision, Security, Release Readiness). **ZERO shared `frontend/` files modified.**
-- **Isolated Worktree:** `/Users/ayushichutani/Desktop/ayushicodes/Visionassistant-backend-ai`
+- **Isolated Worktree:** `<backend-worktree>`
 - **Development Branch:** `feat/advanced-ai-intelligence`
 - **Starting Checkpoint:** `d9d878ef0290c1bd7b736ad09097738e720d64d5` (verified clean, synced with origin)
 - **Verified Starting Baseline:**

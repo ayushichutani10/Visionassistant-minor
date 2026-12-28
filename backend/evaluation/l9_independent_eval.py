@@ -715,8 +715,12 @@ async def run_200_eval() -> dict:
         "cases": records,
     }
     out_path = pathlib.Path(
-        "/Users/ayushichutani/.gemini/antigravity/brain/8875d86b-2a84-4825-9ea7-3eb440e59f04/scratch/l9_200_eval_results.json"
+        os.environ.get(
+            "L9_OUTPUT_JSON",
+            str(pathlib.Path(__file__).resolve().parents[2] / "tmp/eval_results/l9_200_eval_results.json"),
+        )
     )
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False))
     print("\n=== L9 200-CASE REAL-MODEL EVALUATION SUMMARY ===", flush=True)
     print(json.dumps({k: v for k, v in summary.items() if k != "cases"}, indent=2, ensure_ascii=False), flush=True)

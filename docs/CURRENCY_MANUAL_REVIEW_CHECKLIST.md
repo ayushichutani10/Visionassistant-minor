@@ -6,8 +6,8 @@
 ---
 
 ## 1. Protected Currency Assets (Verified Untouched)
-- **Original Self-Captured Photographs:** `/Users/ayushichutani/Desktop/Currency-Self-Captured` (`171` files — verified untouched)
-- **Isolated Currency Worktree:** `/Users/ayushichutani/Desktop/ayushicodes/Visionassistant-currency` on branch `feat/currency-recognition` (`57540c9`)
+- **Original Self-Captured Photographs:** `<local-self-captured-currency-dir>` (`171` files — verified untouched)
+- **Isolated Currency Worktree:** `<currency-worktree>` on branch `feat/currency-recognition` (`57540c9`)
 - **Approved Historical Manifest:** `ml/datasets/indian_currency_a1/a14-local/manifests/train.csv` (SHA-256 verified)
 - **Human Assisted-Review Decisions:** `ml/datasets/indian_currency_a1/assisted-review-local/visual-decisions.json` (SHA-256 verified)
 - **Automated Currency ML Infrastructure Tests:** `Visionassistant-currency/ml/tests` (`31 passed, 0 failed`)
@@ -18,8 +18,8 @@
 
 1. **Launch the Assisted Currency Review Interface (in `Visionassistant-currency`):**
    ```bash
-   cd /Users/ayushichutani/Desktop/ayushicodes/Visionassistant-currency
-   /Users/ayushichutani/Desktop/ayushicodes/Visionassistant-minor/.venv/bin/python -m ml.currency.assisted_review_server
+   cd <currency-worktree>
+   <repo-root>/.venv/bin/python -m ml.currency.assisted_review_server
    ```
 2. **Verify Remaining Unreviewed Photographs:**
    - Confirm or correct **denomination** (`₹10`, `₹20`, `₹50`, `₹100`, `₹200`, `₹500`, or `background/uncertain` — keeping `₹2000` outside the active scope without deleting historical records).

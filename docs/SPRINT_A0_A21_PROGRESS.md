@@ -1,7 +1,7 @@
 # VisionAssistant — Autonomous Backend, AI, ML & Agent Sprint Progress (Phases A0–A21)
 
 - **Owner Scope:** Ayushi (Backend, AI, ML, Computer Vision, OCR, Currency ML, Multilingual, Speech Backend, Security, API Contracts, Deployment Readiness). **Zero shared `frontend/` files modified.**
-- **Isolated Worktree:** `/Users/ayushichutani/Desktop/ayushicodes/Visionassistant-backend-ai`
+- **Isolated Worktree:** `<backend-worktree>`
 - **Development Branch:** `feat/advanced-ai-intelligence` (branched cleanly from verified `feat/full-integration` @ `d1a3e7f`)
 - **Hardware:** MacBook Air M4, Apple Silicon, `>= 15 GB` free disk space strictly maintained (`~20.4 GB` free)
 - **Active Local Models:** `ml/models/yolo11n.pt` (SHA-256 verified), `tesserocr` (`eng`/`hin`/`tam`), Ollama `qwen2.5vl:3b` (`3.2 GB`)

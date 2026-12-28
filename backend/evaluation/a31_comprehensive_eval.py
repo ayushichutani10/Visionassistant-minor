@@ -787,9 +787,10 @@ if __name__ == "__main__":
     out_path = pathlib.Path(
         os.environ.get(
             "A31_OUTPUT_JSON",
-            "/Users/ayushichutani/.gemini/antigravity/brain/8875d86b-2a84-4825-9ea7-3eb440e59f04/scratch/a31_comprehensive_eval_results.json",
+            str(pathlib.Path(__file__).resolve().parents[2] / "tmp/eval_results/a31_comprehensive_eval_results.json"),
         )
     )
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(res, indent=2, ensure_ascii=False), encoding="utf-8")
     print("\n=== A31 COMPREHENSIVE MULTI-TIER EVALUATION SUMMARY ===")

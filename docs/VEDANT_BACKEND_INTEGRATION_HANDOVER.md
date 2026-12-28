@@ -215,13 +215,13 @@ All Phase A41–A43 repairs are **100% backward-compatible** across all 15 route
    - Always speak `response_text` when non-empty for ALL terminal statuses (`completed`, `partial`, `no_result`, `clarification_required`, `recapture_required`, `unsupported`). For example, pitch-dark frame warnings return `status: "no_result"` with actionable spoken lighting guidance (`"The image is too dark..."`).
 5. **Exact Backend Launch Command for Joint Testing:**
    ```bash
-   cd /Users/ayushichutani/Desktop/ayushicodes/Visionassistant-backend-ai
+   cd <backend-worktree>
    AGENT_ENABLED=true VLM_PROVIDER=ollama VLM_MODEL=qwen2.5vl:3b \
    LOCAL_STT_ENABLED=true LOCAL_STT_OFFLINE_ONLY=true \
    CURRENCY_ENABLED=false AGENT_CLOUD_ALLOWED=false \
-   YOLO_MODEL_PATH=/Users/ayushichutani/Desktop/ayushicodes/Visionassistant-minor/ml/models/yolo11n.pt \
-   OCR_MODEL_DIR=/Users/ayushichutani/Desktop/ayushicodes/Visionassistant-minor/ml/models/ocr \
-   /Users/ayushichutani/.venvs/visionassistant-agent/bin/uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
+   YOLO_MODEL_PATH=<repo-root>/ml/models/yolo11n.pt \
+   OCR_MODEL_DIR=<repo-root>/ml/models/ocr \
+   ~/.venvs/visionassistant-agent/bin/uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
    ```
    See [`docs/BACKEND_KNOWN_LIMITATIONS.md`](BACKEND_KNOWN_LIMITATIONS.md) for transparent hardware/model boundaries before joint physical QA.
 
