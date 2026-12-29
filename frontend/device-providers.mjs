@@ -22,6 +22,9 @@ export const ACTIVATION_MODES = Object.freeze({
 export const HAPTIC_PATTERNS = Object.freeze({
   listening: [30],
   captured: [20, 40, 20],
+  ready: [25],
+  adjust: [30, 45, 30],
+  warning: [90, 50, 90],
   object_found: [25, 35, 25],
   error: [80, 50, 80],
   stopped: [45]
@@ -51,11 +54,17 @@ export function parseLaunchParams(search = "") {
   const langRaw = (params.get("lang") || "").trim().toLowerCase();
   const sourceRaw = (params.get("source") || "").trim().toLowerCase();
   const wakeRaw = (params.get("wake") || "").trim().toLowerCase();
+  const actionRaw = (params.get("action") || "").trim().toLowerCase();
+  const VALID_ACTIONS = new Set(["ask", "framing", "read"]);
 
   return {
-    autoFocusVoice: launchRaw === "voice" || launchRaw === "assistant",
-    requestedAwarenessMode: VALID_MODES.has(modeRaw) ? modeRaw : null,
+    launchMode: launchRaw || null,
+    autoFocusVoice: launchRaw === "voice" || launchRaw === "assistant" || launchRaw === "live",
+    requestedAwarenessMode: VALID_MODES.has(modeRaw)
+      ? modeRaw
+      : (launchRaw === "live" ? "awareness" : null),
     requestedLanguage: VALID_LANGS.has(langRaw) ? langRaw : null,
+    requestedAction: VALID_ACTIONS.has(actionRaw) ? actionRaw : null,
     activationSource: VALID_SOURCES.has(sourceRaw) ? sourceRaw : (launchRaw ? "pwa_shortcut" : "manual"),
     experimentalWakeOptIn: wakeRaw === "1" || wakeRaw === "true"
   };
@@ -300,14 +309,19 @@ export function createExperimentalWakeWordMatcher({
 export function createConnectivityMonitor({ navigatorObj = globalThis.navigator } = {}) {
   let backendReachable = false;
   let localVlmAvailable = false;
+  let localSttAvailable = false;
+  let localSttProvider = null;
 
   return {
     isNetworkOnline: () => (typeof navigatorObj?.onLine === "boolean" ? navigatorObj.onLine : true),
     isBackendReachable: () => backendReachable,
     isLocalVlmAvailable: () => localVlmAvailable,
-    updateBackendStatus({ reachable, vlmAvailable = false } = {}) {
+    isLocalSttAvailable: () => localSttAvailable,
+    updateBackendStatus({ reachable, vlmAvailable = false, sttAvailable = false, sttProvider = null } = {}) {
       backendReachable = Boolean(reachable);
       localVlmAvailable = Boolean(vlmAvailable);
+      localSttAvailable = Boolean(sttAvailable);
+      localSttProvider = sttProvider ?? null;
     },
     getSummary() {
       const online = this.isNetworkOnline();
@@ -315,12 +329,20 @@ export function createConnectivityMonitor({ navigatorObj = globalThis.navigator 
         online,
         backendReachable,
         localVlmAvailable,
+        localSttAvailable,
+        localSttProvider,
         browserSpeechAvailable: online,
         statusMessage: !backendReachable
-          ? "Local VisionAssistant backend is unreachable. Start the local server to enable visual assistance."
+          ? (online
+            ? "VisionAssistant backend is unreachable. Start the server or verify the backend URL in Settings."
+            : "Device is offline and the backend is unreachable. Cached interface is open; visual AI requires a reachable server.")
           : online
-            ? "Connected to local visual backend and browser speech services."
-            : "Offline mode: local visual analysis remains available, but browser speech recognition may be unavailable."
+            ? (localSttAvailable
+              ? `Connected to visual backend with offline-capable local STT (${localSttProvider || "whisper"}) and browser speech.`
+              : "Connected to local visual backend and browser speech services.")
+            : (localSttAvailable
+              ? `Offline network: local visual analysis and local STT (${localSttProvider || "whisper"}) remain available.`
+              : "Offline mode: local visual analysis remains available, but browser speech recognition may be unavailable.")
       };
     }
   };

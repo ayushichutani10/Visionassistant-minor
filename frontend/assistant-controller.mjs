@@ -109,15 +109,20 @@ export function createAssistantController({
   getOcrProfile = () => "en,hi,ta",
   getLiveVisionVerbosity = () => "changes",
   getAwarenessMode = () => "conversational",
+  getWatchObject = () => null,
+  isCameraMirrored = () => false,
+  useCompanionObserve = () => false,
   isAutoCaptureEnabled = () => true,
   isContinuousListeningEnabled = () => true,
   startConversationalListening,
   stopConversationalListening,
   startFollowupListening,
   isHapticsEnabled = () => true,
+  hapticProvider = null,
   onStateChange,
   onReply,
   onLiveObservation,
+  onGuidanceResult,
   liveVisionConfig
 } = {}) {
   let state = ASSISTANT_STATES.IDLE;
@@ -126,6 +131,15 @@ export function createAssistantController({
   let lastAnalyzedPhoto = null;
   let wakeLock = null;
   let followupListenCount = 0;
+  let observeSequence = 0;
+
+  function triggerHaptic(eventName, fallbackPattern) {
+    if (!isHapticsEnabled()) return;
+    if (hapticProvider?.trigger) {
+      if (hapticProvider.trigger(eventName)) return;
+    }
+    if (fallbackPattern) vibratePattern(fallbackPattern, true);
+  }
 
   async function acquireWakeLock() {
     if (wakeLock || typeof globalThis.navigator?.wakeLock?.request !== "function") return;
@@ -187,6 +201,59 @@ export function createAssistantController({
     getAwarenessMode,
     canObserve: () => active && state === ASSISTANT_STATES.OBSERVING && getAwarenessMode() === "awareness" && !speechService.isSpeaking() && !turnController,
     async analyzeFrame({ blob, language, signal }) {
+      const mirrored = Boolean(isCameraMirrored?.());
+      const watchObject = getWatchObject?.() ?? null;
+      const proactiveEnabled = getAwarenessMode() === "awareness";
+
+      if (useCompanionObserve?.() && typeof agentClient?.observe === "function") {
+        try {
+          observeSequence += 1;
+          const observed = await agentClient.observe({
+            image: blob,
+            timestampMs: Date.now(),
+            sequence: observeSequence,
+            proactiveEnabled,
+            watchObject,
+            mirrored,
+            language,
+            signal
+          });
+          if (signal?.aborted || turnController || !active || state !== ASSISTANT_STATES.OBSERVING) {
+            return { objects: [], spokenText: "", uncertain: false };
+          }
+          const objects = observed.objects ?? [];
+          const imageSize = observed.image_size ?? null;
+          const proactiveNotifications = Array.isArray(observed.proactive_notifications)
+            ? observed.proactive_notifications : [];
+          if (!observed.stale_rejected && !observed.skipped_duplicate) {
+            onLiveObservation?.({
+              blob,
+              objects,
+              imageSize,
+              warnings: observed.warnings ?? [],
+              proactiveNotifications,
+              recommendedNextMs: observed.recommended_next_ms ?? null,
+              source: "companion-observe"
+            });
+          }
+          return {
+            objects,
+            spokenText: proactiveNotifications[0]?.spoken_text ?? observed.summary ?? "",
+            uncertain: objects.some(o => Number(o.confidence) < 0.65),
+            staleRejected: Boolean(observed.stale_rejected),
+            skippedDuplicate: Boolean(observed.skipped_duplicate),
+            recommendedNextMs: observed.recommended_next_ms ?? null,
+            proactiveNotifications
+          };
+        } catch (err) {
+          if (signal?.aborted) return { objects: [], spokenText: "", uncertain: false };
+          // Fall back cleanly to legacy object detection if companion /observe is unavailable.
+          if (err?.code !== "agent_disabled" && err?.code !== "http" && err?.code !== "malformed_response") {
+            throw err;
+          }
+        }
+      }
+
       const response = await legacyClient.analyze({
         image: blob,
         mode: "object",
@@ -228,7 +295,7 @@ export function createAssistantController({
     active = true;
     followupListenCount = 0;
     setState(ASSISTANT_STATES.STARTING, strings.started);
-    vibratePattern(35, isHapticsEnabled());
+    triggerHaptic("listening", 35);
     void acquireWakeLock();
 
     let cameraReady = Boolean(isCameraLive?.());
@@ -291,7 +358,7 @@ export function createAssistantController({
     } catch {
       // Ignore camera cleanup errors.
     }
-    vibratePattern([25, 40, 25], isHapticsEnabled());
+    triggerHaptic("stopped", [25, 40, 25]);
     setState(ASSISTANT_STATES.STOPPED, strings.stopped);
     if (announce) {
       onReply?.({ text: strings.stopped, language: lang, source: "system", status: "stopped" });
@@ -355,6 +422,7 @@ export function createAssistantController({
           language: explicitLang,
           acceptLanguage: lang,
           ocrLanguages,
+          mirrored: Boolean(isCameraMirrored?.()),
           signal: controller.signal
         });
         lastAnalyzedPhoto = { blob: heldPhoto, sessionId: agentClient.getSessionInfo().sessionId };
@@ -379,6 +447,7 @@ export function createAssistantController({
               language: explicitLang,
               acceptLanguage: lang,
               ocrLanguages,
+              mirrored: Boolean(isCameraMirrored?.()),
               signal: controller.signal
             });
             lastAnalyzedPhoto = { blob: heldPhoto, sessionId: agentClient.getSessionInfo().sessionId };
@@ -401,7 +470,7 @@ export function createAssistantController({
                   void speechService.speak(message, { lang: locale, priority: "high", remember: false });
                 }
               });
-              vibratePattern(25, isHapticsEnabled());
+              triggerHaptic("captured", 25);
               setState(ASSISTANT_STATES.ANALYZING, guidanceText("captured", lang));
               reply = await agentClient.analyze({
                 image: capture.blob,
@@ -410,6 +479,7 @@ export function createAssistantController({
                 language: explicitLang,
                 acceptLanguage: lang,
                 ocrLanguages,
+                mirrored: Boolean(isCameraMirrored?.()),
                 signal: controller.signal
               });
               lastAnalyzedPhoto = { blob: capture.blob, sessionId: agentClient.getSessionInfo().sessionId };
@@ -430,7 +500,7 @@ export function createAssistantController({
         result: reply.result
       });
       setState(ASSISTANT_STATES.SPEAKING, reply.result.response_text);
-      vibratePattern(40, isHapticsEnabled());
+      triggerHaptic("ready", 40);
       await speechService.speak(reply.speechSegments, {
         lang: reply.speechLocale,
         priority: "high",
@@ -482,12 +552,70 @@ export function createAssistantController({
     return res;
   }
 
+  async function checkFraming({ task = "general", includeObjects = true, signal } = {}) {
+    if (typeof agentClient?.guidance !== "function") return null;
+    const lang = getLanguage();
+    const locale = normalizeSpeechLocale(lang);
+    let blob = getCurrentPhoto?.() ?? null;
+    if (!blob) {
+      let cameraReady = Boolean(isCameraLive?.());
+      if (!cameraReady && typeof startCamera === "function") {
+        cameraReady = Boolean(await startCamera());
+      }
+      if (!cameraReady) {
+        const msg = copyFor(lang).startedNoCamera;
+        setState(ASSISTANT_STATES.RECOVERY, msg);
+        onReply?.({ text: msg, language: lang, source: "guidance", status: "recovery" });
+        await speechService.speak(msg, { lang: locale, priority: "high", allowRepeat: true, remember: true });
+        return null;
+      }
+      if (encodeFrame) {
+        blob = await encodeFrame(0.85);
+      } else {
+        const video = getVideoElement?.();
+        if (video && video.readyState >= 2 && video.videoWidth && video.videoHeight) {
+          const canvas = document.createElement("canvas");
+          canvas.width = video.videoWidth;
+          canvas.height = video.videoHeight;
+          canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
+          blob = await new Promise((resolve, reject) => {
+            canvas.toBlob(b => (b ? resolve(b) : reject(new Error("Encode failed."))), "image/jpeg", 0.85);
+          });
+        }
+      }
+    }
+    if (!blob) return null;
+    setState(ASSISTANT_STATES.CAMERA_GUIDANCE, "Checking camera framing…");
+    const response = await agentClient.guidance({
+      image: blob,
+      task,
+      includeObjects,
+      mirrored: Boolean(isCameraMirrored?.()),
+      language: lang,
+      signal
+    });
+    const guidance = response.guidance;
+    const hapticEvent = guidance.recommended_haptic || (guidance.capture_ready ? "ready" : "adjust");
+    triggerHaptic(hapticEvent, guidance.capture_ready ? 25 : [30, 40, 30]);
+    const spoken = guidance.spoken_guidance || (guidance.capture_ready ? "Camera framing looks good." : "Adjust camera framing.");
+    onGuidanceResult?.({ blob, guidance, language: lang });
+    onReply?.({ text: spoken, language: lang, source: "guidance", status: "completed" });
+    await speechService.speak(spoken, { lang: locale, priority: "high", allowRepeat: true, remember: true });
+    if (active && isCameraLive?.() && getAwarenessMode() === "awareness") {
+      setState(ASSISTANT_STATES.OBSERVING, "Observing");
+    } else {
+      setState(active ? ASSISTANT_STATES.FOLLOWUP_LISTENING : ASSISTANT_STATES.IDLE, guidance.capture_ready ? "Ready to capture" : "Adjust camera");
+    }
+    return response;
+  }
+
   return {
     startAssistance,
     stopAssistance,
     pauseObservation,
     resumeObservation,
     askQuestion,
+    checkFraming,
     repeatLastResponse,
     getState: () => state,
     isActive: () => active,

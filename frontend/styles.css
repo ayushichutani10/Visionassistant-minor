@@ -790,3 +790,60 @@ label[for="tutorial-language"] { display: block; margin-block-start: .6rem; }
   gap: .2rem;
   font-size: .88rem;
 }
+
+/* Phase F2–F4: Blind-first mobile banners, quick cancel, watch pill, and landscape handling */
+.companion-banner {
+  padding: .75rem .95rem;
+  border-radius: var(--radius-small);
+  border: 2px solid var(--border);
+  background: var(--inset);
+}
+.companion-banner p {
+  color: var(--text);
+  font-weight: 650;
+  font-size: .98rem;
+}
+.companion-banner-warn {
+  border-color: var(--error);
+}
+.companion-banner-shortcut {
+  border-color: var(--focus);
+  background: var(--selected);
+}
+.assist-cancel-btn {
+  border: 2px solid var(--error);
+  color: var(--error);
+  font-weight: 800;
+}
+.companion-watch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  padding: .55rem .85rem;
+  border-radius: var(--radius-small);
+  border: 1px solid var(--focus);
+  background: var(--inset);
+}
+#companion-watch-text {
+  color: var(--text);
+  font-weight: 700;
+}
+:root[data-mode="low-vision"] .companion-actions {
+  grid-template-columns: minmax(0, 1fr);
+}
+:root[data-mode="low-vision"] .companion-actions button {
+  min-block-size: max(64px, 3.6rem);
+  font-size: 1.15rem;
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .assist-primary-btn {
+    min-block-size: max(64px, 3.5rem);
+    padding: .65rem 1rem;
+  }
+  .workspace-viewport {
+    aspect-ratio: 16 / 9;
+    max-block-size: 52vh;
+  }
+}

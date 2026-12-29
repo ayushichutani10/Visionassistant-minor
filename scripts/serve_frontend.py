@@ -20,12 +20,28 @@ class _FastStaticHandler(SimpleHTTPRequestHandler):
         ".js": "text/javascript; charset=utf-8",
         ".css": "text/css; charset=utf-8",
         ".svg": "image/svg+xml",
+        ".png": "image/png",
         ".json": "application/json; charset=utf-8",
         ".webmanifest": "application/manifest+json; charset=utf-8",
     }
 
+    def do_GET(self) -> None:
+        raw_path, _, query = self.path.partition("?")
+        if raw_path in {"/voice", "/voice/"}:
+            target = "/?launch=voice&source=direct_route"
+            if query:
+                target = f"{target}&{query}"
+            self.send_response(302)
+            self.send_header("Location", target)
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
+        super().do_GET()
+
     def end_headers(self) -> None:
         self.send_header("Cache-Control", "no-store")
+        if self.path.startswith("/sw.js"):
+            self.send_header("Service-Worker-Allowed", "/")
         super().end_headers()
 
     def address_string(self) -> str:

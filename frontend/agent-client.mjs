@@ -11,9 +11,13 @@ const ALLOWED_MODES = new Set(["auto", "object", "ocr", "expiry"]);
 const ALLOWED_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const SPEECH_LOCALES = { en: "en-IN", hi: "hi-IN", ta: "ta-IN" };
 const RESULT_STATUSES = new Set([
-  "completed", "partial", "clarification_required", "image_required",
+  "completed", "partial", "no_result", "recapture_required",
+  "clarification_required", "image_required",
   "unsupported", "unavailable", "error", "timeout"
 ]);
+
+const MAX_STT_AUDIO_BYTES = 5 * 1024 * 1024;
+const ALLOWED_GUIDANCE_TASKS = new Set(["general", "ocr", "object"]);
 
 const ERROR_MESSAGES = {
   invalid_request: "The assistant request has invalid options.",
@@ -30,6 +34,8 @@ const ERROR_MESSAGES = {
   capacity: "The assistant is busy right now. Please wait a moment and try again.",
   too_large: "The selected photo is too large. Choose an image under 10 MB.",
   unsupported_image: "Only JPEG, PNG, and WebP images are supported.",
+  stt_unavailable: "Local offline speech recognition is unavailable on this server. Browser speech input remains available.",
+  unsupported_audio: "Only 16-bit PCM WAV audio clips up to 5 MB are supported.",
   http: "The assistant backend rejected the request."
 };
 
@@ -120,6 +126,8 @@ function generateUuidV4(uuidFn) {
 export function resolveConfiguredBackendUrl({
   search = globalThis.location?.search ?? "",
   storage = globalThis.localStorage,
+  runtimeConfig = globalThis.__VISIONASSISTANT_CONFIG__ ?? null,
+  documentObj = globalThis.document ?? null,
   fallback = DEFAULT_RUNTIME_API_BASE_URL
 } = {}) {
   try {
@@ -134,6 +142,18 @@ export function resolveConfiguredBackendUrl({
     if (saved) return validateBackendBaseUrl(saved);
   } catch {
     // Storage may be unavailable or hold an invalid value.
+  }
+  try {
+    const fromRuntime = runtimeConfig?.apiBaseUrl;
+    if (fromRuntime) return validateBackendBaseUrl(fromRuntime);
+  } catch {
+    // Ignore invalid runtime config.
+  }
+  try {
+    const fromMeta = documentObj?.querySelector?.('meta[name="visionassistant-api-base"]')?.getAttribute?.("content")?.trim();
+    if (fromMeta) return validateBackendBaseUrl(fromMeta);
+  } catch {
+    // Ignore invalid meta tag.
   }
   return validateBackendBaseUrl(fallback);
 }
@@ -284,7 +304,9 @@ export function createAgentClient({
   }
 
   function mapPublicError(status, body) {
-    const serverCode = isPublicError(body) ? body.code : null;
+    const serverCode = isPublicError(body)
+      ? body.code
+      : (isObject(body) && typeof body.code === "string" ? body.code : null);
     if (status === 401) {
       clearMemorySession();
       return new AgentClientError("session_expired", { status, body, serverCode });
@@ -304,8 +326,16 @@ export function createAgentClient({
       );
     }
     if (status === 413) return new AgentClientError("too_large", { status, body, serverCode });
-    if (status === 415) return new AgentClientError("unsupported_image", { status, body, serverCode });
+    if (status === 415) {
+      return new AgentClientError(
+        serverCode === "unsupported_audio" ? "unsupported_audio" : "unsupported_image",
+        { status, body, serverCode }
+      );
+    }
     if (status === 429) return new AgentClientError("capacity", { status, body, serverCode, retryable: true });
+    if (status === 503 && serverCode === "local_stt_unavailable") {
+      return new AgentClientError("stt_unavailable", { status, body, serverCode });
+    }
     if (status === 503 && serverCode === "agent_disabled") {
       clearMemorySession();
       return new AgentClientError("agent_disabled", { status, body, serverCode });
@@ -343,7 +373,7 @@ export function createAgentClient({
       form.set("mode", mode);
       if (language) form.set("language", language);
       if (ocrLanguages) form.set("ocr_languages", ocrLanguages);
-      if (mirrored === true) headers["X-Camera-Mirrored"] = "true";
+      if (typeof mirrored === "boolean") headers["X-Camera-Mirrored"] = String(mirrored);
       body = form;
     } else {
       path = "/api/v1/agent/followup";
@@ -509,10 +539,19 @@ export function createAgentClient({
     },
 
     async analyzeStream({ image, query, mode = "auto", language, acceptLanguage, ocrLanguages, mirrored, onSentence, onStatus, signal, timeoutMs: requestTimeoutMs = timeoutMs } = {}) {
+      if (activeController) throw new AgentClientError("busy");
       if (!(image instanceof Blob) || image.size === 0) {
         throw new AgentClientError("invalid_request", { message: "Capture or upload a photo before asking about it." });
       }
+      if (image.type && !ALLOWED_MIME_TYPES.has(image.type)) {
+        throw new AgentClientError("unsupported_image");
+      }
       if (image.size > maxUploadBytes) throw new AgentClientError("too_large");
+      if (!ALLOWED_MODES.has(mode)) {
+        throw new AgentClientError("invalid_request", { message: "Use auto, object, ocr, or expiry mode." });
+      }
+      checkTimeout(requestTimeoutMs);
+      if (signal?.aborted) throw new AgentClientError("cancelled");
       const cleanQuery = checkQuery(query);
       const cleanLang = normalizeLanguage(language);
       const cleanAccept = normalizeLanguage(acceptLanguage ?? language);
@@ -532,7 +571,7 @@ export function createAgentClient({
       if (cleanOcr) form.set("ocr_languages", cleanOcr);
 
       const headers = { Authorization: `Bearer ${session.token}`, Accept: "text/event-stream" };
-      if (mirrored === true) headers["X-Camera-Mirrored"] = "true";
+      if (typeof mirrored === "boolean") headers["X-Camera-Mirrored"] = String(mirrored);
       const acceptLang = acceptLanguageHeader(cleanAccept);
       if (acceptLang) headers["Accept-Language"] = acceptLang;
 
@@ -542,15 +581,28 @@ export function createAgentClient({
       const onAbort = () => controller.abort("cancelled");
       signal?.addEventListener("abort", onAbort, { once: true });
       try {
-        const response = await fetchImpl(`${root}/api/v1/companion/analyze/stream`, {
-          method: "POST",
-          headers,
-          body: form,
-          credentials: "omit",
-          cache: "no-store",
-          redirect: "error",
-          signal: controller.signal
-        });
+        let response;
+        try {
+          response = await fetchImpl(`${root}/api/v1/companion/analyze/stream`, {
+            method: "POST",
+            headers,
+            body: form,
+            credentials: "omit",
+            cache: "no-store",
+            redirect: "error",
+            signal: controller.signal
+          });
+        } catch {
+          if (controller.signal.aborted) {
+            const reason = controller.signal.reason === "timeout" ? "timeout" : "cancelled";
+            throw new AgentClientError(reason, { retryable: true });
+          }
+          throw new AgentClientError("network", { retryable: true });
+        }
+        if (controller.signal.aborted) {
+          const reason = controller.signal.reason === "timeout" ? "timeout" : "cancelled";
+          throw new AgentClientError(reason, { retryable: true });
+        }
         if (!response.ok || !response.body || typeof response.body.getReader !== "function") {
           const fallbackBody = await response.json().catch(() => null);
           throw mapPublicError(response.status, fallbackBody);
@@ -559,23 +611,36 @@ export function createAgentClient({
         const decoder = new TextDecoder();
         let buffer = "";
         let finalPayload = null;
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const frames = buffer.split("\n\n");
-          buffer = frames.pop() ?? "";
-          for (const frame of frames) {
-            const eventMatch = /^event:\s*(\S+)/m.exec(frame);
-            const dataLine = frame.split("\n").filter(l => l.startsWith("data:")).map(l => l.slice(5).trim()).join("\n");
-            if (!dataLine) continue;
-            let parsed;
-            try { parsed = JSON.parse(dataLine); } catch { continue; }
-            const kind = eventMatch?.[1] ?? "message";
-            if (kind === "status") onStatus?.(parsed);
-            else if (kind === "sentence" && parsed?.text) onSentence?.(parsed);
-            else if (kind === "final") finalPayload = parsed;
+        try {
+          while (true) {
+            const { value, done } = await reader.read();
+            if (controller.signal.aborted) {
+              const reason = controller.signal.reason === "timeout" ? "timeout" : "cancelled";
+              throw new AgentClientError(reason, { retryable: true });
+            }
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const frames = buffer.split("\n\n");
+            buffer = frames.pop() ?? "";
+            for (const frame of frames) {
+              const eventMatch = /^event:\s*(\S+)/m.exec(frame);
+              const dataLine = frame.split("\n").filter(l => l.startsWith("data:")).map(l => l.slice(5).trim()).join("\n");
+              if (!dataLine) continue;
+              let parsed;
+              try { parsed = JSON.parse(dataLine); } catch { continue; }
+              const kind = eventMatch?.[1] ?? "message";
+              if (kind === "status") onStatus?.(parsed);
+              else if (kind === "sentence" && parsed?.text) onSentence?.(parsed);
+              else if (kind === "final") finalPayload = parsed;
+            }
           }
+        } catch (err) {
+          if (err instanceof AgentClientError) throw err;
+          if (controller.signal.aborted) {
+            const reason = controller.signal.reason === "timeout" ? "timeout" : "cancelled";
+            throw new AgentClientError(reason, { retryable: true });
+          }
+          throw new AgentClientError("network", { retryable: true });
         }
         if (!finalPayload || !isResultEnvelope(finalPayload)) {
           throw new AgentClientError("malformed_response", { status: response.status });
@@ -593,6 +658,145 @@ export function createAgentClient({
         signal?.removeEventListener("abort", onAbort);
         if (activeController === controller) activeController = null;
       }
+    },
+
+    async guidance({
+      image,
+      task = "general",
+      includeObjects = false,
+      mirrored = false,
+      language,
+      signal,
+      timeoutMs: requestTimeoutMs = timeoutMs
+    } = {}) {
+      if (!(image instanceof Blob) || image.size === 0) {
+        throw new AgentClientError("invalid_request", { message: "Capture a frame before checking camera framing." });
+      }
+      if (image.type && !ALLOWED_MIME_TYPES.has(image.type)) {
+        throw new AgentClientError("unsupported_image");
+      }
+      if (image.size > maxUploadBytes) {
+        throw new AgentClientError("too_large");
+      }
+      const cleanTask = ALLOWED_GUIDANCE_TASKS.has(task) ? task : "general";
+      const cleanLang = normalizeLanguage(language);
+      if (!session) {
+        await this.startSession({ signal, language: cleanLang });
+      }
+      const headers = {
+        Authorization: `Bearer ${session.token}`,
+        "Content-Type": image.type || "image/jpeg",
+        "X-Guidance-Task": cleanTask,
+        "X-Include-Objects": String(Boolean(includeObjects)),
+        "X-Camera-Mirrored": String(Boolean(mirrored))
+      };
+      const acceptLang = acceptLanguageHeader(cleanLang);
+      if (acceptLang) headers["Accept-Language"] = acceptLang;
+      const { response, body } = await request(
+        "/api/v1/companion/guidance",
+        { method: "POST", headers, body: image },
+        { signal, requestTimeoutMs }
+      );
+      if (!response.ok) throw mapPublicError(response.status, body);
+      if (!isObject(body) || !isObject(body.guidance) || typeof body.guidance.capture_ready !== "boolean") {
+        throw new AgentClientError("malformed_response", { status: response.status });
+      }
+      return { status: response.status, ...body };
+    },
+
+    async observe({
+      image,
+      timestampMs = now(),
+      sequence = null,
+      proactiveEnabled = false,
+      watchObject = null,
+      mirrored = false,
+      language,
+      signal,
+      timeoutMs: requestTimeoutMs = timeoutMs
+    } = {}) {
+      if (!(image instanceof Blob) || image.size === 0) {
+        throw new AgentClientError("invalid_request", { message: "A non-empty frame is required for observation." });
+      }
+      if (image.type && !ALLOWED_MIME_TYPES.has(image.type)) {
+        throw new AgentClientError("unsupported_image");
+      }
+      if (image.size > maxUploadBytes) {
+        throw new AgentClientError("too_large");
+      }
+      const cleanLang = normalizeLanguage(language);
+      if (!session) {
+        await this.startSession({ signal, language: cleanLang });
+      }
+      const headers = {
+        Authorization: `Bearer ${session.token}`,
+        "Content-Type": image.type || "image/jpeg",
+        "X-Proactive-Enabled": String(Boolean(proactiveEnabled)),
+        "X-Camera-Mirrored": String(Boolean(mirrored))
+      };
+      if (Number.isInteger(timestampMs) && timestampMs >= 0) {
+        headers["X-Frame-Timestamp-Ms"] = String(timestampMs);
+      }
+      if (Number.isInteger(sequence) && sequence >= 0) {
+        headers["X-Request-Sequence"] = String(sequence);
+      }
+      if (typeof watchObject === "string" && watchObject.trim()) {
+        headers["X-Watch-Object"] = watchObject.trim().slice(0, 40);
+      }
+      const acceptLang = acceptLanguageHeader(cleanLang);
+      if (acceptLang) headers["Accept-Language"] = acceptLang;
+      const { response, body } = await request(
+        "/api/v1/companion/observe",
+        { method: "POST", headers, body: image },
+        { signal, requestTimeoutMs }
+      );
+      if (!response.ok) throw mapPublicError(response.status, body);
+      if (!isObject(body) || body.status !== "completed") {
+        throw new AgentClientError("malformed_response", { status: response.status });
+      }
+      return { status: response.status, ...body };
+    },
+
+    async sttStatus({ signal, timeoutMs: requestTimeoutMs = readyTimeoutMs } = {}) {
+      const { response, body } = await request(
+        "/api/v1/companion/stt/status",
+        { method: "GET" },
+        { signal, requestTimeoutMs }
+      );
+      if (!response.ok) throw mapPublicError(response.status, body);
+      if (!isObject(body) || typeof body.available !== "boolean") {
+        throw new AgentClientError("malformed_response", { status: response.status });
+      }
+      return body;
+    },
+
+    async transcribeAudio({ audio, language, signal, timeoutMs: requestTimeoutMs = timeoutMs } = {}) {
+      if (!(audio instanceof Blob) || audio.size === 0) {
+        throw new AgentClientError("invalid_request", { message: "Record audio before requesting transcription." });
+      }
+      if (audio.size > MAX_STT_AUDIO_BYTES) {
+        throw new AgentClientError("too_large", { message: "Audio clip exceeds the 5 MB limit." });
+      }
+      const cleanLang = normalizeLanguage(language);
+      if (!session) {
+        await this.startSession({ signal, language: cleanLang });
+      }
+      const headers = {
+        Authorization: `Bearer ${session.token}`,
+        "Content-Type": audio.type && /^audio\/(?:x-)?wav/i.test(audio.type) ? audio.type : "audio/wav"
+      };
+      const acceptLang = acceptLanguageHeader(cleanLang);
+      if (acceptLang) headers["Accept-Language"] = acceptLang;
+      const { response, body } = await request(
+        "/api/v1/companion/stt/transcribe",
+        { method: "POST", headers, body: audio },
+        { signal, requestTimeoutMs }
+      );
+      if (!response.ok) throw mapPublicError(response.status, body);
+      if (!isObject(body) || typeof body.transcript !== "string") {
+        throw new AgentClientError("malformed_response", { status: response.status });
+      }
+      return { status: response.status, ...body };
     },
 
     async followup({ query, mode = "auto", language, acceptLanguage, ocrLanguages, signal, timeoutMs: requestTimeoutMs = timeoutMs } = {}) {

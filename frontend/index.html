@@ -7,9 +7,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="VisionAssistant">
+  <meta name="visionassistant-api-base" content="">
   <title>VisionAssistant</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="apple-touch-icon" href="favicon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon-180.png">
   <link rel="stylesheet" href="styles.css">
   <link rel="manifest" href="manifest.json">
   <script src="app.js" defer></script>
@@ -23,6 +25,7 @@
     <div class="site-header-inner">
       <a class="brand" id="home-link" href="#main"><span class="brand-mark" aria-hidden="true"><span></span></span>VisionAssistant</a>
       <nav class="header-actions" aria-label="Main controls">
+        <button type="button" id="pwa-install-btn" class="secondary" hidden>Install App</button>
         <button type="button" id="speech-mute-toggle" class="secondary" aria-pressed="false">Audio On</button>
         <button type="button" id="session-stop" class="secondary" hidden>Stop Listening</button>
         <button type="button" id="settings-open" class="secondary" aria-haspopup="dialog">Settings</button>
@@ -45,14 +48,30 @@
           <span class="companion-service-note" id="companion-service-note">Audio ready</span>
         </div>
 
-        <button type="button" id="assist-toggle" class="assist-primary-btn" aria-pressed="false">
+        <div class="companion-banner companion-banner-warn" id="companion-connectivity-banner" role="alert" hidden>
+          <p id="companion-connectivity-text"></p>
+        </div>
+
+        <div class="companion-banner companion-banner-shortcut" id="companion-shortcut-banner" role="status" hidden>
+          <p id="companion-shortcut-text"></p>
+        </div>
+
+        <button type="button" id="assist-toggle" class="assist-primary-btn" aria-pressed="false" aria-describedby="companion-state-badge companion-service-note">
           <span id="assist-toggle-label">Start Assistance</span>
         </button>
 
         <div class="companion-actions" role="group" aria-label="Primary assistant controls">
           <button type="button" id="assist-ask">Ask Question</button>
+          <button type="button" id="assist-guidance">Check Framing</button>
           <button type="button" id="assist-repeat">Repeat Last Response</button>
+          <button type="button" id="assist-upload">Upload Photo</button>
           <button type="button" id="assist-audio-check">Audio Check</button>
+          <button type="button" id="assist-cancel" class="assist-cancel-btn" hidden>Cancel / Stop</button>
+        </div>
+
+        <div class="companion-watch-bar" id="companion-watch-banner" role="status" hidden>
+          <span id="companion-watch-text"></span>
+          <button type="button" id="assist-clear-watch" class="secondary">Clear Watch</button>
         </div>
 
         <p class="companion-transcript" id="companion-transcript-box" hidden>

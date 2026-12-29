@@ -8,7 +8,13 @@ import {
 import { createAssistantController, ASSISTANT_STATES } from "./assistant-controller.mjs";
 import { autoCaptureFrame, guidanceText } from "./auto-capture.mjs";
 import { clearOverlayCanvas, renderEvidenceOverlay } from "./camera-overlay.mjs";
-import { parseDirectVoiceControl } from "./speech-input.mjs";
+import {
+  createBrowserHapticProvider,
+  createConnectivityMonitor,
+  detectDeviceCapabilities,
+  parseLaunchParams
+} from "./device-providers.mjs";
+import { parseDirectVoiceControl, recordBoundedWavClip } from "./speech-input.mjs";
 import { createSpeechService, normalizeSpeechLocale } from "./speech-service.mjs";
 import { createForegroundWakeWord } from "./wake-word.mjs";
 
@@ -41,21 +47,30 @@ const LOCALIZED_VOICE_STATUS = {
     capturing: "No photo captured yet. Starting the camera to take a photo for your request.",
     captureFallback: "You can also select Upload Photo in Manual Tools to choose an image.",
     offline: "Could not reach the assistant backend. Check that the server is running and try again.",
-    disabledFallback: "Using single-photo analysis because the conversational assistant is disabled."
+    disabledFallback: "Using single-photo analysis because the conversational assistant is disabled.",
+    cameraDenied: "Camera permission was denied. You can allow camera access in browser settings or tap Upload Photo to analyze an image instead.",
+    micDenied: "Microphone permission was denied. Allow microphone access in settings, or type your question in Manual Tools.",
+    helpSpoken: "You can say: What is in front of me, Read this label, Check expiry date, Check framing, Watch for bottle, Retake photo, Repeat, or Stop assistance."
   },
   hi: {
     processing: "आपके अनुरोध को समझा जा रहा है।",
     capturing: "अभी कोई फोटो नहीं है। आपके अनुरोध के लिए कैमरा चालू किया जा रहा है।",
     captureFallback: "आप मैनुअल टूल में फोटो अपलोड करने का विकल्प भी चुन सकते हैं।",
     offline: "सहायक सर्वर से संपर्क नहीं हो सका। कृपया सर्वर जाँचें और फिर प्रयास करें।",
-    disabledFallback: "संवादात्मक सहायक बंद है, इसलिए एकल-फोटो विश्लेषण का उपयोग किया जा रहा है।"
+    disabledFallback: "संवादात्मक सहायक बंद है, इसलिए एकल-फोटो विश्लेषण का उपयोग किया जा रहा है।",
+    cameraDenied: "कैमरा अनुमति नहीं मिली। ब्राउज़र सेटिंग में कैमरा अनुमति दें या फोटो अपलोड करें।",
+    micDenied: "माइक्रोफ़ोन अनुमति नहीं मिली। सेटिंग में अनुमति दें या मैनुअल टूल में प्रश्न टाइप करें।",
+    helpSpoken: "आप पूछ सकते हैं: मेरे सामने क्या है, यह लेबल पढ़ो, एक्सपायरी डेट बताओ, फ्रेम जाँचो, नया फोटो लो, दोहराओ, या सहायता बंद करो।"
   },
   ta: {
     processing: "உங்கள் கோரிக்கையைப் புரிந்துகொள்கிறேன்.",
     capturing: "இன்னும் படம் எடுக்கப்படவில்லை. உங்கள் கோரிக்கைக்காக கேமராவைத் தொடங்குகிறேன்.",
     captureFallback: "கைமுறை கருவிகளில் படத்தை பதிவேற்றும் விருப்பத்தையும் பயன்படுத்தலாம்.",
     offline: "உதவியாளர் சேவையகத்தை அணுக முடியவில்லை. சேவையகம் இயங்குகிறதா எனச் சரிபார்த்து மீண்டும் முயலுங்கள்.",
-    disabledFallback: "உரையாடல் உதவியாளர் முடக்கப்பட்டுள்ளது; ஒற்றை-பட பகுப்பாய்வைப் பயன்படுத்துகிறேன்."
+    disabledFallback: "உரையாடல் உதவியாளர் முடக்கப்பட்டுள்ளது; ஒற்றை-பட பகுப்பாய்வைப் பயன்படுத்துகிறேன்.",
+    cameraDenied: "கேமரா அனுமதி மறுக்கப்பட்டது. உலாவி அமைப்புகளில் அனுமதிக்கவும் அல்லது படத்தை பதிவேற்றவும்.",
+    micDenied: "மைக்ரோஃபோன் அனுமதி மறுக்கப்பட்டது. அமைப்புகளில் அனுமதிக்கவும் அல்லது கேள்வியை தட்டச்சு செய்யவும்.",
+    helpSpoken: "நீங்கள் கேட்கலாம்: என் முன்னால் என்ன இருக்கிறது, இதை வாசி, காலாவதி தேதி, கேமரா நிலை, மறுபடம் எடு, மீண்டும் சொல், அல்லது உதவியை நிறுத்து."
   }
 };
 
@@ -134,7 +149,8 @@ export function setupAssistant({
   client = agentClient,
   legacyClient = apiClient,
   getPhoto = () => (typeof globalThis.getCapturedCameraImage === "function" ? globalThis.getCapturedCameraImage() : null),
-  autoProbe = true
+  autoProbe = true,
+  enableStreaming = false
 } = {}) {
   const panel = document.querySelector("#assistant-panel");
   const companionHome = document.querySelector("#companion-home");
@@ -176,7 +192,18 @@ export function setupAssistant({
   const assistAskBtn = document.querySelector("#assist-ask");
   const assistRepeatBtn = document.querySelector("#assist-repeat");
   const assistAudioCheckBtn = document.querySelector("#assist-audio-check");
+  const assistGuidanceBtn = document.querySelector("#assist-guidance");
+  const assistUploadBtn = document.querySelector("#assist-upload");
+  const assistCancelBtn = document.querySelector("#assist-cancel");
   const assistPauseBtn = document.querySelector("#assist-pause");
+  const companionConnectivityBanner = document.querySelector("#companion-connectivity-banner");
+  const companionConnectivityText = document.querySelector("#companion-connectivity-text");
+  const companionShortcutBanner = document.querySelector("#companion-shortcut-banner");
+  const companionShortcutText = document.querySelector("#companion-shortcut-text");
+  const companionWatchBanner = document.querySelector("#companion-watch-banner");
+  const companionWatchText = document.querySelector("#companion-watch-text");
+  const assistClearWatchBtn = document.querySelector("#assist-clear-watch");
+  const pwaInstallBtn = document.querySelector("#pwa-install-btn");
   const companionStateBadge = document.querySelector("#companion-state-badge");
   const companionServiceNote = document.querySelector("#companion-service-note");
   const companionCaptionText = document.querySelector("#companion-caption-text");
@@ -264,9 +291,46 @@ export function setupAssistant({
 
   let busy = false;
   let agentAvailable = true;
+  let companionEndpointsReady = Boolean(enableStreaming);
+  let activeWatchObject = null;
   let lastReply = null;
   let lastAnalyzedPhoto = null;
   let history = [];
+  let deferredInstallPrompt = null;
+  let localSttAbortController = null;
+
+  const deviceCapabilities = detectDeviceCapabilities(globalThis);
+  const hapticProvider = createBrowserHapticProvider({
+    navigatorObj: globalThis.navigator,
+    enabled: true
+  });
+  const connectivityMonitor = createConnectivityMonitor({ navigatorObj: globalThis.navigator });
+
+  function refreshConnectivityBanner() {
+    if (!companionConnectivityBanner || !companionConnectivityText) return;
+    const summary = connectivityMonitor.getSummary();
+    const showWarning = !summary.online || !summary.backendReachable;
+    companionConnectivityBanner.hidden = !showWarning;
+    if (showWarning) {
+      companionConnectivityText.textContent = summary.statusMessage;
+    }
+  }
+
+  function setWatchObject(target) {
+    const clean = typeof target === "string" && target.trim() ? target.trim().slice(0, 40) : null;
+    activeWatchObject = clean;
+    if (companionWatchBanner && companionWatchText) {
+      companionWatchBanner.hidden = !clean;
+      if (clean) companionWatchText.textContent = `Watching for: ${clean}`;
+    }
+  }
+
+  function isHapticsCurrentlyEnabled() {
+    const toggle = document.querySelector("#haptic-feedback");
+    const enabled = toggle ? toggle.checked !== false : true;
+    hapticProvider.setEnabled(enabled);
+    return enabled;
+  }
 
   const speechService = createSpeechService({
     getRate: selectedSpeechRate,
@@ -535,6 +599,9 @@ export function setupAssistant({
     getOcrProfile: selectedOcrProfile,
     getLiveVisionVerbosity: () => companionPrefs.liveVisionVerbosity,
     getAwarenessMode: () => companionPrefs.awarenessMode,
+    getWatchObject: () => activeWatchObject,
+    isCameraMirrored: () => isCameraVideoLive() ? workspaceMirrored : false,
+    useCompanionObserve: () => companionEndpointsReady && agentAvailable,
     isAutoCaptureEnabled: () => companionPrefs.autoCapture,
     isContinuousListeningEnabled: () => companionPrefs.continuousConversation,
     startConversationalListening: () => {
@@ -549,9 +616,18 @@ export function setupAssistant({
       document.dispatchEvent(new CustomEvent("visionassistant:start-conversational-listening"));
       if (workspaceMicState) workspaceMicState.textContent = "Listening for follow-up";
     },
-    isHapticsEnabled: () => {
-      const toggle = document.querySelector("#haptic-feedback");
-      return toggle ? toggle.checked !== false : true;
+    isHapticsEnabled: isHapticsCurrentlyEnabled,
+    hapticProvider,
+    onGuidanceResult: ({ blob, guidance }) => {
+      showWorkspaceCapturedFrame(blob, {
+        banner: guidance.capture_ready ? "Framing ready" : "Adjust framing",
+        status: guidance.spoken_guidance || (guidance.capture_ready ? "Framing ready" : "Adjust camera"),
+        model: "Companion Guidance"
+      });
+      if (workspaceGuidance) {
+        workspaceGuidance.hidden = false;
+        workspaceGuidance.textContent = guidance.spoken_guidance || "";
+      }
     },
     onStateChange: ({ state, label, active, detail }) => {
       if (document.documentElement?.dataset) {
@@ -581,18 +657,19 @@ export function setupAssistant({
       updateCompanionCaption(text, speechLocale ?? language ?? "en-IN");
       if (announcement) announcement.textContent = text;
     },
-    onLiveObservation: ({ blob, objects, imageSize, warnings }) => {
+    onLiveObservation: ({ blob, objects, imageSize, warnings, source }) => {
       if (busy || companionPrefs.awarenessMode !== "awareness" || Date.now() - lastDirectAnswerAt < 12000) return;
+      const modelLabel = source === "companion-observe" ? "Companion Observe (YOLO11n)" : "YOLO11n (Live Vision)";
       if (workspaceTurnSource) workspaceTurnSource.textContent = "Passive Awareness Observation";
       showWorkspaceCapturedFrame(blob, {
         banner: "Awareness observation",
         status: objects.length ? `Observed ${objects.length} object(s)` : "No confident objects in frame",
-        model: "YOLO11n (Live Vision)"
+        model: modelLabel
       });
       updateWorkspaceEvidence({
         imageSize,
         objects,
-        modelUsed: "YOLO11n (Live Vision)",
+        modelUsed: modelLabel,
         statusText: objects.length ? `Observed ${objects.length} object(s)` : "No confident objects in frame",
         bannerText: "Awareness observation",
         warnings
@@ -644,6 +721,7 @@ export function setupAssistant({
     newSessionBtn?.setAttribute("aria-disabled", String(busy || !agentAvailable));
     speakBtn?.setAttribute("aria-disabled", String(busy || !lastReply?.speechSegments?.length));
     if (cancelBtn) cancelBtn.hidden = !busy;
+    if (assistCancelBtn) assistCancelBtn.hidden = !busy && !speechService.isSpeaking() && !localSttAbortController;
     if (retryBtn) retryBtn.hidden = busy || !info.hasPendingRetry;
   }
 
@@ -674,6 +752,8 @@ export function setupAssistant({
     const statusLabels = {
       completed: "Reply ready",
       partial: "Partial result available",
+      no_result: "No clear result found",
+      recapture_required: "Clearer photo needed",
       clarification_required: "Clarification needed",
       image_required: "Photo required",
       unsupported: "Unsupported request",
@@ -799,6 +879,47 @@ export function setupAssistant({
     }
   }
 
+  async function analyzePhotoWithOptionalStream(params, { speakSentences = false, statusLocale = "en-IN" } = {}) {
+    let streamedAnySentence = false;
+    if (companionEndpointsReady && typeof client.analyzeStream === "function") {
+      try {
+        const reply = await client.analyzeStream({
+          ...params,
+          onStatus: info => {
+            if (info?.model_used && workspaceModelUsed) {
+              workspaceModelUsed.textContent = info.model_used;
+            }
+          },
+          onSentence: sentence => {
+            if (params.signal?.aborted || !sentence?.text) return;
+            streamedAnySentence = true;
+            const locale = normalizeSpeechLocale(sentence.language || statusLocale);
+            updateCompanionCaption(sentence.text, locale);
+            if (speakSentences && !speechService.isMuted() && !document.hidden) {
+              void speechService.speak(sentence.text, {
+                lang: locale,
+                priority: "high",
+                allowRepeat: true,
+                remember: false
+              });
+            }
+          }
+        });
+        return { reply, streamedAnySentence };
+      } catch (err) {
+        if (
+          params.signal?.aborted ||
+          (err instanceof AgentClientError && ["cancelled", "timeout", "agent_disabled", "session_expired", "too_large", "unsupported_image"].includes(err.code))
+        ) {
+          throw err;
+        }
+        // Seamless fallback to standard /api/v1/agent/analyze if SSE streaming is unavailable.
+      }
+    }
+    const reply = await client.analyze(params);
+    return { reply, streamedAnySentence: false };
+  }
+
   async function runLegacyVoiceFallback({ query, image, language, ocrLanguages, signal, detail }) {
     const response = await legacyClient.analyze({
       image,
@@ -903,6 +1024,60 @@ export function setupAssistant({
         controller.resumeObservation();
         return;
       }
+      if (directCtrl.action === "check_framing") {
+        try {
+          await controller.checkFraming({ task: "general", includeObjects: true });
+        } catch (err) {
+          const msg = err?.message || "Could not check camera framing right now.";
+          updateCompanionCaption(msg, statusLocale);
+          detail.speak(msg, { lang: statusLocale });
+        }
+        return;
+      }
+      if (directCtrl.action === "retake") {
+        const retakeBtn = document.querySelector("#camera-retake");
+        if (retakeBtn && retakeBtn.getAttribute("aria-disabled") !== "true") {
+          retakeBtn.click();
+        } else if (typeof globalThis.runVoiceCameraAction === "function") {
+          await globalThis.runVoiceCameraAction("retake", detail.signal);
+        }
+        const msg = "Ready for a new photo.";
+        updateCompanionCaption(msg, statusLocale);
+        detail.speak(msg, { lang: statusLocale });
+        return;
+      }
+      if (directCtrl.action === "help") {
+        const helpLang = selectedAcceptLanguage(detail.mode);
+        const msg = (LOCALIZED_VOICE_STATUS[helpLang] ?? LOCALIZED_VOICE_STATUS.en).helpSpoken;
+        updateCompanionCaption(msg, statusLocale);
+        detail.speak(msg, { lang: statusLocale });
+        return;
+      }
+      if (directCtrl.action === "watch_object" && directCtrl.target) {
+        setWatchObject(directCtrl.target);
+        saveCompanionPrefs({ awarenessMode: "awareness", liveVisionVerbosity: "changes" });
+        controller.liveVision.setAwarenessMode("awareness");
+        if (controller.isActive()) controller.liveVision.start();
+        const msg = `Watching for ${directCtrl.target} in awareness mode.`;
+        updateCompanionCaption(msg, statusLocale);
+        detail.speak(msg, { lang: statusLocale });
+        return;
+      }
+      if (directCtrl.action === "clear_watch") {
+        setWatchObject(null);
+        const msg = "Stopped watching for a specific object.";
+        updateCompanionCaption(msg, statusLocale);
+        detail.speak(msg, { lang: statusLocale });
+        return;
+      }
+      if (directCtrl.action === "stop") {
+        stopSpeaking();
+        client.cancel();
+        localSttAbortController?.abort("cancelled");
+        const msg = "Stopped.";
+        updateCompanionCaption(msg, statusLocale);
+        return;
+      }
     }
 
     const explicitLanguage = selectedExplicitLanguage();
@@ -963,6 +1138,7 @@ export function setupAssistant({
 
       let reply;
       let turnKind;
+      let streamedSpeech = false;
 
       // Phase L1.3 & L1.8: When the live camera is active and the user asks a direct visual
       // question (not an explicit previous-photo reference), capture a FRESH frame immediately!
@@ -989,6 +1165,7 @@ export function setupAssistant({
           }
         });
         if (signal.aborted || turnToken !== activeVoiceTurnToken) return;
+        if (isHapticsCurrentlyEnabled()) hapticProvider.trigger("captured");
         showWorkspaceCapturedFrame(capture.blob, {
           banner: isReadingQuery ? "Analysing high-res label frame…" : "Analysing captured frame…",
           status: `Analysing: “${query}”`,
@@ -1000,7 +1177,7 @@ export function setupAssistant({
         }
         if (companionStateBadge) companionStateBadge.textContent = "Analysing";
         turnKind = "analyze";
-        reply = await client.analyze({
+        const streamed = await analyzePhotoWithOptionalStream({
           image: capture.blob,
           query,
           mode: "auto",
@@ -1009,7 +1186,9 @@ export function setupAssistant({
           ocrLanguages,
           mirrored: workspaceMirrored,
           signal
-        });
+        }, { speakSentences: !speechService.isMuted(), statusLocale });
+        reply = streamed.reply;
+        streamedSpeech = streamed.streamedAnySentence;
         markPhotoAnalyzed(capture.blob);
       } else if (currentPhoto) {
         if (hasFreshAnalyzedPhoto(currentPhoto) && refersToPrevious) {
@@ -1025,15 +1204,18 @@ export function setupAssistant({
           if (reply.result.status === "image_required" && !signal.aborted) {
             showWorkspaceCapturedFrame(currentPhoto, { banner: "Analysing photo…", status: `Analysing: “${query}”` });
             turnKind = "analyze";
-            reply = await client.analyze({
+            const streamed = await analyzePhotoWithOptionalStream({
               image: currentPhoto,
               query,
               mode: "auto",
               language: explicitLanguage,
               acceptLanguage,
               ocrLanguages,
+              mirrored: false,
               signal
-            });
+            }, { speakSentences: !speechService.isMuted(), statusLocale });
+            reply = streamed.reply;
+            streamedSpeech = streamed.streamedAnySentence;
             markPhotoAnalyzed(currentPhoto);
           }
         } else if (hasFreshAnalyzedPhoto(currentPhoto)) {
@@ -1049,29 +1231,35 @@ export function setupAssistant({
           if (reply.result.status === "image_required" && !signal.aborted) {
             showWorkspaceCapturedFrame(currentPhoto, { banner: "Analysing photo…", status: `Analysing: “${query}”` });
             turnKind = "analyze";
-            reply = await client.analyze({
+            const streamed = await analyzePhotoWithOptionalStream({
               image: currentPhoto,
               query,
               mode: "auto",
               language: explicitLanguage,
               acceptLanguage,
               ocrLanguages,
+              mirrored: false,
               signal
-            });
+            }, { speakSentences: !speechService.isMuted(), statusLocale });
+            reply = streamed.reply;
+            streamedSpeech = streamed.streamedAnySentence;
             markPhotoAnalyzed(currentPhoto);
           }
         } else {
           showWorkspaceCapturedFrame(currentPhoto, { banner: "Analysing photo…", status: `Analysing: “${query}”` });
           turnKind = "analyze";
-          reply = await client.analyze({
+          const streamed = await analyzePhotoWithOptionalStream({
             image: currentPhoto,
             query,
             mode: "auto",
             language: explicitLanguage,
             acceptLanguage,
             ocrLanguages,
+            mirrored: false,
             signal
-          });
+          }, { speakSentences: !speechService.isMuted(), statusLocale });
+          reply = streamed.reply;
+          streamedSpeech = streamed.streamedAnySentence;
           markPhotoAnalyzed(currentPhoto);
         }
       } else {
@@ -1102,15 +1290,18 @@ export function setupAssistant({
             if (signal.aborted) return;
             updateCompanionCaption(guidanceText("captured", statusLang), statusLocale);
             turnKind = "analyze";
-            reply = await client.analyze({
+            const streamed = await analyzePhotoWithOptionalStream({
               image: capture.blob,
               query,
               mode: "auto",
               language: explicitLanguage,
               acceptLanguage,
               ocrLanguages,
+              mirrored: workspaceMirrored,
               signal
-            });
+            }, { speakSentences: !speechService.isMuted(), statusLocale });
+            reply = streamed.reply;
+            streamedSpeech = streamed.streamedAnySentence;
             markPhotoAnalyzed(capture.blob);
           } else if (typeof detail.capturePhoto === "function") {
             setStatus(strings.capturing, { announce: false });
@@ -1126,15 +1317,18 @@ export function setupAssistant({
               setStatus(strings.processing, { announce: false });
               detail.setOperation(strings.processing);
               turnKind = "analyze";
-              reply = await client.analyze({
+              const streamed = await analyzePhotoWithOptionalStream({
                 image: currentPhoto,
                 query,
                 mode: "auto",
                 language: explicitLanguage,
                 acceptLanguage,
                 ocrLanguages,
+                mirrored: false,
                 signal
-              });
+              }, { speakSentences: !speechService.isMuted(), statusLocale });
+              reply = streamed.reply;
+              streamedSpeech = streamed.streamedAnySentence;
               markPhotoAnalyzed(currentPhoto);
             } else {
               const recovery = [outcome?.message, strings.captureFallback].filter(Boolean).join(" ");
@@ -1166,7 +1360,7 @@ export function setupAssistant({
       const ok = ["completed", "partial"].includes(reply.result.status);
       detail.cue(ok ? "success" : "error");
       detail.setStatus(reply.result.response_text, !ok && ["error", "unavailable", "timeout"].includes(reply.result.status));
-      if (!speechService.isMuted()) {
+      if (!speechService.isMuted() && !streamedSpeech && reply.result.response_text?.trim()) {
         if (companionStateBadge) companionStateBadge.textContent = "Speaking";
         detail.speak(reply.result.response_text, {
           lang: reply.speechLocale,
@@ -1230,20 +1424,41 @@ export function setupAssistant({
         client.capabilities({ language: selectedAcceptLanguage() })
       ]);
       agentAvailable = caps.enabled === true;
+
+      // Probe optional A1–A45 companion STT capability honestly (never claims offline STT unless true).
+      let sttInfo = null;
+      if (Object.hasOwn(caps, "vlm_enabled") && typeof client.sttStatus === "function") {
+        try {
+          sttInfo = await client.sttStatus();
+          companionEndpointsReady = true;
+        } catch {
+          sttInfo = null;
+        }
+      }
+      const sttOfflineCapable = Boolean(sttInfo?.available && sttInfo?.is_offline_capable);
+      connectivityMonitor.updateBackendStatus({
+        reachable: true,
+        vlmAvailable: Boolean(caps.vlm_enabled),
+        sttAvailable: sttOfflineCapable,
+        sttProvider: sttInfo?.provider ?? null
+      });
+      refreshConnectivityBanner();
+
       const readyText = readyRes.body.ready
         ? "Ready"
         : readyRes.body.warmup_status === "warming" ? "Warming up models" : "Not ready";
       const currencyText = caps.currency ? "Currency enabled" : "Currency disabled";
       const vlmText = caps.vlm_enabled ? `Local VLM: ${caps.vlm_model || "active"}` : "Local VLM offline (YOLO + OCR)";
+      const sttText = sttOfflineCapable ? `Local STT: ${sttInfo.provider}` : "Browser speech";
       const agentText = caps.enabled ? "AI Assistant enabled" : "AI Assistant disabled (Quick Actions available)";
-      const summary = `${readyText} · ${agentText} · ${vlmText} · ${currencyText}`;
+      const summary = `${readyText} · ${agentText} · ${vlmText} · ${sttText} · ${currencyText}`;
       if (backendBadge) backendBadge.textContent = summary;
       if (backendReadinessStatus) {
         backendReadinessStatus.textContent = `${url}: ${summary}. Max upload: ${Math.round((caps.max_upload_bytes || 10485760) / (1024 * 1024))} MB.`;
       }
       if (capabilityNote) {
         capabilityNote.textContent = caps.enabled
-          ? `Connected to ${url}. ${vlmText}. Supports general visual Q&A, OCR, object detection, expiry checking, and multilingual voice follow-ups. Currency recognition is currently disabled.`
+          ? `Connected to ${url}. ${vlmText}. ${sttText}. Supports general visual Q&A, OCR, object detection, expiry checking, camera framing guidance, and multilingual voice follow-ups. Currency recognition is currently disabled.`
           : `Connected to ${url}, but AGENT_ENABLED is false. Single-photo analysis remains available.`;
       }
       if (companionServiceNote && !speechService.isMuted()) {
@@ -1252,6 +1467,8 @@ export function setupAssistant({
           : "Warming up…";
       }
     } catch (error) {
+      connectivityMonitor.updateBackendStatus({ reachable: false, vlmAvailable: false, sttAvailable: false });
+      refreshConnectivityBanner();
       const msg = error instanceof AgentClientError
         ? `Offline (${error.message})`
         : "Backend unreachable";
@@ -1296,11 +1513,25 @@ export function setupAssistant({
     }
     updateSessionUI();
     try {
-      const reply = kind === "analyze"
-        ? await client.analyze({ image, query, mode: "auto", language: explicitLanguage, acceptLanguage, ocrLanguages })
-        : await client.followup({ query, mode: "auto", language: explicitLanguage, acceptLanguage, ocrLanguages });
-      if (kind === "analyze") markPhotoAnalyzed(image);
-      renderReply(reply, query, kind);
+      let reply;
+      let streamedSpeech = false;
+      if (kind === "analyze") {
+        const streamed = await analyzePhotoWithOptionalStream({
+          image,
+          query,
+          mode: "auto",
+          language: explicitLanguage,
+          acceptLanguage,
+          ocrLanguages,
+          mirrored: isCameraVideoLive() ? workspaceMirrored : false
+        }, { speakSentences: isAutomaticSpeechEnabled() && !speechService.isMuted(), statusLocale: normalizeSpeechLocale(acceptLanguage) });
+        reply = streamed.reply;
+        streamedSpeech = streamed.streamedAnySentence;
+        markPhotoAnalyzed(image);
+      } else {
+        reply = await client.followup({ query, mode: "auto", language: explicitLanguage, acceptLanguage, ocrLanguages });
+      }
+      renderReply(reply, query, kind, { skipOwnSpeech: streamedSpeech });
     } catch (error) {
       handleError(error);
     } finally {
@@ -1319,11 +1550,49 @@ export function setupAssistant({
     }
   });
 
+  async function askViaLocalSttFallback() {
+    const lang = selectedAcceptLanguage();
+    const locale = normalizeSpeechLocale(lang);
+    const abortCtrl = new AbortController();
+    localSttAbortController = abortCtrl;
+    updateSessionUI();
+    try {
+      updateCompanionCaption("Listening via local offline speech recognition (up to 5 seconds)…", locale);
+      if (companionStateBadge) companionStateBadge.textContent = "Listening";
+      const wavBlob = await recordBoundedWavClip({ durationMs: 5000, signal: abortCtrl.signal });
+      if (abortCtrl.signal.aborted) return;
+      updateCompanionCaption("Transcribing locally…", locale);
+      const res = await client.transcribeAudio({ audio: wavBlob, language: lang, signal: abortCtrl.signal });
+      if (res.is_silence || !res.transcript?.trim()) {
+        const msg = "No speech was heard. Tap Ask Question and speak closer to the microphone.";
+        updateCompanionCaption(msg, locale);
+        void speechService.speak(msg, { lang: locale, priority: "high" });
+        return;
+      }
+      if (res.noise_level === "noisy") {
+        setStatus("Background noise was detected; transcription accuracy may vary.");
+      }
+      await controller.askQuestion(res.transcript.trim());
+    } catch (err) {
+      const msg = err?.message || "Local speech transcription failed. Type your question in Manual Tools.";
+      updateCompanionCaption(msg, locale);
+      void speechService.speak(msg, { lang: locale, priority: "high" });
+    } finally {
+      localSttAbortController = null;
+      updateSessionUI();
+    }
+  }
+
   assistAskBtn?.addEventListener("click", () => {
     if (controller.isActive()) controller.pauseObservation();
     stopSpeaking();
     const micBtn = document.querySelector("#microphone");
-    if (micBtn && micBtn.getAttribute("aria-disabled") !== "true") {
+    const webSpeechUsable = Boolean(micBtn && micBtn.getAttribute("aria-disabled") !== "true");
+    if (webSpeechUsable && connectivityMonitor.isNetworkOnline()) {
+      micBtn.click();
+    } else if (connectivityMonitor.isLocalSttAvailable() && typeof client.transcribeAudio === "function") {
+      void askViaLocalSttFallback();
+    } else if (webSpeechUsable) {
       micBtn.click();
     } else {
       // If speech recognition is unsupported in this browser, open manual tools and focus query input.
@@ -1333,6 +1602,46 @@ export function setupAssistant({
       updateCompanionCaption(msg, selectedAcceptLanguage());
       void speechService.speak(msg, { lang: normalizeSpeechLocale(selectedAcceptLanguage()), priority: "high" });
     }
+  });
+
+  assistGuidanceBtn?.addEventListener("click", async () => {
+    if (busy) return;
+    stopSpeaking();
+    busy = true;
+    updateSessionUI();
+    try {
+      await controller.checkFraming({ task: "general", includeObjects: true });
+    } catch (error) {
+      handleError(error);
+    } finally {
+      busy = false;
+      updateSessionUI();
+    }
+  });
+
+  assistUploadBtn?.addEventListener("click", () => {
+    const uploadInput = document.querySelector("#camera-upload");
+    if (uploadInput) {
+      uploadInput.click();
+    } else {
+      if (manualDisclosure) manualDisclosure.open = true;
+      document.querySelector("#camera-upload-button")?.focus();
+    }
+  });
+
+  assistCancelBtn?.addEventListener("click", () => {
+    stopSpeaking();
+    client.cancel();
+    localSttAbortController?.abort("cancelled");
+    if (isHapticsCurrentlyEnabled()) hapticProvider.trigger("stopped");
+    setStatus("Cancelled.");
+    updateCompanionCaption("Action cancelled. Ready when you are.", selectedAcceptLanguage());
+    updateSessionUI();
+  });
+
+  assistClearWatchBtn?.addEventListener("click", () => {
+    setWatchObject(null);
+    updateCompanionCaption("Stopped watching for a specific object.", selectedAcceptLanguage());
   });
 
   assistRepeatBtn?.addEventListener("click", async () => {
@@ -1565,8 +1874,20 @@ export function setupAssistant({
     syncWorkspaceCamera();
   });
 
-  document.addEventListener("visionassistant:camera", () => {
+  document.addEventListener("visionassistant:camera", event => {
     syncWorkspaceCamera();
+    const code = event?.detail?.code;
+    if (code === "NotAllowedError" || code === "SecurityError" || code === "insecure") {
+      const lang = selectedAcceptLanguage();
+      const locale = normalizeSpeechLocale(lang);
+      const guidance = (LOCALIZED_VOICE_STATUS[lang] ?? LOCALIZED_VOICE_STATUS.en).cameraDenied;
+      updateCompanionCaption(guidance, locale);
+      if (isHapticsCurrentlyEnabled()) hapticProvider.trigger("error");
+      if (!speechService.isMuted()) {
+        void speechService.speak(guidance, { lang: locale, priority: "high", allowRepeat: true });
+      }
+      assistUploadBtn?.focus?.();
+    }
   });
 
   document.addEventListener("visionassistant:voice-status", event => {
@@ -1580,6 +1901,11 @@ export function setupAssistant({
       updateCompanionCaption("Listening… ask your question naturally.", selectedAcceptLanguage());
     } else if (info.error && !busy) {
       updateCompanionCaption(info.message, selectedAcceptLanguage());
+      if (/permission|denied/i.test(String(info.message || ""))) {
+        if (isHapticsCurrentlyEnabled()) hapticProvider.trigger("error");
+        if (manualDisclosure) manualDisclosure.open = true;
+        queryInput?.focus?.();
+      }
     }
   });
 
@@ -1629,18 +1955,108 @@ export function setupAssistant({
   applyCompanionPrefsToDOM();
   if (companionPrefs.wakeWord) wakeWord.setEnabled(true);
 
-  // Direct Voice First mobile shortcut launch (?launch=voice or ?launch=live)
+  // Direct Voice First mobile shortcut launch (?launch=voice|live&mode=&lang=&source=&action=)
+  const launch = parseLaunchParams(globalThis.location?.search ?? "");
   try {
-    const launchParam = new URLSearchParams(globalThis.location?.search ?? "").get("launch");
-    if (launchParam === "voice" || launchParam === "live") {
-      assistToggleBtn?.focus?.();
-      updateCompanionCaption(
-        "VisionAssistant opened in direct Voice First launch mode. Tap Start Assistance to activate camera and audio.",
-        selectedAcceptLanguage()
-      );
+    if (launch.requestedLanguage) {
+      const langMap = { en: "en-IN", hi: "hi-IN", ta: "ta-IN" };
+      const targetLocale = langMap[launch.requestedLanguage];
+      const outSelect = document.querySelector("#speech-output");
+      const recSelect = document.querySelector("#speech-language");
+      if (targetLocale && outSelect) {
+        outSelect.value = targetLocale;
+        outSelect.dispatchEvent(new Event("change"));
+      }
+      if (launch.requestedLanguage !== "ta" && targetLocale && recSelect) {
+        recSelect.value = targetLocale;
+        recSelect.dispatchEvent(new Event("change"));
+      }
+      if (quickSetupLang && targetLocale) quickSetupLang.value = targetLocale;
+    }
+    if (launch.requestedAwarenessMode) {
+      saveCompanionPrefs({
+        awarenessMode: launch.requestedAwarenessMode,
+        liveVisionVerbosity: launch.requestedAwarenessMode === "quiet" ? "off"
+          : launch.requestedAwarenessMode === "awareness" ? "detailed" : "changes"
+      });
+      controller.liveVision.setAwarenessMode(launch.requestedAwarenessMode);
+    }
+    if (launch.experimentalWakeOptIn) {
+      const enabled = wakeWord.setEnabled(true);
+      saveCompanionPrefs({ wakeWord: enabled });
+    }
+    if (launch.autoFocusVoice) {
+      const targetBtn = launch.requestedAction === "framing" && assistGuidanceBtn
+        ? assistGuidanceBtn
+        : assistToggleBtn;
+      targetBtn?.focus?.();
+      const sourceLabels = {
+        siri: "Siri Shortcut",
+        action_button: "iPhone Action Button",
+        back_tap: "Back Tap",
+        android_shortcut: "Android Shortcut",
+        pwa_shortcut: "Home Screen shortcut",
+        wearable_button: "Hardware shortcut"
+      };
+      const via = sourceLabels[launch.activationSource] || "Voice First shortcut";
+      const shortcutMsg = launch.requestedAction === "framing"
+        ? `Opened via ${via} for camera framing. Tap Check Framing or Start Assistance to activate the camera.`
+        : `Opened via ${via}. Mobile browsers require one tap to activate camera and microphone — tap Start Assistance now.`;
+      if (companionShortcutBanner && companionShortcutText) {
+        companionShortcutText.textContent = shortcutMsg;
+        companionShortcutBanner.hidden = false;
+      }
+      updateCompanionCaption(shortcutMsg, selectedAcceptLanguage());
     }
   } catch {
     // Ignore malformed query string.
+  }
+
+  // Connectivity listeners (honest offline/online detection)
+  globalThis.addEventListener?.("online", () => {
+    refreshConnectivityBanner();
+    void probeBackend();
+  });
+  globalThis.addEventListener?.("offline", () => {
+    refreshConnectivityBanner();
+  });
+
+  // Android Chrome PWA install prompt handling
+  globalThis.addEventListener?.("beforeinstallprompt", event => {
+    event.preventDefault();
+    deferredInstallPrompt = event;
+    if (pwaInstallBtn) pwaInstallBtn.hidden = false;
+  });
+  globalThis.addEventListener?.("appinstalled", () => {
+    deferredInstallPrompt = null;
+    if (pwaInstallBtn) pwaInstallBtn.hidden = true;
+    setStatus("VisionAssistant installed on your device.");
+  });
+  pwaInstallBtn?.addEventListener("click", async () => {
+    if (!deferredInstallPrompt) return;
+    try {
+      deferredInstallPrompt.prompt();
+      await deferredInstallPrompt.userChoice;
+    } catch {
+      // User dismissed or browser blocked prompt.
+    } finally {
+      deferredInstallPrompt = null;
+      pwaInstallBtn.hidden = true;
+    }
+  });
+
+  // Safe Service Worker registration (static shell only; never caches /api/* or media)
+  try {
+    const proto = globalThis.location?.protocol;
+    const host = globalThis.location?.hostname;
+    const swEligible = proto === "https:" || host === "localhost" || host === "127.0.0.1";
+    if (swEligible && globalThis.navigator?.serviceWorker && typeof globalThis.navigator.serviceWorker.register === "function") {
+      void globalThis.navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => {
+        // Non-fatal if SW registration is blocked by browser privacy mode.
+      });
+    }
+  } catch {
+    // Safe no-op in non-browser environments.
   }
 
   syncDisclosureToMode();
@@ -1653,6 +2069,11 @@ export function setupAssistant({
     applyBackendUrl,
     stopSpeaking,
     handleVoiceQuery,
+    setWatchObject,
+    getWatchObject: () => activeWatchObject,
+    getLaunchContext: () => launch,
+    getDeviceCapabilities: () => deviceCapabilities,
+    getConnectivitySummary: () => connectivityMonitor.getSummary(),
     controller,
     speechService
   };

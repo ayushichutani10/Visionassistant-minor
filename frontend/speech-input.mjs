@@ -27,8 +27,14 @@ const VOICE_CONTROL_PATTERNS = [
   { action: "resume", pattern: /^(?:resume|continue|resume observing|जारी रखो|தொடருங்கள்)$/i },
   { action: "mode_quiet", pattern: /^(?:quiet mode|be quiet|silent awareness|शांत मोड|அமைதி பயன்முறை)$/i },
   { action: "mode_conversational", pattern: /^(?:conversational mode|normal mode|conversation mode|बातचीत मोड|உரையாடல் பயன்முறை)$/i },
-  { action: "mode_awareness", pattern: /^(?:awareness mode|live awareness|describe surroundings automatically|जागरूकता मोड|விழிப்புணர்வு பயன்முறை)$/i }
+  { action: "mode_awareness", pattern: /^(?:awareness mode|live awareness|describe surroundings automatically|जागरूकता मोड|விழிப்புணர்வு பயன்முறை)$/i },
+  { action: "check_framing", pattern: /^(?:check framing|camera guidance|check camera|how is my camera|is it in frame|फ्रेम जाँचो|फ्रेम चेक करो|कैमरा सही है|கேமரா நிலை|படம் சரியாக உள்ளதா)$/i },
+  { action: "retake", pattern: /^(?:retake|retake photo|take another photo|new photo|नया फोटो लो|दोबारा फोटो लो|phir se photo lo|மறுபடம் எடு|புதிய படம் எடு)$/i },
+  { action: "help", pattern: /^(?:help|what can you do|voice help|commands|मदद|क्या कर सकते हो|madad|உதவி|என்ன செய்யலாம்)$/i },
+  { action: "clear_watch", pattern: /^(?:stop watching|clear watch|cancel watch|देखना बंद करो|பார்ப்பதை நிறுத்து)$/i }
 ];
+
+const WATCH_OBJECT_PATTERN = /^(?:watch for|look out for|alert me when you see|alert me for)\s+(?:a\s+|an\s+|the\s+|my\s+)?([a-zA-Z0-9\s-]{2,35})$/i;
 
 export function parseDirectVoiceControl(transcript) {
   const cleaned = String(transcript ?? "")
@@ -41,6 +47,10 @@ export function parseDirectVoiceControl(transcript) {
     if (pattern.test(cleaned)) {
       return { action, transcript: cleaned };
     }
+  }
+  const watchMatch = WATCH_OBJECT_PATTERN.exec(cleaned);
+  if (watchMatch) {
+    return { action: "watch_object", target: watchMatch[1].trim().toLowerCase(), transcript: cleaned };
   }
   return null;
 }
@@ -165,8 +175,109 @@ export function createAdapterSpeechInputProvider({
 }
 
 /**
+ * Encode mono Float32 PCM samples [-1, 1] into a standard 16-bit PCM WAV Blob
+ * accepted by POST /api/v1/companion/stt/transcribe.
+ */
+export function encodePcm16Wav(samples, sampleRate = 16000) {
+  const data = samples instanceof Float32Array ? samples : new Float32Array(samples ?? []);
+  const dataBytes = data.length * 2;
+  const buffer = new ArrayBuffer(44 + dataBytes);
+  const view = new DataView(buffer);
+  const writeStr = (offset, str) => {
+    for (let i = 0; i < str.length; i += 1) view.setUint8(offset + i, str.charCodeAt(i));
+  };
+  writeStr(0, "RIFF");
+  view.setUint32(4, 36 + dataBytes, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, "data");
+  view.setUint32(40, dataBytes, true);
+  let offset = 44;
+  for (let i = 0; i < data.length; i += 1) {
+    const clamped = Math.max(-1, Math.min(1, data[i]));
+    view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
+    offset += 2;
+  }
+  return new Blob([buffer], { type: "audio/wav" });
+}
+
+/**
+ * Bounded browser microphone WAV recorder for local Whisper STT fallback
+ * when Web Speech API is unavailable or offline.
+ */
+export async function recordBoundedWavClip({
+  durationMs = 5000,
+  targetSampleRate = 16000,
+  navigatorObj = globalThis.navigator,
+  AudioContextCtor = globalThis.AudioContext ?? globalThis.webkitAudioContext ?? null,
+  signal
+} = {}) {
+  if (!navigatorObj?.mediaDevices?.getUserMedia || !AudioContextCtor) {
+    throw new Error("Microphone audio capture is unavailable in this browser.");
+  }
+  if (signal?.aborted) throw new Error("Recording cancelled.");
+  const stream = await navigatorObj.mediaDevices.getUserMedia({ audio: true, video: false });
+  const ctx = new AudioContextCtor();
+  const source = ctx.createMediaStreamSource(stream);
+  const processor = ctx.createScriptProcessor(4096, 1, 1);
+  const chunks = [];
+  let total = 0;
+  processor.onaudioprocess = event => {
+    const ch = event.inputBuffer.getChannelData(0);
+    const copy = new Float32Array(ch.length);
+    copy.set(ch);
+    chunks.push(copy);
+    total += copy.length;
+  };
+  source.connect(processor);
+  processor.connect(ctx.destination);
+
+  try {
+    await new Promise(resolve => {
+      const timer = setTimeout(resolve, Math.max(500, Math.min(durationMs, 15000)));
+      signal?.addEventListener("abort", () => {
+        clearTimeout(timer);
+        resolve();
+      }, { once: true });
+    });
+  } finally {
+    processor.disconnect();
+    source.disconnect();
+    for (const track of stream.getTracks()) {
+      try { track.stop(); } catch { /* ignore */ }
+    }
+    try { await ctx.close(); } catch { /* ignore */ }
+  }
+  const merged = new Float32Array(total);
+  let pos = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, pos);
+    pos += chunk.length;
+  }
+  // Simple downsample to targetSampleRate when ctx.sampleRate differs.
+  const srcRate = ctx.sampleRate || targetSampleRate;
+  if (srcRate === targetSampleRate || merged.length === 0) {
+    return encodePcm16Wav(merged, srcRate);
+  }
+  const ratio = srcRate / targetSampleRate;
+  const outLen = Math.max(1, Math.floor(merged.length / ratio));
+  const resampled = new Float32Array(outLen);
+  for (let i = 0; i < outLen; i += 1) {
+    resampled[i] = merged[Math.min(merged.length - 1, Math.floor(i * ratio))];
+  }
+  return encodePcm16Wav(resampled, targetSampleRate);
+}
+
+/**
  * Phase L28: Pluggable Local Whisper STT provider contract.
- * Probes `/api/v1/agent/stt/status` honestly — never claims offline support when no local
+ * Probes `/api/v1/companion/stt/status` honestly — never claims offline support when no local
  * Whisper runtime is installed on the host.
  */
 export function createLocalWhisperSpeechInputProvider({

@@ -123,6 +123,7 @@ export function createLiveVision({
   let lastAnnouncementAt = -Infinity;
   let unchangedStreak = 0;
   let consecutiveErrors = 0;
+  let recommendedNextMs = null;
 
   const metrics = {
     framesSampled: 0,
@@ -138,6 +139,9 @@ export function createLiveVision({
   function nextIntervalMs() {
     if (consecutiveErrors > 0) {
       return Math.min(20_000, settings.baseIntervalMs * Math.pow(2, Math.min(consecutiveErrors, 3)));
+    }
+    if (Number.isFinite(recommendedNextMs) && recommendedNextMs > 0) {
+      return Math.max(1500, Math.min(15_000, Math.round(recommendedNextMs)));
     }
     return unchangedStreak >= 2 ? settings.idleIntervalMs : settings.baseIntervalMs;
   }
@@ -211,8 +215,23 @@ export function createLiveVision({
       metrics.lastInferenceMs = elapsed;
       metrics.totalInferenceMs += elapsed;
 
-      const objects = response?.objects ?? [];
       consecutiveErrors = 0;
+      if (Number.isFinite(response?.recommendedNextMs) && response.recommendedNextMs > 0) {
+        recommendedNextMs = response.recommendedNextMs;
+      } else {
+        recommendedNextMs = null;
+      }
+
+      if (response?.staleRejected) {
+        return;
+      }
+      if (response?.skippedDuplicate) {
+        metrics.framesSkippedDuplicate += 1;
+        unchangedStreak += 1;
+        return;
+      }
+
+      const objects = response?.objects ?? [];
       const verbosity = getVerbosity();
       const isChange = Boolean(lastSignature);
       const summary = summarizeLiveScene(objects, {
@@ -221,12 +240,36 @@ export function createLiveVision({
         threshold: settings.confidentObjectThreshold
       });
       const diff = diffSceneLabels(lastLabels, summary.labels ?? [], language);
-      onObservation?.({ objects, summary, diff, elapsedMs: elapsed });
+      onObservation?.({ objects, summary, diff, elapsedMs: elapsed, proactiveNotifications: response?.proactiveNotifications ?? [] });
 
       const currentTime = now();
       const activeMode = awarenessModeOverride ?? getAwarenessMode();
-      const sceneChanged = summary.signature !== lastSignature && (Boolean(summary.signature) || lastLabels.length > 0);
+      const backendNotifications = Array.isArray(response?.proactiveNotifications)
+        ? response.proactiveNotifications.filter(n => typeof n?.spoken_text === "string" && n.spoken_text.trim())
+        : [];
       const cooldownElapsed = (currentTime - lastAnnouncementAt) >= settings.announcementCooldownMs;
+
+      if (activeMode === AWARENESS_MODES.AWARENESS && verbosity !== "off" && backendNotifications.length && cooldownElapsed && canObserve() && !paused && myGen === generation) {
+        const topNotice = backendNotifications[0];
+        lastSignature = summary.signature || lastSignature;
+        lastLabels = summary.labels ?? lastLabels;
+        lastAnnouncementAt = currentTime;
+        unchangedStreak = 0;
+        metrics.announcementsSpoken += 1;
+        onAnnouncement?.({
+          text: topNotice.spoken_text.trim(),
+          language,
+          signature: lastSignature,
+          labels: lastLabels,
+          appeared: diff.appeared,
+          disappeared: diff.disappeared,
+          isChange: true,
+          proactiveKind: topNotice.kind ?? "event"
+        });
+        return;
+      }
+
+      const sceneChanged = summary.signature !== lastSignature && (Boolean(summary.signature) || lastLabels.length > 0);
 
       // Only proactive Awareness mode emits unsolicited ambient scene announcements.
       // Quiet and Conversational modes prioritize direct user questions without passive chatter.
@@ -280,6 +323,7 @@ export function createLiveVision({
       lastLabels = [];
       unchangedStreak = 0;
       consecutiveErrors = 0;
+      recommendedNextMs = null;
       void tick();
     },
 
@@ -316,6 +360,7 @@ export function createLiveVision({
       lastSignature = "";
       lastLabels = [];
       consecutiveErrors = 0;
+      recommendedNextMs = null;
     },
 
     setAwarenessMode(mode) {
