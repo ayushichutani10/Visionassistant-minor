@@ -346,7 +346,7 @@ class OllamaLocalVLMProvider:
                 "model": self._model,
                 "messages": messages,
                 "stream": False,
-                "keep_alive": "10m",
+                "keep_alive": "15m",
                 "options": {
                     "temperature": 0.1,
                     "repeat_penalty": 1.18,
@@ -433,7 +433,7 @@ class OllamaLocalVLMProvider:
                 "model": self._model,
                 "messages": messages,
                 "stream": True,
-                "keep_alive": "10m",
+                "keep_alive": "15m",
                 "options": {"temperature": 0.1, "repeat_penalty": 1.18, "num_ctx": 1536, "num_predict": 88},
             }).encode("utf-8")
             req = urllib.request.Request(

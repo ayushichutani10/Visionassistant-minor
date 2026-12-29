@@ -55,10 +55,20 @@ _TAMIL_READ = _phrase(
 )
 
 
+_WAKE_PREFIX = re.compile(
+    r"^(?:(?:hey|hi|hello|ok|okay)\s+vision(?:\s+assistant)?|vision\s+assistant|vision|"
+    r"हे\s*वि(?:ज\u093c?|ज़)न|ஹே\s*விஷன்|ஏய்\s*விஷன்)(?:[\s,.:;!?-]+|$)",
+    re.I | re.U,
+)
+
+
 def _normalize(query: str | None) -> tuple[str, list[tuple[str, bool]]]:
     source = unicodedata.normalize("NFKC", query or "").casefold()
     # Removing formatting controls keeps Indic joiners from breaking script words.
     source = "".join(char for char in source if unicodedata.category(char) != "Cf")
+    stripped = _WAKE_PREFIX.sub("", source.strip(), count=1).strip()
+    if stripped:
+        source = stripped
     # A line break or sentence/list boundary is a possible change of task.
     pieces = re.split(r"[.!?;।॥,！？\n\r]+", source)
     normalized = []

@@ -273,8 +273,18 @@ def multilingual_visual_gloss(query: str, language: str) -> str | None:
     return f"Grounded visual task: {'; '.join(hints)}. Answer in {target_name} using accurate everyday object names."
 
 
+_WAKE_PREFIX = re.compile(
+    r"^(?:(?:hey|hi|hello|ok|okay)\s+vision(?:\s+assistant)?|vision\s+assistant|vision|"
+    r"हे\s*वि(?:ज\u093c?|ज़)न|ஹே\s*விஷன்|ஏய்\s*விஷன்)(?:[\s,.:;!?-]+|$)",
+    re.I | re.U,
+)
+
+
 def _normalize(text: str | None) -> str:
     cleaned = unicodedata.normalize("NFKC", text or "").strip()
+    stripped = _WAKE_PREFIX.sub("", cleaned, count=1).strip()
+    if stripped:
+        cleaned = stripped
     cleaned = re.sub(r"[?!.।]+$", "", cleaned).strip()
     return re.sub(r"\s+", " ", cleaned)
 

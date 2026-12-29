@@ -531,32 +531,117 @@ _NO_STREAM_GOALS = {"check_expiry", "read_text_and_check_expiry", "recognize_cur
 
 @companion_router.post("/analyze/stream", dependencies=_AUTH, openapi_extra=schema(True), responses=_TURN_ERRORS)
 async def analyze_image_stream(request: Request, response: Response) -> StreamingResponse:
-    """Bounded SSE sentence-streaming endpoint (Phase L29).
+    """Bounded SSE sentence-streaming endpoint (Phase L29 + iOS/Proxy Keepalive Repair).
 
-    Only streams validated, sanitized non-medical/non-expiry sentences before emitting the
-    complete `Result` JSON envelope on `event: final`.
+    Validates upload and session synchronously before opening the SSE stream (preserving standard
+    HTTP error codes), then immediately opens `text/event-stream`, emits `event: status` and
+    periodic keepalive comments during inference so reverse proxies never stall, streams
+    validated non-medical/non-expiry sentences, and always emits a terminal `event: final` or
+    `event: error`.
     """
-    result = await turn(request, response, True)
-    payload = result.model_dump()
-    allow_sentences = (
-        result.status in {"completed", "partial"}
-        and (getattr(result, "query_category", None) not in _NO_STREAM_GOALS)
-        and not any(obs.tool == "check_expiry" for obs in result.observations)
-        and bool(result.response_text.strip())
-    )
+    runtime = request.state.runtime
+    sid = request.state.sid
+    owner = request.state.owner
+    if sid in runtime.active:
+        raise Problem(409, "busy")
+    runtime.active.add(sid)
+    source = image = None
+    try:
+        async with asyncio.timeout(20) as budget:
+            data, source = await read_turn(request, True)
+            if asyncio.get_running_loop().time() >= budget.when():
+                raise TimeoutError
+        request.state.language = data.language
+        store = current(request)
+        try:
+            profile = normalize_ocr_languages(data.ocr_languages) if data.ocr_languages is not None else None
+            mirrored = request.headers.get("x-camera-mirrored", "").strip().lower() in {"true", "1", "yes"}
+            context = PlannerContext(
+                query=data.query,
+                language=data.language,
+                mode=data.mode,
+                ocr_languages=profile,
+                mirrored=mirrored,
+            )
+        except ValueError:
+            raise Problem(422, "invalid_request") from None
+        if source is not None:
+            owned, source = source, None
+            image = await runtime.prepare(owned, request.app.state.settings)
+            current(request)
+    except BaseException:
+        runtime.active.discard(sid)
+        if source:
+            source.close()
+        if image is not None and image.claim():
+            image.close()
+        raise
 
     async def event_stream():
-        yield f"event: status\ndata: {json.dumps({'stage': 'ready', 'model_used': result.model_used})}\n\n"
-        if allow_sentences:
-            sentences = [s.strip() for s in _SENTENCE_SPLIT_RE.split(result.response_text.strip()) if s.strip()]
-            for idx, sentence in enumerate(sentences):
-                safe = sanitize_vlm_text(sentence, language=result.language)
-                if safe:
-                    yield (
-                        f"event: sentence\ndata: "
-                        f"{json.dumps({'index': idx, 'text': safe, 'language': result.language}, ensure_ascii=False)}\n\n"
-                    )
-        yield f"event: final\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+        watcher = None
+        turn_task = None
+        try:
+            yield f"event: status\ndata: {json.dumps({'stage': 'analyzing', 'message': 'Analyzing captured frame.'})}\n\n"
+            turn_task = asyncio.create_task(
+                store.turn(owner, sid, data.expected_revision, data.request_id, context, image)
+            )
+            watcher = asyncio.create_task(watch_disconnect(request, turn_task))
+            while not turn_task.done():
+                done, _ = await asyncio.wait({turn_task}, timeout=2.5)
+                if not done:
+                    yield ": keepalive\n\n"
+
+            reply = await turn_task
+            result = public_result(reply, data.request_id)
+            payload = result.model_dump()
+            allow_sentences = (
+                result.status in {"completed", "partial"}
+                and (getattr(result, "query_category", None) not in _NO_STREAM_GOALS)
+                and not any(obs.tool == "check_expiry" for obs in result.observations)
+                and bool(result.response_text.strip())
+            )
+            yield f"event: status\ndata: {json.dumps({'stage': 'ready', 'model_used': result.model_used})}\n\n"
+            if allow_sentences:
+                sentences = [s.strip() for s in _SENTENCE_SPLIT_RE.split(result.response_text.strip()) if s.strip()]
+                for idx, sentence in enumerate(sentences):
+                    safe = sanitize_vlm_text(sentence, language=result.language)
+                    if safe:
+                        yield (
+                            f"event: sentence\ndata: "
+                            f"{json.dumps({'index': idx, 'text': safe, 'language': result.language}, ensure_ascii=False)}\n\n"
+                        )
+            yield f"event: final\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+        except asyncio.CancelledError:
+            if turn_task and not turn_task.done():
+                turn_task.cancel()
+            raise
+        except SessionError as exc:
+            code = str(exc)
+            lang = getattr(request.state, "language", None) or "en"
+            err_payload = {
+                "status": "error",
+                "code": code,
+                "language": lang,
+                "message": message(lang, "service_error"),
+            }
+            yield f"event: error\ndata: {json.dumps(err_payload, ensure_ascii=False)}\n\n"
+        except Exception:
+            lang = getattr(request.state, "language", None) or "en"
+            err_payload = {
+                "status": "error",
+                "code": "service_error",
+                "language": lang,
+                "message": message(lang, "service_error"),
+            }
+            yield f"event: error\ndata: {json.dumps(err_payload, ensure_ascii=False)}\n\n"
+        finally:
+            if turn_task and not turn_task.done():
+                turn_task.cancel()
+            if watcher:
+                watcher.cancel()
+            runtime.active.discard(sid)
+            if image is not None and image.claim():
+                image.close()
 
     return StreamingResponse(
         event_stream(),

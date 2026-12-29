@@ -30,18 +30,26 @@ const VOICE_CONTROL_PATTERNS = [
   { action: "mode_awareness", pattern: /^(?:awareness mode|live awareness|describe surroundings automatically|जागरूकता मोड|விழிப்புணர்வு பயன்முறை)$/i },
   { action: "check_framing", pattern: /^(?:check framing|camera guidance|check camera|how is my camera|is it in frame|फ्रेम जाँचो|फ्रेम चेक करो|कैमरा सही है|கேமரா நிலை|படம் சரியாக உள்ளதா)$/i },
   { action: "retake", pattern: /^(?:retake|retake photo|take another photo|new photo|नया फोटो लो|दोबारा फोटो लो|phir se photo lo|மறுபடம் எடு|புதிய படம் எடு)$/i },
+  { action: "try_again", pattern: /^(?:try again|check again|ask again|एक बार फिर कोशिश करो|फिर से जाँचो|phir se check karo|மீண்டும் முயற்சி செய்|மறுபடியும் பார்)$/i },
   { action: "help", pattern: /^(?:help|what can you do|voice help|commands|मदद|क्या कर सकते हो|madad|உதவி|என்ன செய்யலாம்)$/i },
   { action: "clear_watch", pattern: /^(?:stop watching|clear watch|cancel watch|देखना बंद करो|பார்ப்பதை நிறுத்து)$/i }
 ];
 
 const WATCH_OBJECT_PATTERN = /^(?:watch for|look out for|alert me when you see|alert me for)\s+(?:a\s+|an\s+|the\s+|my\s+)?([a-zA-Z0-9\s-]{2,35})$/i;
 
+const LEADING_WAKE_STRIP_RE = /^(?:(?:hey|hi|hello|ok|okay)\s+vision(?:\s+assistant)?|vision\s+assistant|vision|हे\s*वि(?:ज\u093c?|ज़)न|ஹே\s*விஷன்|ஏய்\s*விஷன்)(?:[\s,.:;!?-]+|$)/iu;
+
 export function parseDirectVoiceControl(transcript) {
-  const cleaned = String(transcript ?? "")
+  let cleaned = String(transcript ?? "")
     .normalize("NFKC")
     .trim()
     .replace(/[.!?।]+$/g, "")
     .replace(/\s+/g, " ");
+  if (!cleaned) return null;
+  const wakeMatch = LEADING_WAKE_STRIP_RE.exec(cleaned);
+  if (wakeMatch) {
+    cleaned = cleaned.slice(wakeMatch[0].length).replace(/^[\s,.:;!?-]+/, "").trim();
+  }
   if (!cleaned) return null;
   for (const { action, pattern } of VOICE_CONTROL_PATTERNS) {
     if (pattern.test(cleaned)) {

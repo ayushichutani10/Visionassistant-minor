@@ -10,8 +10,21 @@
 const WAKE_PATTERNS = [
   /\b(?:hey|hi|hello|ok|okay)\s+vision(?:\s+assistant)?\b/i,
   /हे\s*वि(?:ज\u093c?|ज़)न/u,
+  /ஹே\s*விஷன்/u,
   /ஏய்\s*விஷன்/u
 ];
+
+const LEADING_WAKE_RE = /^(?:(?:hey|hi|hello|ok|okay)\s+vision(?:\s+assistant)?|vision\s+assistant|vision|हे\s*वि(?:ज\u093c?|ज़)न|ஹே\s*விஷன்|ஏய்\s*விஷன்)(?:[\s,.:;!?-]+|$)/iu;
+
+export function stripWakePhrase(transcript) {
+  if (typeof transcript !== "string") return { stripped: "", hadWakePhrase: false };
+  const cleaned = transcript.normalize("NFKC").trim();
+  if (!cleaned) return { stripped: "", hadWakePhrase: false };
+  const match = LEADING_WAKE_RE.exec(cleaned);
+  if (!match) return { stripped: cleaned, hadWakePhrase: false };
+  const stripped = cleaned.slice(match[0].length).replace(/^[\s,.:;!?-]+/, "").trim();
+  return { stripped, hadWakePhrase: true };
+}
 
 export function matchesWakePhrase(transcript) {
   if (typeof transcript !== "string") return { matched: false, remainder: "" };

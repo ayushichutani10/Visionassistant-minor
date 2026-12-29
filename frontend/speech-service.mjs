@@ -34,16 +34,38 @@ export function createSpeechService({
   getVolume = () => 1,
   getPreferredVoiceName = () => "",
   dedupeWindowMs = 4500,
+  startWatchdogMs = 0,
   onBeforeSpeak,
   onAfterSpeak,
-  onStatusChange
+  onStatusChange,
+  onAudioBlocked
 } = {}) {
   let muted = false;
   let speaking = false;
-  let activeJob = null; // { id, priority, text, lang, segments, timer, resolve }
+  let unlocked = false;
+  let activeJob = null; // { id, priority, text, lang, segments, timer, startTimer, resolve }
   let jobCounter = 0;
   let lastSpoken = null; // { key, at, text, lang, segments }
   let voices = [];
+
+  function unlock() {
+    if (!synthesis || !Utterance || muted) return false;
+    try {
+      if (synthesis.paused && typeof synthesis.resume === "function") {
+        synthesis.resume();
+      }
+      if (!unlocked && !speaking && !synthesis.speaking) {
+        const prime = new Utterance(" ");
+        prime.volume = 0;
+        prime.rate = 10;
+        synthesis.speak(prime);
+        unlocked = true;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
 
   function refreshVoices() {
     try {
@@ -101,6 +123,7 @@ export function createSpeechService({
   function finishJob(job, reason) {
     if (activeJob !== job) return;
     clearTimeout(job.timer);
+    clearTimeout(job.startTimer);
     activeJob = null;
     speaking = false;
     onStatusChange?.(reason === "end" ? "idle" : reason);
@@ -116,6 +139,7 @@ export function createSpeechService({
     const job = activeJob;
     if (job) {
       clearTimeout(job.timer);
+      clearTimeout(job.startTimer);
       activeJob = null;
     }
     speaking = false;
@@ -192,7 +216,7 @@ export function createSpeechService({
 
     const jobId = ++jobCounter;
     return new Promise(resolve => {
-      const job = { id: jobId, priority, text: joinedText, lang: locale, segments, timer: null, resolve };
+      const job = { id: jobId, priority, text: joinedText, lang: locale, segments, timer: null, startTimer: null, resolve };
       activeJob = job;
       speaking = true;
       onStatusChange?.("speaking");
@@ -223,6 +247,8 @@ export function createSpeechService({
         if (matched) utter.voice = matched;
 
         clearTimeout(job.timer);
+        clearTimeout(job.startTimer);
+        let started = false;
         const timeoutMs = Math.max(12_000, seg.text.length * 140);
         job.timer = setTimeout(() => {
           if (activeJob !== job) return;
@@ -230,20 +256,41 @@ export function createSpeechService({
           finishJob(job, "timeout");
         }, timeoutMs);
 
+        if (startWatchdogMs > 0) {
+          job.startTimer = setTimeout(() => {
+            if (activeJob !== job || started) return;
+            try { synthesis?.cancel?.(); } catch { /* ignore */ }
+            onAudioBlocked?.({ text: joinedText, lang: locale, segments });
+            finishJob(job, "blocked");
+          }, startWatchdogMs);
+        }
+
+        utter.onstart = () => {
+          started = true;
+          unlocked = true;
+          clearTimeout(job.startTimer);
+        };
         utter.onend = () => {
           if (activeJob !== job) return;
           clearTimeout(job.timer);
+          clearTimeout(job.startTimer);
           playIndex(index + 1);
         };
         utter.onerror = () => {
           if (activeJob !== job) return;
           clearTimeout(job.timer);
+          clearTimeout(job.startTimer);
+          onAudioBlocked?.({ text: joinedText, lang: locale, segments });
           finishJob(job, "error");
         };
 
         try {
+          if (synthesis.paused && typeof synthesis.resume === "function") {
+            synthesis.resume();
+          }
           synthesis.speak(utter);
         } catch {
+          onAudioBlocked?.({ text: joinedText, lang: locale, segments });
           finishJob(job, "error");
         }
       };
@@ -283,6 +330,7 @@ export function createSpeechService({
 
   return {
     speak,
+    unlock,
     cancel,
     repeatLast,
     runStartupDiagnostic,

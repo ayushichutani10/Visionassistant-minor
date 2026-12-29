@@ -34,6 +34,9 @@ const ERROR_MESSAGES = {
   capacity: "The assistant is busy right now. Please wait a moment and try again.",
   too_large: "The selected photo is too large. Choose an image under 10 MB.",
   unsupported_image: "Only JPEG, PNG, and WebP images are supported.",
+  origin_denied: "Could not connect securely to the visual assistant for this address. Restart the server with this HTTPS address allowed.",
+  stream_timeout: "I'm taking longer than expected. You can ask me to try again.",
+  stream_incomplete: "The connection was interrupted before the answer finished. You can ask me to try again.",
   stt_unavailable: "Local offline speech recognition is unavailable on this server. Browser speech input remains available.",
   unsupported_audio: "Only 16-bit PCM WAV audio clips up to 5 MB are supported.",
   http: "The assistant backend rejected the request."
@@ -320,6 +323,9 @@ export function createAgentClient({
       clearMemorySession();
       return new AgentClientError("session_expired", { status, body, serverCode });
     }
+    if (status === 403 && serverCode === "origin_denied") {
+      return new AgentClientError("origin_denied", { status, body, serverCode, retryable: false });
+    }
     if (status === 409) {
       if (serverCode === "stale_revision" && Number.isInteger(body?.revision)) {
         updateRevision(body.revision);
@@ -547,7 +553,21 @@ export function createAgentClient({
       return executeTurn(turnRecord, { signal, requestTimeoutMs });
     },
 
-    async analyzeStream({ image, query, mode = "auto", language, acceptLanguage, ocrLanguages, mirrored, onSentence, onStatus, signal, timeoutMs: requestTimeoutMs = timeoutMs } = {}) {
+    async analyzeStream({
+      image,
+      query,
+      mode = "auto",
+      language,
+      acceptLanguage,
+      ocrLanguages,
+      mirrored,
+      onSentence,
+      onStatus,
+      signal,
+      timeoutMs: requestTimeoutMs = timeoutMs,
+      firstEventTimeoutMs = 12_000,
+      inactivityTimeoutMs = 16_000
+    } = {}) {
       if (activeController) throw new AgentClientError("busy");
       if (!(image instanceof Blob) || image.size === 0) {
         throw new AgentClientError("invalid_request", { message: "Capture or upload a photo before asking about it." });
@@ -587,6 +607,11 @@ export function createAgentClient({
       const controller = new AbortController();
       activeController = controller;
       const timer = setTimeout(() => controller.abort("timeout"), requestTimeoutMs);
+      let idleTimer = setTimeout(() => controller.abort("stream_timeout"), Math.min(firstEventTimeoutMs, requestTimeoutMs));
+      const bumpIdleTimer = () => {
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => controller.abort("stream_timeout"), Math.min(inactivityTimeoutMs, requestTimeoutMs));
+      };
       const onAbort = () => controller.abort("cancelled");
       signal?.addEventListener("abort", onAbort, { once: true });
       try {
@@ -603,35 +628,61 @@ export function createAgentClient({
           });
         } catch {
           if (controller.signal.aborted) {
-            const reason = controller.signal.reason === "timeout" ? "timeout" : "cancelled";
+            const reason = controller.signal.reason === "cancelled" ? "cancelled"
+              : controller.signal.reason === "stream_timeout" ? "stream_timeout" : "timeout";
             throw new AgentClientError(reason, { retryable: true });
           }
           throw new AgentClientError("network", { retryable: true });
         }
         if (controller.signal.aborted) {
-          const reason = controller.signal.reason === "timeout" ? "timeout" : "cancelled";
+          const reason = controller.signal.reason === "cancelled" ? "cancelled"
+            : controller.signal.reason === "stream_timeout" ? "stream_timeout" : "timeout";
           throw new AgentClientError(reason, { retryable: true });
         }
         if (!response.ok || !response.body || typeof response.body.getReader !== "function") {
           const fallbackBody = await response.json().catch(() => null);
-          throw mapPublicError(response.status, fallbackBody);
+          const err = mapPublicError(response.status, fallbackBody);
+          // Only allow fallback to /api/v1/agent/analyze when streaming endpoint is unsupported
+          // (404/405/501) or response has no readable stream — NEVER duplicate inference on 401/403/409/429/504!
+          if ([404, 405, 501].includes(response.status) || (response.ok && (!response.body || typeof response.body.getReader !== "function"))) {
+            err.canFallbackToAnalyze = true;
+          }
+          throw err;
         }
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
         let finalPayload = null;
+        let streamErrorPayload = null;
+        let onStreamAbort;
+        const streamAborted = new Promise((_, reject) => {
+          onStreamAbort = () => {
+            try { void reader.cancel(); } catch { /* ignore */ }
+            const reason = controller.signal.reason === "cancelled" ? "cancelled"
+              : controller.signal.reason === "stream_timeout" ? "stream_timeout" : "timeout";
+            reject(new AgentClientError(reason, { retryable: true }));
+          };
+          if (controller.signal.aborted) {
+            onStreamAbort();
+          } else {
+            controller.signal.addEventListener("abort", onStreamAbort, { once: true });
+          }
+        });
         try {
           while (true) {
-            const { value, done } = await reader.read();
+            const { value, done } = await Promise.race([reader.read(), streamAborted]);
             if (controller.signal.aborted) {
-              const reason = controller.signal.reason === "timeout" ? "timeout" : "cancelled";
+              const reason = controller.signal.reason === "cancelled" ? "cancelled"
+                : controller.signal.reason === "stream_timeout" ? "stream_timeout" : "timeout";
               throw new AgentClientError(reason, { retryable: true });
             }
             if (done) break;
+            bumpIdleTimer();
             buffer += decoder.decode(value, { stream: true });
             const frames = buffer.split("\n\n");
             buffer = frames.pop() ?? "";
             for (const frame of frames) {
+              if (!frame.trim() || frame.trim().startsWith(":")) continue;
               const eventMatch = /^event:\s*(\S+)/m.exec(frame);
               const dataLine = frame.split("\n").filter(l => l.startsWith("data:")).map(l => l.slice(5).trim()).join("\n");
               if (!dataLine) continue;
@@ -641,18 +692,28 @@ export function createAgentClient({
               if (kind === "status") onStatus?.(parsed);
               else if (kind === "sentence" && parsed?.text) onSentence?.(parsed);
               else if (kind === "final") finalPayload = parsed;
+              else if (kind === "error") streamErrorPayload = parsed;
             }
           }
         } catch (err) {
           if (err instanceof AgentClientError) throw err;
           if (controller.signal.aborted) {
-            const reason = controller.signal.reason === "timeout" ? "timeout" : "cancelled";
+            const reason = controller.signal.reason === "cancelled" ? "cancelled"
+              : controller.signal.reason === "stream_timeout" ? "stream_timeout" : "timeout";
             throw new AgentClientError(reason, { retryable: true });
           }
           throw new AgentClientError("network", { retryable: true });
+        } finally {
+          controller.signal.removeEventListener("abort", onStreamAbort);
+        }
+        if (streamErrorPayload) {
+          throw new AgentClientError(
+            streamErrorPayload.code === "turn_timeout" ? "timeout" : "http",
+            { status: 500, body: streamErrorPayload, serverCode: streamErrorPayload.code ?? "service_error", retryable: true }
+          );
         }
         if (!finalPayload || !isResultEnvelope(finalPayload)) {
-          throw new AgentClientError("malformed_response", { status: response.status });
+          throw new AgentClientError("stream_incomplete", { status: response.status, retryable: true });
         }
         updateRevision(finalPayload.revision);
         lastTurn = null;
@@ -664,6 +725,7 @@ export function createAgentClient({
         };
       } finally {
         clearTimeout(timer);
+        clearTimeout(idleTimer);
         signal?.removeEventListener("abort", onAbort);
         if (activeController === controller) activeController = null;
       }

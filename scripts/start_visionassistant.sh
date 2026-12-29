@@ -10,6 +10,9 @@ RUN_DIR="${REPO_ROOT}/.run"
 PID_FILE="${RUN_DIR}/visionassistant.pids"
 LOG_DIR="${RUN_DIR}/logs"
 
+# Include macOS Tailscale App CLI and Homebrew in PATH automatically.
+export PATH="/Applications/Tailscale.app/Contents/MacOS:/opt/homebrew/bin:/usr/local/bin:${PATH}"
+
 BACKEND_HOST="${VISIONASSISTANT_BACKEND_HOST:-127.0.0.1}"
 BACKEND_PORT="${VISIONASSISTANT_BACKEND_PORT:-8000}"
 FRONTEND_HOST="${VISIONASSISTANT_FRONTEND_HOST:-127.0.0.1}"
@@ -76,6 +79,24 @@ export VLM_PROVIDER="${VLM_PROVIDER:-auto}"
 export CURRENCY_ENABLED="${CURRENCY_ENABLED:-false}"
 export AGENT_CLOUD_ALLOWED="${AGENT_CLOUD_ALLOWED:-false}"
 
+# Automatically authorize active Tailscale HTTPS origin in CORS_ORIGINS so same-origin
+# browser POSTs through Tailscale Serve + serve_frontend.py never hit 403 origin_denied.
+BASE_CORS="${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173,http://localhost:5500,http://127.0.0.1:5500}"
+if command -v tailscale >/dev/null 2>&1 && tailscale status >/dev/null 2>&1; then
+  TS_ORIGIN="$(tailscale serve status 2>/dev/null | grep -Eo 'https://[A-Za-z0-9._-]+' | head -n 1 || true)"
+  if [[ -z "${TS_ORIGIN}" ]]; then
+    TS_DNS="$(tailscale status --json 2>/dev/null | "${PYTHON_BIN}" -c 'import json,sys; d=json.load(sys.stdin); print((d.get("Self",{}).get("DNSName") or "").rstrip("."))' 2>/dev/null || true)"
+    if [[ -n "${TS_DNS}" ]]; then
+      TS_ORIGIN="https://${TS_DNS}"
+    fi
+  fi
+  if [[ -n "${TS_ORIGIN}" && ",${BASE_CORS}," != *",${TS_ORIGIN},"* ]]; then
+    BASE_CORS="${BASE_CORS},${TS_ORIGIN}"
+  fi
+fi
+export CORS_ORIGINS="${BASE_CORS}"
+echo "Authorized CORS_ORIGINS: ${CORS_ORIGINS}"
+
 echo "Starting VisionAssistant backend on http://${BACKEND_HOST}:${BACKEND_PORT} ..."
 (
   cd "${REPO_ROOT}"
@@ -121,6 +142,26 @@ echo "Starting same-origin PWA + API reverse proxy on http://${FRONTEND_HOST}:${
 )
 
 sleep 0.6
+# Warm up local Ollama VLM in background so first real-device visual question avoids cold-load stall.
+if [[ "${VLM_PROVIDER}" != "disabled" ]]; then
+  "${PYTHON_BIN}" - <<'PY' >/dev/null 2>&1 &
+import json, urllib.request
+try:
+    with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=1.0) as r:
+        models = [m.get("name", "") for m in json.loads(r.read().decode()).get("models", [])]
+    target = next((m for m in models if m.startswith("qwen2.5vl")), None)
+    if target:
+        req = urllib.request.Request(
+            "http://127.0.0.1:11434/api/generate",
+            data=json.dumps({"model": target, "prompt": "", "keep_alive": "15m"}).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        urllib.request.urlopen(req, timeout=20.0).read()
+except Exception:
+    pass
+PY
+fi
 echo ""
 echo "VisionAssistant is running:"
 echo "  Local Desktop URL : http://${FRONTEND_HOST}:${FRONTEND_PORT}/"

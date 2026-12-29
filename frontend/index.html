@@ -56,17 +56,22 @@
           <p id="companion-shortcut-text"></p>
         </div>
 
+        <button type="button" id="assist-audio-recover" class="assist-recover-btn" hidden>
+          Tap to Hear Last Response
+        </button>
+
         <button type="button" id="assist-toggle" class="assist-primary-btn" aria-pressed="false" aria-describedby="companion-state-badge companion-service-note">
           <span id="assist-toggle-label">Start Assistance</span>
         </button>
 
         <div class="companion-actions" role="group" aria-label="Primary assistant controls">
           <button type="button" id="assist-ask">Ask Question</button>
-          <button type="button" id="assist-guidance">Check Framing</button>
           <button type="button" id="assist-repeat">Repeat Last Response</button>
+          <button type="button" id="assist-cancel" class="assist-cancel-btn" hidden>Cancel / Stop</button>
+          <button type="button" id="assist-help">Help</button>
+          <button type="button" id="assist-guidance">Check Framing</button>
           <button type="button" id="assist-upload">Upload Photo</button>
           <button type="button" id="assist-audio-check">Audio Check</button>
-          <button type="button" id="assist-cancel" class="assist-cancel-btn" hidden>Cancel / Stop</button>
         </div>
 
         <div class="companion-watch-bar" id="companion-watch-banner" role="status" hidden>

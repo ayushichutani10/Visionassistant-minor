@@ -72,11 +72,16 @@ class _FastStaticHandler(SimpleHTTPRequestHandler):
                 body = self.rfile.read(length)
 
         fwd_headers = {}
+        orig_host = self.headers.get("Host")
         for key, value in self.headers.items():
             if key.lower() in _HOP_BY_HOP_HEADERS:
                 continue
             fwd_headers[key] = value
         fwd_headers["Host"] = f"{host}:{port}"
+        if orig_host and "X-Forwarded-Host" not in fwd_headers:
+            fwd_headers["X-Forwarded-Host"] = orig_host
+        if "X-Forwarded-Proto" not in fwd_headers:
+            fwd_headers["X-Forwarded-Proto"] = "https" if str(self.headers.get("Origin", "")).startswith("https://") else "http"
 
         conn_cls = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
         conn = conn_cls(host, port, timeout=60)
@@ -99,8 +104,9 @@ class _FastStaticHandler(SimpleHTTPRequestHandler):
 
             if method != "HEAD":
                 chunk_size = 512 if is_sse else 16384
+                read_fn = getattr(upstream, "read1", upstream.read) if is_sse else upstream.read
                 while True:
-                    chunk = upstream.read(chunk_size)
+                    chunk = read_fn(chunk_size)
                     if not chunk:
                         break
                     self.wfile.write(chunk)

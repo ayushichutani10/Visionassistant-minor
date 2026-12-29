@@ -16,7 +16,9 @@ export const AUTO_CAPTURE_DEFAULTS = {
   maxMotionDelta: 14,
   maxAttempts: 6,
   pollIntervalMs: 320,
-  jpegQuality: 0.88
+  jpegQuality: 0.88,
+  maxEncodeDimension: 1600,
+  captureTimeoutMs: 5000
 };
 
 const GUIDANCE_COPY = {
@@ -150,13 +152,16 @@ function defaultSampleFrame(video, width, height) {
   return ctx.getImageData(0, 0, width, height);
 }
 
-function defaultEncodeFrame(video, quality) {
+function defaultEncodeFrame(video, quality, maxDim = AUTO_CAPTURE_DEFAULTS.maxEncodeDimension) {
   if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
     return Promise.reject(new Error("Camera frame is not ready."));
   }
+  const srcW = video.videoWidth;
+  const srcH = video.videoHeight;
+  const scale = maxDim && Math.max(srcW, srcH) > maxDim ? maxDim / Math.max(srcW, srcH) : 1;
   const canvas = document.createElement("canvas");
-  canvas.width = video.videoWidth;
-  canvas.height = video.videoHeight;
+  canvas.width = Math.max(1, Math.round(srcW * scale));
+  canvas.height = Math.max(1, Math.round(srcH * scale));
   const ctx = canvas.getContext("2d");
   if (!ctx) return Promise.reject(new Error("Canvas unavailable."));
   ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
@@ -201,6 +206,7 @@ export async function autoCaptureFrame({
   config = AUTO_CAPTURE_DEFAULTS
 } = {}) {
   const settings = { ...AUTO_CAPTURE_DEFAULTS, ...config };
+  const startedAt = Date.now();
   let prevGray = null;
   let lastGuidance = null;
   let bestIssue = null;
@@ -208,6 +214,9 @@ export async function autoCaptureFrame({
 
   for (let attempt = 1; attempt <= settings.maxAttempts; attempt++) {
     if (signal?.aborted) throw new DOMException("Auto-capture cancelled.", "AbortError");
+    if (attempt > 1 && settings.captureTimeoutMs > 0 && (Date.now() - startedAt) >= settings.captureTimeoutMs) {
+      break;
+    }
 
     const imageData = sampleFrame(video, settings.sampleWidth, settings.sampleHeight);
     if (!imageData) {

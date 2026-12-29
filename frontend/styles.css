@@ -815,6 +815,20 @@ label[for="tutorial-language"] { display: block; margin-block-start: .6rem; }
   color: var(--error);
   font-weight: 800;
 }
+.assist-recover-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 100%;
+  min-block-size: max(64px, 3.6rem);
+  padding: .75rem 1rem;
+  border: 3px solid var(--focus);
+  border-radius: var(--radius-small);
+  background: var(--selected);
+  color: var(--text);
+  font-size: 1.15rem;
+  font-weight: 800;
+}
 .companion-watch-bar {
   display: flex;
   flex-wrap: wrap;

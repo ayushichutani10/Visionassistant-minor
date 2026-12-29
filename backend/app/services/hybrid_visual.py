@@ -467,7 +467,7 @@ def evaluate_contextual_scene(
     quality_notes: tuple[str, ...] = (),
     mirrored: bool = False,
     vlm_provider: ContextualVisualProvider | None = None,
-    vlm_timeout_seconds: float = 12.0,
+    vlm_timeout_seconds: float = 18.0,
 ) -> HybridVisualOutcome | None:
     """Orchestrate YOLO, OpenCV hand/colour/quality analysis, visual memory, and local VLM reasoning."""
     intent = classify_visual_query(query)
@@ -991,12 +991,17 @@ def evaluate_contextual_scene(
             fg_box = None if (hand_regions or analysis.held_candidates) else locate_foreground_object_box(image)
             crop_target = analysis.focus_region if (hand_regions or analysis.held_candidates) else fg_box
             vlm_img, used_crop = _select_vlm_crop(image, crop_target, prefer_crop=bool(hand_regions or fg_box))
-            held_hint = _summarize_detections(list(analysis.held_candidates))
+            # Filter background furniture/screens out of held hints unless explicitly held.
+            _bg_noise = {"laptop", "tv", "keyboard", "dining table", "chair", "couch", "bed"}
+            held_filtered = [c for c in analysis.held_candidates if c.label not in _bg_noise or hand_regions]
+            held_hint = _summarize_detections(list(held_filtered))
             held_prompt = (
-                "Focus strictly on any object held in the hand near the foreground; ignore any person behind it; if the hand is empty or you cannot clearly identify the object, state honestly that you cannot identify it clearly without guessing"
+                "Focus strictly on the foreground object held in the hand; ignore any person, laptop, screen, monitor, keyboard, desk, or background text behind the hand. Identify the held object and its visible colour concisely (e.g. 'It appears to be a blue pen.'), or if the hand is empty or unclear state honestly that you cannot identify it clearly without guessing"
                 if hand_regions
-                else "First check whether a hand or a clear foreground object is actually visible (do NOT invent a hand or palm on a wooden desk, table, wall, or empty surface). If only an empty surface is visible, state that no hand or object is visible. If a foreground object is visible, identify it accurately or state honestly if unsure"
+                else "First check whether a hand or a clear foreground object (such as a pen, bottle, phone, keys, or packet) is actually visible (do NOT invent a hand or palm on a wooden desk, table, wall, or empty surface) — ignore background laptops, screens, monitors, desks, or background text. If only an empty surface is visible, state that no hand or object is visible. If a foreground object is visible, identify it and its visible colour concisely or state honestly if unsure"
             )
+            # Do not pass background OCR text into held-object queries unless the user asked to read text.
+            held_ocr = ocr_text if re.search(r"\b(?:read|text|label|written|brand|name)\b", query, re.I) else None
             vlm_res = provider.answer_visual_question(
                 vlm_img,
                 query,
@@ -1005,7 +1010,7 @@ def evaluate_contextual_scene(
                 used_crop=used_crop,
                 conversation_history=effective_history,
                 detected_summary=held_hint,
-                ocr_text=ocr_text,
+                ocr_text=held_ocr,
                 quality_notes=merged_quality,
                 detailed=intent.detailed,
                 timeout_seconds=vlm_timeout_seconds,
