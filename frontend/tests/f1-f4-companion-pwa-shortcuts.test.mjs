@@ -441,6 +441,17 @@ test("F4/F5: launch params, connectivity monitor, and environment-based backend 
     }),
     "https://runtime.vision.example.org"
   );
+  // Same-origin HTTPS fallback for Tailscale Serve / Caddy mobile deployments
+  assert.equal(
+    resolveConfiguredBackendUrl({
+      search: "",
+      storage: null,
+      runtimeConfig: null,
+      documentObj: null,
+      locationObj: { protocol: "https:", origin: "https://macbook.tailnet.ts.net" }
+    }),
+    "https://macbook.tailnet.ts.net"
+  );
 
   // Honest offline connectivity status: never claims offline STT unless backend confirms it.
   const conn = createConnectivityMonitor({ navigatorObj: { onLine: false } });

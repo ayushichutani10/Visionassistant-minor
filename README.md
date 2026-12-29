@@ -103,11 +103,13 @@ flowchart TD
 VisionAssistant strictly separates **unit/mocked tests**, **previously seen regression benchmarks**, **frozen unseen holdout evaluations** (committed with SHA-256 checksums before execution with zero post-hoc tuning), and **pending physical human trials**.
 
 ### 7.1 Automated Verification Suites
+> **Note on Suite Overlap:** The Core-Only Backend suite (`296` tests) is a subset of the Full Backend + Agent suite (`1,410` tests) verified independently in a minimal environment without optional agent extras. Unique automated test count is **`1,542`** (`1,410` backend/agent + `132` frontend/PWA).
+
 | Suite | Scope | Result |
 | --- | --- | --- |
-| **Backend + Agent (`pytest`)** | FastAPI routes, LangGraph graph, planners, tools, memory, grounding, offline STT, security, concurrency | **1,409 passed, 0 failed** |
-| **Core-Only Backend (`pytest`)** | Minimal core environment without optional agent extras | **295 passed, 0 failed** |
-| **Frontend PWA (`node --test`)** | Voice companion, API/agent clients, camera overlay, accessibility modes, barge-in priority | **123 passed, 0 failed** |
+| **Backend + Agent (`pytest backend/tests`)** | FastAPI routes, LangGraph graph, planners, tools, memory, grounding, offline STT, 7-class currency abstention adapter, security, concurrency | **1,410 passed, 0 failed** |
+| **Core-Only Backend (`pytest --ignore=backend/tests/agent`)** | Subset verified independently without optional agent extras | **296 passed, 0 failed** |
+| **Frontend + PWA + Companion (`node --test`)** | Companion endpoints (`/guidance`, `/observe`, `/analyze/stream`, `/stt/*`), SSE streaming, shortcuts, PWA icons/SW privacy, accessibility modes, barge-in priority | **132 passed, 0 failed** |
 | **OpenAPI Contract Check** | Backward compatibility across all `15 / 15` frozen routes (`docs/openapi-backend-v1.json`) | **Exact schema match** |
 
 ### 7.2 Real-Model End-to-End Benchmarks (Apple Silicon M4, 100% Local)
@@ -123,10 +125,13 @@ VisionAssistant strictly separates **unit/mocked tests**, **previously seen regr
 ### 7.3 Measured Latency & Resource Profile (MacBook Air M4, 16 GB RAM)
 | Execution Path | Measured Median Latency | Resource Footprint |
 | --- | ---: | --- |
-| Continuous `/companion/observe` (dHash duplicate skip / fresh YOLO) | **1.8 ms** / **32.0 ms** | CPU only |
-| Deterministic Non-VLM (OCR, Expiry, Receipts, Quality Guards, Safety) | **19–35 ms** (p95 `~70 ms`) | `YOLO11n` (`5.4 MB`) + `tesserocr` (`~18 MB`) |
-| Local Offline STT (`faster-whisper` `base` int8) | **464–722 ms** (warm) | `~145 MB` disk, in-memory only |
-| Local VLM (`qwen2.5vl:3b` via Ollama Metal) — warm follow-up / uncached fresh | **0.64–0.84 s** / **6.0–7.2 s** | `3.2 GB` disk / `724 MB` Metal VRAM |
+| Cold Backend Startup + Full Warm-Up (`YOLO11n` + `Tesseract` + `LangGraph`) | **1.57 s** (`1,566 ms`) | **592 MiB** process RSS |
+| Companion `/companion/guidance` (Framing & Lighting Check) | **3.8 ms** | CPU only |
+| Continuous `/companion/observe` (dHash duplicate skip / fresh YOLO) | **1.8 ms** / **25.6–32.0 ms** | CPU only |
+| Deterministic Non-VLM (YOLO11n `22.3 ms`, OCR EN/HI `23–70 ms`, Expiry `38 ms`, Stream `45 ms`) | **22–70 ms** | `YOLO11n` (`5.4 MB`) + `tesserocr` (`~8.1 MB` EN/HI/TA) |
+| Local Offline STT (`faster-whisper` `base` int8; silence VAD `2.6 ms`) | **464–722 ms** (warm) | `~145 MB` disk, in-memory only |
+| Local VLM (`qwen2.5vl:3b` via Ollama Metal) — warm follow-up / fresh / cold load | **0.64–0.84 s** / **6.0–7.2 s** / **11.97 s** | `3.2 GB` disk / `724 MB` Metal VRAM |
+| Calibrated Currency Adapter (`MobileNetV3-Small`, opt-in only, disabled by default) | **7.3–12.3 ms** (MPS) / **26.9–35.6 ms** (CPU) | `5.95 MiB` checkpoint (not enabled by default) |
 
 ---
 
@@ -163,18 +168,18 @@ Place local model weights (excluded from Git; see [`THIRD_PARTY_LICENSES.md`](TH
 - `ml/models/yolo11n.pt` (Ultralytics YOLO11n)
 - `ml/models/ocr/{eng,hin,tam}.traineddata` (Tesseract `tessdata_fast`)
 
-### Run Locally
+### Run Locally (Unified Same-Origin Stack + Optional Private Tailscale HTTPS)
 ```sh
-# Pre-flight health & dependency check
-python scripts/health_check.py --require-vlm
+# Start FastAPI backend (:8000) + same-origin PWA/API reverse proxy (:5500)
+./scripts/start_visionassistant.sh
 
-# Launch full stack (Backend on :8000 + Accessible Frontend PWA on :5500)
-./scripts/run_full_app_local.sh --mode standard
+# Or expose privately to your iPhone 16 / Android over Tailscale HTTPS (zero public ports)
+./scripts/start_visionassistant.sh --tailscale
 
-# Or lightweight mode (YOLO + OCR only, no local VLM required)
-./scripts/run_full_app_local.sh --mode lightweight
+# Cleanly stop both servers (prevents orphaned processes)
+./scripts/stop_visionassistant.sh
 ```
-Open **`http://127.0.0.1:5500`** (or **`http://127.0.0.1:5500/?launch=voice`** for Voice-First launch). API contract: [`docs/openapi-backend-v1.json`](docs/openapi-backend-v1.json).
+Open **`http://127.0.0.1:5500`** (or **`http://127.0.0.1:5500/voice`** for direct Voice-First launch). For iPhone Home Screen PWA, Siri Shortcuts, iPhone 16 Action Button, Back Tap, and Android setup, see [`docs/MOBILE_PWA_AND_SHORTCUTS_GUIDE.md`](docs/MOBILE_PWA_AND_SHORTCUTS_GUIDE.md). Deployment options and Caddy/env templates live in [`docs/DEPLOYMENT_AND_HOSTING_GUIDE.md`](docs/DEPLOYMENT_AND_HOSTING_GUIDE.md) and `deploy/`. API contract: [`docs/openapi-backend-v1.json`](docs/openapi-backend-v1.json).
 
 ### Run Verification Suites
 ```sh
@@ -192,8 +197,9 @@ node --experimental-vm-modules --test frontend/tests/*.test.mjs
 - **Not Certified for Unsupervised Assistive Use:** Physical human testing with live cameras (specular glare, motion blur, dim rooms), live human microphones across accents, and VoiceOver/TalkBack screen readers (`docs/PHYSICAL_ACCESSIBILITY_TEST_PLAN.md`) has not yet been completed.
 - **Local 3B VLM Latency & Ceiling:** First-frame uncached `qwen2.5vl:3b` queries take `~6.0–7.2 s` on M4 (mitigated by fast `19–35 ms` deterministic routes and `~0.6–0.8 s` warm follow-ups), and quantized 3B models can still miss minimalist low-texture objects or suffer rare dark-background colour bleed.
 - **Offline STT Noise & Indic Ceiling:** `faster-whisper` `base` int8 degrades under heavy broadband noise (`<= 10 dB` SNR) and Tamil/Hindi loanwords; online Web Speech / OS dictation should remain available as fallback.
-- **Currency Recognition Disabled (`CURRENCY_ENABLED=false`):** Indian banknote recognition (`₹10`, `₹20`, `₹50`, `₹100`, `₹200`, `₹500`, `background`; `₹2000` excluded) is developed on isolated branch `feat/currency-recognition` and remains intentionally disabled pending completion of human-verified model training, calibration, and independent camera holdout verification.
-- **Additive Companion Frontend Wiring:** The frozen A45.5 backend exposes additive `/api/v1/companion/*` endpoints (`guidance`, `observe`, `analyze/stream`, `stt/transcribe`); full frontend wiring for those additive endpoints is documented in [`docs/VEDANT_BACKEND_INTEGRATION_HANDOVER.md`](docs/VEDANT_BACKEND_INTEGRATION_HANDOVER.md) and scheduled for joint integration.
+- **Currency Recognition Disabled by Default (`CURRENCY_ENABLED=false`):** A 7-class (`₹10`, `₹20`, `₹50`, `₹100`, `₹200`, `₹500`, `background`; withdrawn `₹2000` safely abstained) temperature-calibrated `MobileNetV3-Small` model was trained and evaluated on `feat/currency-recognition` (`86.81%` Top-1 / `0/60` background false accepts on `test_v2`; `65.36%` Top-1 overall and `83.33%` on clean real iPhone holdout captures). The safe 7-class abstention adapter is integrated behind `CURRENCY_ENABLED=false`, and currency remains intentionally disabled for unsupervised use pending additional self-captured background negatives, low-denomination (`₹10`/`₹20`/`₹50`) depth, and cropped-note validation.
+- **Mobile Browser Gesture & OS Constraints:** iOS Safari and Android Chrome require one direct tap after opening via Siri, Action Button, Back Tap, or Android shortcut before unlocking camera/microphone APIs; web apps cannot run background lock-screen wake-word detection; and `navigator.vibrate` is unsupported on iOS Safari (handled gracefully with spoken/audio cues).
+- **Physical Device Acceptance Pending:** All automated unit, integration, PWA, and local real-model checks pass, but physical iPhone 16 (VoiceOver + Safari PWA + Shortcuts) and Android (TalkBack + Chrome PWA) verification must still be completed using [`docs/MOBILE_PHYSICAL_ACCEPTANCE_CHECKLIST.md`](docs/MOBILE_PHYSICAL_ACCEPTANCE_CHECKLIST.md).
 
 ---
 
@@ -212,10 +218,14 @@ node --experimental-vm-modules --test frontend/tests/*.test.mjs
 ---
 
 ## Key Technical Documentation
-- [`docs/A45_FINAL_BACKEND_FREEZE_REPORT.md`](docs/A45_FINAL_BACKEND_FREEZE_REPORT.md) — Final backend freeze verification & regression matrix
+- [`docs/FINAL_PRODUCT_READINESS_REPORT.md`](docs/FINAL_PRODUCT_READINESS_REPORT.md) — Consolidated product readiness, real-model verification & acceptance gate
+- [`docs/MOBILE_PWA_AND_SHORTCUTS_GUIDE.md`](docs/MOBILE_PWA_AND_SHORTCUTS_GUIDE.md) — iPhone PWA, Siri, Action Button, Back Tap & Android shortcut setup
+- [`docs/DEPLOYMENT_AND_HOSTING_GUIDE.md`](docs/DEPLOYMENT_AND_HOSTING_GUIDE.md) — Private Tailscale HTTPS, lightweight VPS & hosted VLM deployment options
+- [`docs/MOBILE_PHYSICAL_ACCEPTANCE_CHECKLIST.md`](docs/MOBILE_PHYSICAL_ACCEPTANCE_CHECKLIST.md) — Sequential iPhone 16 / Android QA checklist & usability study protocol
+- [`docs/RECRUITER_AND_INTERVIEW_KIT.md`](docs/RECRUITER_AND_INTERVIEW_KIT.md) — Architecture trade-offs, resume bullets, demo script & interview Q&A
+- [`docs/GITHUB_RELEASE_PREP.md`](docs/GITHUB_RELEASE_PREP.md) — Release notes, merge commands & public visibility checklist
+- [`docs/A45_FINAL_BACKEND_FREEZE_REPORT.md`](docs/A45_FINAL_BACKEND_FREEZE_REPORT.md) — Backend freeze verification & regression matrix
 - [`docs/A44_INDEPENDENT_EVALUATION_REPORT.md`](docs/A44_INDEPENDENT_EVALUATION_REPORT.md) — Frozen unseen 44-case accessibility holdout report
 - [`docs/SECURITY_AND_PRIVACY_AUDIT.md`](docs/SECURITY_AND_PRIVACY_AUDIT.md) — Security controls, auth, upload limits & prompt-injection defenses
 - [`docs/MODEL_INVENTORY.md`](docs/MODEL_INVENTORY.md) — Model footprint, acceleration & currency readiness gates
-- [`docs/BACKEND_KNOWN_LIMITATIONS.md`](docs/BACKEND_KNOWN_LIMITATIONS.md) — Honest hardware, model, and evaluation boundaries
-- [`docs/VEDANT_BACKEND_INTEGRATION_HANDOVER.md`](docs/VEDANT_BACKEND_INTEGRATION_HANDOVER.md) — Frontend/backend integration handover & OpenAPI contract
 - [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) — Third-party library, model, and dataset licensing obligations

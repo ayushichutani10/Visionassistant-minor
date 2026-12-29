@@ -128,7 +128,8 @@ export function resolveConfiguredBackendUrl({
   storage = globalThis.localStorage,
   runtimeConfig = globalThis.__VISIONASSISTANT_CONFIG__ ?? null,
   documentObj = globalThis.document ?? null,
-  fallback = DEFAULT_RUNTIME_API_BASE_URL
+  locationObj = globalThis.location ?? null,
+  fallback = null
 } = {}) {
   try {
     const params = new URLSearchParams(search);
@@ -155,7 +156,15 @@ export function resolveConfiguredBackendUrl({
   } catch {
     // Ignore invalid meta tag.
   }
-  return validateBackendBaseUrl(fallback);
+  if (fallback) {
+    return validateBackendBaseUrl(fallback);
+  }
+  // When served over HTTPS (e.g., Tailscale Serve / Caddy reverse proxy), default to
+  // same-origin HTTPS to avoid mixed-content blocks on iOS Safari and Android Chrome.
+  if (locationObj?.protocol === "https:" && locationObj?.origin && locationObj.origin !== "null") {
+    return validateBackendBaseUrl(locationObj.origin);
+  }
+  return validateBackendBaseUrl(DEFAULT_RUNTIME_API_BASE_URL);
 }
 
 /**

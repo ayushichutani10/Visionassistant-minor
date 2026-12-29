@@ -1,6 +1,7 @@
 """Shared MobileNetV3 currency input and local checkpoint inference."""
 
 import logging
+import math
 from collections.abc import Mapping
 from pathlib import Path
 from threading import Lock
@@ -10,8 +11,17 @@ from typing import BinaryIO, NamedTuple
 from PIL import Image, ImageOps
 
 logger = logging.getLogger(__name__)
-CLASSES = ("10", "20", "50", "100", "200", "500", "2000", "background")
-CLASS_TO_INDEX = {label: index for index, label in enumerate(CLASSES)}
+ACTIVE_CLASSES = ("10", "20", "50", "100", "200", "500", "background")
+ACTIVE_CLASS_TO_INDEX = {label: index for index, label in enumerate(ACTIVE_CLASSES)}
+LEGACY_CLASSES = ("10", "20", "50", "100", "200", "500", "2000", "background")
+LEGACY_CLASS_TO_INDEX = {label: index for index, label in enumerate(LEGACY_CLASSES)}
+CLASSES = LEGACY_CLASSES
+CLASS_TO_INDEX = LEGACY_CLASS_TO_INDEX
+SUPPORTED_DENOMINATIONS = frozenset({"10", "20", "50", "100", "200", "500"})
+_VALID_SCHEMAS = (
+    (ACTIVE_CLASSES, ACTIVE_CLASS_TO_INDEX),
+    (LEGACY_CLASSES, LEGACY_CLASS_TO_INDEX),
+)
 SIZE = 224
 MEAN = (0.485, 0.456, 0.406)
 STD = (0.229, 0.224, 0.225)
@@ -50,6 +60,13 @@ class Prediction(NamedTuple):
     duration_ms: float
 
 
+def _resolve_classes(mapping: object) -> tuple[str, ...]:
+    for classes, expected in _VALID_SCHEMAS:
+        if mapping == expected:
+            return classes
+    raise ValueError("Currency checkpoint class mapping does not match supported 7-class or legacy 8-class schema")
+
+
 def load_model(path: Path, device: str):
     if not path.is_file():
         raise ModelUnavailable(f"Currency checkpoint does not exist: {path}")
@@ -61,15 +78,20 @@ def load_model(path: Path, device: str):
         payload = torch.load(path, weights_only=True, map_location="cpu")
         if not isinstance(payload, Mapping) or (
             payload.get("architecture") != ARCHITECTURE
-            or payload.get("class_to_index") != CLASS_TO_INDEX
             or payload.get("input_size") != [SIZE, SIZE]
             or payload.get("normalization") != {"mean": list(MEAN), "std": list(STD)}
             or payload.get("input_policy") != INPUT_POLICY
         ):
             raise ValueError("Currency checkpoint metadata does not match this classifier")
+        classes = _resolve_classes(payload.get("class_to_index"))
+        temperature = float(payload.get("temperature", 1.0))
+        if not math.isfinite(temperature) or temperature <= 0:
+            raise ValueError("Currency checkpoint calibration temperature must be finite and positive")
         model = mobilenet_v3_small(weights=None)
-        model.classifier[-1] = nn.Linear(model.classifier[-1].in_features, len(CLASSES))
+        model.classifier[-1] = nn.Linear(model.classifier[-1].in_features, len(classes))
         model.load_state_dict(payload["model"], strict=True)
+        model._currency_classes = classes
+        model._currency_temperature = temperature
         if device == "mps" and not torch.backends.mps.is_available():
             logger.warning("Currency MPS is unavailable. Using CPU.")
             device = "cpu"
@@ -105,9 +127,20 @@ class CurrencyClassifier:
             tensor = TF.normalize(TF.to_tensor(pad(fitted)), MEAN, STD)
             with torch.inference_mode():
                 logits = model(tensor.unsqueeze(0).to(device))
-                if logits.shape != (1, len(CLASSES)) or not torch.isfinite(logits).all().item():
+                classes = getattr(model, "_currency_classes", None)
+                if classes is None:
+                    if logits.ndim == 2 and logits.shape[1] == len(ACTIVE_CLASSES):
+                        classes = ACTIVE_CLASSES
+                    elif logits.ndim == 2 and logits.shape[1] == len(LEGACY_CLASSES):
+                        classes = LEGACY_CLASSES
+                    else:
+                        raise ValueError("Currency classifier returned unexpected logit shape")
+                if logits.shape != (1, len(classes)) or not torch.isfinite(logits).all().item():
                     raise ValueError("Currency classifier returned invalid logits")
-                scores, indices = logits.softmax(dim=1).topk(2, dim=1)
+                temperature = float(getattr(model, "_currency_temperature", 1.0))
+                if not math.isfinite(temperature) or temperature <= 0:
+                    raise ValueError("Currency classifier calibration temperature is invalid")
+                scores, indices = (logits / temperature).softmax(dim=1).topk(2, dim=1)
                 first, second = scores[0].tolist()
-                label = CLASSES[indices[0, 0].item()]
+                label = classes[indices[0, 0].item()]
             return Prediction(label, first, second, (perf_counter() - started) * 1000)

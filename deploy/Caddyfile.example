@@ -1,0 +1,46 @@
+# VisionAssistant Same-Origin HTTPS Reverse Proxy Template (Caddy)
+# Serves the static PWA frontend and proxies /api/* + /health* to FastAPI on 127.0.0.1:8000
+# with unbuffered SSE streaming and privacy-safe security headers.
+#
+# Usage:
+#   Replace vision.example.com with your domain (or use `tailscale serve --bg http://127.0.0.1:5500`
+#   for zero-config private Tailnet HTTPS without exposing any public port).
+
+vision.example.com {
+    encode gzip zstd
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+        Permissions-Policy "camera=(self), microphone=(self), geolocation=()"
+    }
+
+    # Unbuffered SSE streaming endpoint
+    @stream path /api/v1/companion/analyze/stream
+    handle @stream {
+        reverse_proxy 127.0.0.1:8000 {
+            flush_interval -1
+        }
+    }
+
+    # All backend API & health routes
+    @backend path /api/* /health /health/*
+    handle @backend {
+        reverse_proxy 127.0.0.1:8000
+    }
+
+    # Dedicated /voice shortcut launch route
+    @voice path /voice /voice/
+    handle @voice {
+        redir /?launch=voice&source=direct_route 302
+    }
+
+    # Static PWA shell
+    handle {
+        root * /srv/visionassistant/frontend
+        header /sw.js Service-Worker-Allowed "/"
+        header /sw.js Cache-Control "no-store"
+        file_server
+    }
+}

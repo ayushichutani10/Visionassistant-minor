@@ -62,5 +62,6 @@ build/
 /ml/datasets/currency_camera/*
 !/ml/datasets/currency_camera/.gitkeep
 
-# Local temporary evaluation outputs
+# Local temporary evaluation outputs and runtime PIDs/logs
 tmp/
+.run/

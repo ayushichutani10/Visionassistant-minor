@@ -34,7 +34,7 @@ def mock_prediction(monkeypatch, label, first, second):
     return classifier
 
 
-@pytest.mark.parametrize("label", CLASSES)
+@pytest.mark.parametrize("label", currency_model.ACTIVE_CLASSES)
 def test_supported_classes(image, enabled, monkeypatch, label):
     mock_prediction(monkeypatch, label, 0.91, 0.05)
     result = currency.analyze(image)
@@ -62,6 +62,51 @@ def test_rejection_hides_denomination(image, monkeypatch, first, second, thresho
     assert result.result["rejection_reason"] == reason
     assert result.result["denomination"] is None
     assert "500" not in result.spoken_response
+
+
+def test_unsupported_denomination_safely_abstains(image, enabled, monkeypatch):
+    mock_prediction(monkeypatch, "2000", 0.96, 0.02)
+    result = currency.analyze(image)
+    assert result.status == "ok"
+    assert result.result["recognition_status"] == "rejected"
+    assert result.result["rejection_reason"] == "ambiguous"
+    assert result.result["denomination"] is None
+    assert "2000" not in result.spoken_response
+
+
+def test_seven_class_calibrated_checkpoint_loads_and_applies_temperature(tmp_path):
+    from torch import nn
+    from torchvision.models import mobilenet_v3_small
+
+    model = mobilenet_v3_small(weights=None)
+    model.classifier[-1] = nn.Linear(model.classifier[-1].in_features, len(currency_model.ACTIVE_CLASSES))
+    with torch.no_grad():
+        model.classifier[-1].weight.zero_()
+        model.classifier[-1].bias.copy_(torch.tensor([0.0, 0.0, 0.0, 0.0, 4.0, 0.0, 0.0]))
+
+    ckpt_t1 = tmp_path / "m7_t1.pth"
+    ckpt_t2 = tmp_path / "m7_t2.pth"
+    base = {
+        "architecture": currency_model.ARCHITECTURE,
+        "class_to_index": currency_model.ACTIVE_CLASS_TO_INDEX,
+        "input_size": [224, 224],
+        "normalization": {"mean": list(currency_model.MEAN), "std": list(currency_model.STD)},
+        "input_policy": currency_model.INPUT_POLICY,
+        "model": model.state_dict(),
+    }
+    torch.save({**base, "temperature": 1.0}, ckpt_t1)
+    torch.save({**base, "temperature": 2.0}, ckpt_t2)
+
+    img = Image.new("RGB", (120, 80), (180, 140, 60))
+    pred_t1 = CurrencyClassifier(ckpt_t1, "cpu").predict(img)
+    pred_t2 = CurrencyClassifier(ckpt_t2, "cpu").predict(img)
+    assert pred_t1.label == "200" and pred_t2.label == "200"
+    assert pred_t1.confidence > pred_t2.confidence
+
+    ckpt_bad = tmp_path / "m7_bad_t.pth"
+    torch.save({**base, "temperature": 0.0}, ckpt_bad)
+    with pytest.raises(currency_model.ModelUnavailable):
+        currency_model.load_model(ckpt_bad, "cpu")
 
 
 def test_disabled_is_default_and_has_no_model_access(image, monkeypatch):
