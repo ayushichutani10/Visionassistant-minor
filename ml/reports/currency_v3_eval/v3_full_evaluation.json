@@ -1,0 +1,4622 @@
+{
+  "generated_utc": "2026-12-30T16:44:41.273820+00:00",
+  "selected_candidate": "v3_effnet_b0",
+  "exported_checkpoint": "ml/models/currency_selected_v3_calibrated.pth",
+  "exported_checkpoint_sha256": "fcae37654b1c2fc26ea4a5e65fedf416ff052e29746b3026de0ff3f1261e4fa2",
+  "exported_checkpoint_bytes": 16353919,
+  "validation_model_selection": {
+    "baseline_v2_a_full": {
+      "checkpoint": "external/currency_mobilenetv3_small_v2_a_full.pth",
+      "architecture": "torchvision.mobilenet_v3_small",
+      "size_mib": 5.95,
+      "val_top1": 0.8655,
+      "val_top2": 0.9484,
+      "val_macro_f1": 0.8676,
+      "val_ece": 0.0363,
+      "val_bg_false_accepts_085": 0,
+      "val_tta4_top1": 0.8655,
+      "val_tta4_macro_f1": 0.8685
+    },
+    "c5_mnv3_small": {
+      "checkpoint": "ml/models/currency_mobilenetv3_small_c5_calibrated.pth",
+      "architecture": "torchvision.mobilenet_v3_small",
+      "size_mib": 5.95,
+      "val_top1": 0.8991,
+      "val_top2": 0.935,
+      "val_macro_f1": 0.8979,
+      "val_ece": 0.0218,
+      "val_bg_false_accepts_085": 0,
+      "val_tta4_top1": 0.9081,
+      "val_tta4_macro_f1": 0.9072
+    },
+    "v3_mnv3_large": {
+      "checkpoint": "ml/models/currency_mobilenetv3_large_v3.pth",
+      "architecture": "torchvision.mobilenet_v3_large",
+      "size_mib": 16.25,
+      "val_top1": 0.9776,
+      "val_top2": 0.9933,
+      "val_macro_f1": 0.9777,
+      "val_ece": 0.1033,
+      "val_bg_false_accepts_085": 0,
+      "val_tta4_top1": 0.9664,
+      "val_tta4_macro_f1": 0.9657
+    },
+    "v3_effnet_b0": {
+      "checkpoint": "ml/models/currency_efficientnet_b0_v3.pth",
+      "architecture": "torchvision.efficientnet_b0",
+      "size_mib": 15.59,
+      "val_top1": 0.9776,
+      "val_top2": 0.9888,
+      "val_macro_f1": 0.9778,
+      "val_ece": 0.0868,
+      "val_bg_false_accepts_085": 0,
+      "val_tta4_top1": 0.9731,
+      "val_tta4_macro_f1": 0.9736
+    }
+  },
+  "calibration_split": {
+    "count": 175,
+    "fitted_temperature": 0.5806,
+    "nll_before": 0.15072,
+    "nll_after": 0.10262,
+    "pre_ece": 0.06131,
+    "post_ece": 0.03128,
+    "top1_accuracy": 0.9543,
+    "macro_f1": 0.9544
+  },
+  "independent_comparison": {
+    "baseline_v2_a_full": {
+      "architecture": "torchvision.mobilenet_v3_small",
+      "temperature": 1.0,
+      "size_mib": 5.95,
+      "test_v2": {
+        "samples": 432,
+        "classes": [
+          "10",
+          "20",
+          "50",
+          "100",
+          "200",
+          "500",
+          "background"
+        ],
+        "top1_accuracy": 0.8356,
+        "top2_accuracy": 0.9583,
+        "macro_f1": 0.8426,
+        "weighted_f1": 0.8388,
+        "ece_10_equal_width": 0.055,
+        "per_class": [
+          {
+            "class": "10",
+            "support": 69,
+            "predicted": 74,
+            "true_positives": 63,
+            "precision": 0.8514,
+            "recall": 0.913,
+            "accuracy": 0.913,
+            "f1": 0.8811
+          },
+          {
+            "class": "20",
+            "support": 69,
+            "predicted": 64,
+            "true_positives": 63,
+            "precision": 0.9844,
+            "recall": 0.913,
+            "accuracy": 0.913,
+            "f1": 0.9474
+          },
+          {
+            "class": "50",
+            "support": 68,
+            "predicted": 87,
+            "true_positives": 49,
+            "precision": 0.5632,
+            "recall": 0.7206,
+            "accuracy": 0.7206,
+            "f1": 0.6323
+          },
+          {
+            "class": "100",
+            "support": 62,
+            "predicted": 59,
+            "true_positives": 44,
+            "precision": 0.7458,
+            "recall": 0.7097,
+            "accuracy": 0.7097,
+            "f1": 0.7273
+          },
+          {
+            "class": "200",
+            "support": 48,
+            "predicted": 47,
+            "true_positives": 45,
+            "precision": 0.9574,
+            "recall": 0.9375,
+            "accuracy": 0.9375,
+            "f1": 0.9474
+          },
+          {
+            "class": "500",
+            "support": 56,
+            "predicted": 39,
+            "true_positives": 37,
+            "precision": 0.9487,
+            "recall": 0.6607,
+            "accuracy": 0.6607,
+            "f1": 0.7789
+          },
+          {
+            "class": "background",
+            "support": 60,
+            "predicted": 62,
+            "true_positives": 60,
+            "precision": 0.9677,
+            "recall": 1.0,
+            "accuracy": 1.0,
+            "f1": 0.9836
+          }
+        ],
+        "confusion_matrix_counts": [
+          [
+            63,
+            0,
+            4,
+            0,
+            0,
+            2,
+            0
+          ],
+          [
+            1,
+            63,
+            2,
+            0,
+            1,
+            0,
+            2
+          ],
+          [
+            5,
+            0,
+            49,
+            14,
+            0,
+            0,
+            0
+          ],
+          [
+            3,
+            0,
+            14,
+            44,
+            1,
+            0,
+            0
+          ],
+          [
+            1,
+            1,
+            1,
+            0,
+            45,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            17,
+            1,
+            0,
+            37,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            60
+          ]
+        ],
+        "confusion_matrix_row_percent": [
+          [
+            91.3,
+            0.0,
+            5.8,
+            0.0,
+            0.0,
+            2.9,
+            0.0
+          ],
+          [
+            1.45,
+            91.3,
+            2.9,
+            0.0,
+            1.45,
+            0.0,
+            2.9
+          ],
+          [
+            7.35,
+            0.0,
+            72.06,
+            20.59,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            4.84,
+            0.0,
+            22.58,
+            70.97,
+            1.61,
+            0.0,
+            0.0
+          ],
+          [
+            2.08,
+            2.08,
+            2.08,
+            0.0,
+            93.75,
+            0.0,
+            0.0
+          ],
+          [
+            1.79,
+            0.0,
+            30.36,
+            1.79,
+            0.0,
+            66.07,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            100.0
+          ]
+        ],
+        "threshold_sweep": [
+          {
+            "threshold": 0.5,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 351,
+            "accepted_accuracy": 0.8348,
+            "banknote_coverage": 0.9435,
+            "overall_rejection_rate": 0.1875,
+            "low_confidence_rejections": 12,
+            "ambiguous_rejections": 8,
+            "background_predictions": 62,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 21,
+            "banknote_false_rejection_rate": 0.0565
+          },
+          {
+            "threshold": 0.6,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 328,
+            "accepted_accuracy": 0.8567,
+            "banknote_coverage": 0.8817,
+            "overall_rejection_rate": 0.2407,
+            "low_confidence_rejections": 43,
+            "ambiguous_rejections": 0,
+            "background_predictions": 62,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 44,
+            "banknote_false_rejection_rate": 0.1183
+          },
+          {
+            "threshold": 0.7,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 303,
+            "accepted_accuracy": 0.8878,
+            "banknote_coverage": 0.8145,
+            "overall_rejection_rate": 0.2986,
+            "low_confidence_rejections": 68,
+            "ambiguous_rejections": 0,
+            "background_predictions": 62,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 69,
+            "banknote_false_rejection_rate": 0.1855
+          },
+          {
+            "threshold": 0.8,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 271,
+            "accepted_accuracy": 0.9151,
+            "banknote_coverage": 0.7285,
+            "overall_rejection_rate": 0.3727,
+            "low_confidence_rejections": 102,
+            "ambiguous_rejections": 0,
+            "background_predictions": 62,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 101,
+            "banknote_false_rejection_rate": 0.2715
+          },
+          {
+            "threshold": 0.85,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 254,
+            "accepted_accuracy": 0.9331,
+            "banknote_coverage": 0.6828,
+            "overall_rejection_rate": 0.412,
+            "low_confidence_rejections": 120,
+            "ambiguous_rejections": 0,
+            "background_predictions": 62,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 118,
+            "banknote_false_rejection_rate": 0.3172
+          },
+          {
+            "threshold": 0.9,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 225,
+            "accepted_accuracy": 0.9467,
+            "banknote_coverage": 0.6048,
+            "overall_rejection_rate": 0.4792,
+            "low_confidence_rejections": 149,
+            "ambiguous_rejections": 0,
+            "background_predictions": 62,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 147,
+            "banknote_false_rejection_rate": 0.3952
+          },
+          {
+            "threshold": 0.95,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 190,
+            "accepted_accuracy": 0.9737,
+            "banknote_coverage": 0.5108,
+            "overall_rejection_rate": 0.5602,
+            "low_confidence_rejections": 185,
+            "ambiguous_rejections": 0,
+            "background_predictions": 62,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 182,
+            "banknote_false_rejection_rate": 0.4892
+          }
+        ]
+      },
+      "camera_holdout": {
+        "samples": 153,
+        "classes": [
+          "10",
+          "20",
+          "50",
+          "100",
+          "200",
+          "500",
+          "background"
+        ],
+        "top1_accuracy": 0.5817,
+        "top2_accuracy": 0.7712,
+        "macro_f1": 0.4313,
+        "weighted_f1": 0.6556,
+        "ece_10_equal_width": 0.2136,
+        "per_class": [
+          {
+            "class": "10",
+            "support": 8,
+            "predicted": 48,
+            "true_positives": 6,
+            "precision": 0.125,
+            "recall": 0.75,
+            "accuracy": 0.75,
+            "f1": 0.2143
+          },
+          {
+            "class": "20",
+            "support": 4,
+            "predicted": 8,
+            "true_positives": 4,
+            "precision": 0.5,
+            "recall": 1.0,
+            "accuracy": 1.0,
+            "f1": 0.6667
+          },
+          {
+            "class": "50",
+            "support": 5,
+            "predicted": 8,
+            "true_positives": 0,
+            "precision": 0.0,
+            "recall": 0.0,
+            "accuracy": 0.0,
+            "f1": 0.0
+          },
+          {
+            "class": "100",
+            "support": 12,
+            "predicted": 8,
+            "true_positives": 2,
+            "precision": 0.25,
+            "recall": 0.1667,
+            "accuracy": 0.1667,
+            "f1": 0.2
+          },
+          {
+            "class": "200",
+            "support": 64,
+            "predicted": 44,
+            "true_positives": 42,
+            "precision": 0.9545,
+            "recall": 0.6562,
+            "accuracy": 0.6562,
+            "f1": 0.7778
+          },
+          {
+            "class": "500",
+            "support": 60,
+            "predicted": 36,
+            "true_positives": 35,
+            "precision": 0.9722,
+            "recall": 0.5833,
+            "accuracy": 0.5833,
+            "f1": 0.7292
+          },
+          {
+            "class": "background",
+            "support": 0,
+            "predicted": 1,
+            "true_positives": 0,
+            "precision": 0.0,
+            "recall": null,
+            "accuracy": null,
+            "f1": 0.0
+          }
+        ],
+        "confusion_matrix_counts": [
+          [
+            6,
+            0,
+            0,
+            0,
+            1,
+            1,
+            0
+          ],
+          [
+            0,
+            4,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            4,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0
+          ],
+          [
+            8,
+            1,
+            0,
+            2,
+            0,
+            0,
+            1
+          ],
+          [
+            20,
+            0,
+            2,
+            0,
+            42,
+            0,
+            0
+          ],
+          [
+            10,
+            3,
+            6,
+            6,
+            0,
+            35,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "confusion_matrix_row_percent": [
+          [
+            75.0,
+            0.0,
+            0.0,
+            0.0,
+            12.5,
+            12.5,
+            0.0
+          ],
+          [
+            0.0,
+            100.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            80.0,
+            0.0,
+            0.0,
+            0.0,
+            20.0,
+            0.0,
+            0.0
+          ],
+          [
+            66.67,
+            8.33,
+            0.0,
+            16.67,
+            0.0,
+            0.0,
+            8.33
+          ],
+          [
+            31.25,
+            0.0,
+            3.12,
+            0.0,
+            65.62,
+            0.0,
+            0.0
+          ],
+          [
+            16.67,
+            5.0,
+            10.0,
+            10.0,
+            0.0,
+            58.33,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        ],
+        "threshold_sweep": [
+          {
+            "threshold": 0.5,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 134,
+            "accepted_accuracy": 0.6493,
+            "banknote_coverage": 0.8758,
+            "overall_rejection_rate": 0.1242,
+            "low_confidence_rejections": 18,
+            "ambiguous_rejections": 1,
+            "background_predictions": 1,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": null,
+            "banknote_false_rejections": 19,
+            "banknote_false_rejection_rate": 0.1242
+          },
+          {
+            "threshold": 0.6,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 122,
+            "accepted_accuracy": 0.6721,
+            "banknote_coverage": 0.7974,
+            "overall_rejection_rate": 0.2026,
+            "low_confidence_rejections": 31,
+            "ambiguous_rejections": 0,
+            "background_predictions": 1,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": null,
+            "banknote_false_rejections": 31,
+            "banknote_false_rejection_rate": 0.2026
+          },
+          {
+            "threshold": 0.7,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 106,
+            "accepted_accuracy": 0.6887,
+            "banknote_coverage": 0.6928,
+            "overall_rejection_rate": 0.3072,
+            "low_confidence_rejections": 47,
+            "ambiguous_rejections": 0,
+            "background_predictions": 1,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": null,
+            "banknote_false_rejections": 47,
+            "banknote_false_rejection_rate": 0.3072
+          },
+          {
+            "threshold": 0.8,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 89,
+            "accepted_accuracy": 0.764,
+            "banknote_coverage": 0.5817,
+            "overall_rejection_rate": 0.4183,
+            "low_confidence_rejections": 64,
+            "ambiguous_rejections": 0,
+            "background_predictions": 1,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": null,
+            "banknote_false_rejections": 64,
+            "banknote_false_rejection_rate": 0.4183
+          },
+          {
+            "threshold": 0.85,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 81,
+            "accepted_accuracy": 0.7654,
+            "banknote_coverage": 0.5294,
+            "overall_rejection_rate": 0.4706,
+            "low_confidence_rejections": 72,
+            "ambiguous_rejections": 0,
+            "background_predictions": 1,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": null,
+            "banknote_false_rejections": 72,
+            "banknote_false_rejection_rate": 0.4706
+          },
+          {
+            "threshold": 0.9,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 65,
+            "accepted_accuracy": 0.8154,
+            "banknote_coverage": 0.4248,
+            "overall_rejection_rate": 0.5752,
+            "low_confidence_rejections": 88,
+            "ambiguous_rejections": 0,
+            "background_predictions": 1,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": null,
+            "banknote_false_rejections": 88,
+            "banknote_false_rejection_rate": 0.5752
+          },
+          {
+            "threshold": 0.95,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 52,
+            "accepted_accuracy": 0.8462,
+            "banknote_coverage": 0.3399,
+            "overall_rejection_rate": 0.6601,
+            "low_confidence_rejections": 101,
+            "ambiguous_rejections": 0,
+            "background_predictions": 1,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": null,
+            "banknote_false_rejections": 101,
+            "banknote_false_rejection_rate": 0.6601
+          }
+        ]
+      },
+      "test_combined": {
+        "samples": 585,
+        "classes": [
+          "10",
+          "20",
+          "50",
+          "100",
+          "200",
+          "500",
+          "background"
+        ],
+        "top1_accuracy": 0.7692,
+        "top2_accuracy": 0.9094,
+        "macro_f1": 0.7772,
+        "weighted_f1": 0.7756,
+        "ece_10_equal_width": 0.0933,
+        "per_class": [
+          {
+            "class": "10",
+            "support": 77,
+            "predicted": 122,
+            "true_positives": 69,
+            "precision": 0.5656,
+            "recall": 0.8961,
+            "accuracy": 0.8961,
+            "f1": 0.6935
+          },
+          {
+            "class": "20",
+            "support": 73,
+            "predicted": 72,
+            "true_positives": 67,
+            "precision": 0.9306,
+            "recall": 0.9178,
+            "accuracy": 0.9178,
+            "f1": 0.9241
+          },
+          {
+            "class": "50",
+            "support": 73,
+            "predicted": 95,
+            "true_positives": 49,
+            "precision": 0.5158,
+            "recall": 0.6712,
+            "accuracy": 0.6712,
+            "f1": 0.5833
+          },
+          {
+            "class": "100",
+            "support": 74,
+            "predicted": 67,
+            "true_positives": 46,
+            "precision": 0.6866,
+            "recall": 0.6216,
+            "accuracy": 0.6216,
+            "f1": 0.6525
+          },
+          {
+            "class": "200",
+            "support": 112,
+            "predicted": 91,
+            "true_positives": 87,
+            "precision": 0.956,
+            "recall": 0.7768,
+            "accuracy": 0.7768,
+            "f1": 0.8571
+          },
+          {
+            "class": "500",
+            "support": 116,
+            "predicted": 75,
+            "true_positives": 72,
+            "precision": 0.96,
+            "recall": 0.6207,
+            "accuracy": 0.6207,
+            "f1": 0.7539
+          },
+          {
+            "class": "background",
+            "support": 60,
+            "predicted": 63,
+            "true_positives": 60,
+            "precision": 0.9524,
+            "recall": 1.0,
+            "accuracy": 1.0,
+            "f1": 0.9756
+          }
+        ],
+        "confusion_matrix_counts": [
+          [
+            69,
+            0,
+            4,
+            0,
+            1,
+            3,
+            0
+          ],
+          [
+            1,
+            67,
+            2,
+            0,
+            1,
+            0,
+            2
+          ],
+          [
+            9,
+            0,
+            49,
+            14,
+            1,
+            0,
+            0
+          ],
+          [
+            11,
+            1,
+            14,
+            46,
+            1,
+            0,
+            1
+          ],
+          [
+            21,
+            1,
+            3,
+            0,
+            87,
+            0,
+            0
+          ],
+          [
+            11,
+            3,
+            23,
+            7,
+            0,
+            72,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            60
+          ]
+        ],
+        "confusion_matrix_row_percent": [
+          [
+            89.61,
+            0.0,
+            5.19,
+            0.0,
+            1.3,
+            3.9,
+            0.0
+          ],
+          [
+            1.37,
+            91.78,
+            2.74,
+            0.0,
+            1.37,
+            0.0,
+            2.74
+          ],
+          [
+            12.33,
+            0.0,
+            67.12,
+            19.18,
+            1.37,
+            0.0,
+            0.0
+          ],
+          [
+            14.86,
+            1.35,
+            18.92,
+            62.16,
+            1.35,
+            0.0,
+            1.35
+          ],
+          [
+            18.75,
+            0.89,
+            2.68,
+            0.0,
+            77.68,
+            0.0,
+            0.0
+          ],
+          [
+            9.48,
+            2.59,
+            19.83,
+            6.03,
+            0.0,
+            62.07,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            100.0
+          ]
+        ],
+        "threshold_sweep": [
+          {
+            "threshold": 0.5,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 485,
+            "accepted_accuracy": 0.7835,
+            "banknote_coverage": 0.9238,
+            "overall_rejection_rate": 0.1709,
+            "low_confidence_rejections": 30,
+            "ambiguous_rejections": 9,
+            "background_predictions": 63,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 40,
+            "banknote_false_rejection_rate": 0.0762
+          },
+          {
+            "threshold": 0.6,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 450,
+            "accepted_accuracy": 0.8067,
+            "banknote_coverage": 0.8571,
+            "overall_rejection_rate": 0.2308,
+            "low_confidence_rejections": 74,
+            "ambiguous_rejections": 0,
+            "background_predictions": 63,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 75,
+            "banknote_false_rejection_rate": 0.1429
+          },
+          {
+            "threshold": 0.7,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 409,
+            "accepted_accuracy": 0.8362,
+            "banknote_coverage": 0.779,
+            "overall_rejection_rate": 0.3009,
+            "low_confidence_rejections": 115,
+            "ambiguous_rejections": 0,
+            "background_predictions": 63,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 116,
+            "banknote_false_rejection_rate": 0.221
+          },
+          {
+            "threshold": 0.8,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 360,
+            "accepted_accuracy": 0.8778,
+            "banknote_coverage": 0.6857,
+            "overall_rejection_rate": 0.3846,
+            "low_confidence_rejections": 166,
+            "ambiguous_rejections": 0,
+            "background_predictions": 63,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 165,
+            "banknote_false_rejection_rate": 0.3143
+          },
+          {
+            "threshold": 0.85,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 335,
+            "accepted_accuracy": 0.8925,
+            "banknote_coverage": 0.6381,
+            "overall_rejection_rate": 0.4274,
+            "low_confidence_rejections": 192,
+            "ambiguous_rejections": 0,
+            "background_predictions": 63,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 190,
+            "banknote_false_rejection_rate": 0.3619
+          },
+          {
+            "threshold": 0.9,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 290,
+            "accepted_accuracy": 0.9172,
+            "banknote_coverage": 0.5524,
+            "overall_rejection_rate": 0.5043,
+            "low_confidence_rejections": 237,
+            "ambiguous_rejections": 0,
+            "background_predictions": 63,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 235,
+            "banknote_false_rejection_rate": 0.4476
+          },
+          {
+            "threshold": 0.95,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 242,
+            "accepted_accuracy": 0.9463,
+            "banknote_coverage": 0.461,
+            "overall_rejection_rate": 0.5863,
+            "low_confidence_rejections": 286,
+            "ambiguous_rejections": 0,
+            "background_predictions": 63,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 283,
+            "banknote_false_rejection_rate": 0.539
+          }
+        ]
+      },
+      "stress_unsupported_2000": {
+        "0.50": {
+          "total": 63,
+          "safe_abstained": 15,
+          "safe_abstention_rate": 0.2381,
+          "false_accepted": 48,
+          "false_accept_labels": {
+            "100": 3,
+            "20": 25,
+            "200": 1,
+            "50": 19
+          }
+        },
+        "0.60": {
+          "total": 63,
+          "safe_abstained": 18,
+          "safe_abstention_rate": 0.2857,
+          "false_accepted": 45,
+          "false_accept_labels": {
+            "100": 3,
+            "20": 23,
+            "200": 1,
+            "50": 18
+          }
+        },
+        "0.70": {
+          "total": 63,
+          "safe_abstained": 24,
+          "safe_abstention_rate": 0.381,
+          "false_accepted": 39,
+          "false_accept_labels": {
+            "100": 2,
+            "20": 21,
+            "200": 1,
+            "50": 15
+          }
+        },
+        "0.80": {
+          "total": 63,
+          "safe_abstained": 31,
+          "safe_abstention_rate": 0.4921,
+          "false_accepted": 32,
+          "false_accept_labels": {
+            "100": 2,
+            "20": 19,
+            "200": 1,
+            "50": 10
+          }
+        },
+        "0.85": {
+          "total": 63,
+          "safe_abstained": 37,
+          "safe_abstention_rate": 0.5873,
+          "false_accepted": 26,
+          "false_accept_labels": {
+            "100": 1,
+            "20": 17,
+            "200": 1,
+            "50": 7
+          }
+        },
+        "0.90": {
+          "total": 63,
+          "safe_abstained": 42,
+          "safe_abstention_rate": 0.6667,
+          "false_accepted": 21,
+          "false_accept_labels": {
+            "100": 1,
+            "20": 14,
+            "200": 1,
+            "50": 5
+          }
+        },
+        "0.95": {
+          "total": 63,
+          "safe_abstained": 53,
+          "safe_abstention_rate": 0.8413,
+          "false_accepted": 10,
+          "false_accept_labels": {
+            "20": 8,
+            "200": 1,
+            "50": 1
+          }
+        }
+      }
+    },
+    "c5_mnv3_small": {
+      "architecture": "torchvision.mobilenet_v3_small",
+      "temperature": 0.7055,
+      "size_mib": 5.95,
+      "test_v2": {
+        "samples": 432,
+        "classes": [
+          "10",
+          "20",
+          "50",
+          "100",
+          "200",
+          "500",
+          "background"
+        ],
+        "top1_accuracy": 0.8681,
+        "top2_accuracy": 0.9653,
+        "macro_f1": 0.8748,
+        "weighted_f1": 0.8698,
+        "ece_10_equal_width": 0.0399,
+        "per_class": [
+          {
+            "class": "10",
+            "support": 69,
+            "predicted": 69,
+            "true_positives": 59,
+            "precision": 0.8551,
+            "recall": 0.8551,
+            "accuracy": 0.8551,
+            "f1": 0.8551
+          },
+          {
+            "class": "20",
+            "support": 69,
+            "predicted": 65,
+            "true_positives": 62,
+            "precision": 0.9538,
+            "recall": 0.8986,
+            "accuracy": 0.8986,
+            "f1": 0.9254
+          },
+          {
+            "class": "50",
+            "support": 68,
+            "predicted": 80,
+            "true_positives": 54,
+            "precision": 0.675,
+            "recall": 0.7941,
+            "accuracy": 0.7941,
+            "f1": 0.7297
+          },
+          {
+            "class": "100",
+            "support": 62,
+            "predicted": 59,
+            "true_positives": 48,
+            "precision": 0.8136,
+            "recall": 0.7742,
+            "accuracy": 0.7742,
+            "f1": 0.7934
+          },
+          {
+            "class": "200",
+            "support": 48,
+            "predicted": 47,
+            "true_positives": 46,
+            "precision": 0.9787,
+            "recall": 0.9583,
+            "accuracy": 0.9583,
+            "f1": 0.9684
+          },
+          {
+            "class": "500",
+            "support": 56,
+            "predicted": 50,
+            "true_positives": 46,
+            "precision": 0.92,
+            "recall": 0.8214,
+            "accuracy": 0.8214,
+            "f1": 0.8679
+          },
+          {
+            "class": "background",
+            "support": 60,
+            "predicted": 62,
+            "true_positives": 60,
+            "precision": 0.9677,
+            "recall": 1.0,
+            "accuracy": 1.0,
+            "f1": 0.9836
+          }
+        ],
+        "confusion_matrix_counts": [
+          [
+            59,
+            1,
+            4,
+            2,
+            0,
+            1,
+            2
+          ],
+          [
+            2,
+            62,
+            4,
+            0,
+            1,
+            0,
+            0
+          ],
+          [
+            3,
+            0,
+            54,
+            9,
+            0,
+            2,
+            0
+          ],
+          [
+            4,
+            1,
+            8,
+            48,
+            0,
+            1,
+            0
+          ],
+          [
+            1,
+            0,
+            1,
+            0,
+            46,
+            0,
+            0
+          ],
+          [
+            0,
+            1,
+            9,
+            0,
+            0,
+            46,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            60
+          ]
+        ],
+        "confusion_matrix_row_percent": [
+          [
+            85.51,
+            1.45,
+            5.8,
+            2.9,
+            0.0,
+            1.45,
+            2.9
+          ],
+          [
+            2.9,
+            89.86,
+            5.8,
+            0.0,
+            1.45,
+            0.0,
+            0.0
+          ],
+          [
+            4.41,
+            0.0,
+            79.41,
+            13.24,
+            0.0,
+            2.94,
+            0.0
+          ],
+          [
+            6.45,
+            1.61,
+            12.9,
+            77.42,
+            0.0,
+            1.61,
+            0.0
+          ],
+          [
+            2.08,
+            0.0,
+            2.08,
+            0.0,
+            95.83,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            1.79,
+            16.07,
+            0.0,
+            0.0,
+            82.14,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            100.0
+          ]
+        ],
+        "threshold_sweep": [
+          {
+            "threshold": 0.5,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 343,
+            "accepted_accuracy": 0.8776,
+            "banknote_coverage": 0.922,
+            "overall_rejection_rate": 0.206,
+            "low_confidence_rejections": 24,
+            "ambiguous_rejections": 4,
+            "background_predictions": 62,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 29,
+            "banknote_false_rejection_rate": 0.078
+          },
+          {
+            "threshold": 0.6,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 317,
+            "accepted_accuracy": 0.9022,
+            "banknote_coverage": 0.8522,
+            "overall_rejection_rate": 0.2662,
+            "low_confidence_rejections": 55,
+            "ambiguous_rejections": 0,
+            "background_predictions": 62,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 55,
+            "banknote_false_rejection_rate": 0.1478
+          },
+          {
+            "threshold": 0.7,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 295,
+            "accepted_accuracy": 0.9254,
+            "banknote_coverage": 0.793,
+            "overall_rejection_rate": 0.3171,
+            "low_confidence_rejections": 77,
+            "ambiguous_rejections": 0,
+            "background_predictions": 62,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 77,
+            "banknote_false_rejection_rate": 0.207
+          },
+          {
+            "threshold": 0.8,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 260,
+            "accepted_accuracy": 0.9308,
+            "banknote_coverage": 0.6989,
+            "overall_rejection_rate": 0.3981,
+            "low_confidence_rejections": 112,
+            "ambiguous_rejections": 0,
+            "background_predictions": 62,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 112,
+            "banknote_false_rejection_rate": 0.3011
+          },
+          {
+            "threshold": 0.85,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 238,
+            "accepted_accuracy": 0.9412,
+            "banknote_coverage": 0.6398,
+            "overall_rejection_rate": 0.4491,
+            "low_confidence_rejections": 135,
+            "ambiguous_rejections": 0,
+            "background_predictions": 62,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 134,
+            "banknote_false_rejection_rate": 0.3602
+          },
+          {
+            "threshold": 0.9,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 217,
+            "accepted_accuracy": 0.9493,
+            "banknote_coverage": 0.5833,
+            "overall_rejection_rate": 0.4977,
+            "low_confidence_rejections": 156,
+            "ambiguous_rejections": 0,
+            "background_predictions": 62,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 155,
+            "banknote_false_rejection_rate": 0.4167
+          },
+          {
+            "threshold": 0.95,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 184,
+            "accepted_accuracy": 0.962,
+            "banknote_coverage": 0.4946,
+            "overall_rejection_rate": 0.5741,
+            "low_confidence_rejections": 198,
+            "ambiguous_rejections": 0,
+            "background_predictions": 62,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 188,
+            "banknote_false_rejection_rate": 0.5054
+          }
+        ]
+      },
+      "camera_holdout": {
+        "samples": 153,
+        "classes": [
+          "10",
+          "20",
+          "50",
+          "100",
+          "200",
+          "500",
+          "background"
+        ],
+        "top1_accuracy": 0.6536,
+        "top2_accuracy": 0.8562,
+        "macro_f1": 0.5201,
+        "weighted_f1": 0.714,
+        "ece_10_equal_width": 0.1118,
+        "per_class": [
+          {
+            "class": "10",
+            "support": 8,
+            "predicted": 29,
+            "true_positives": 3,
+            "precision": 0.1034,
+            "recall": 0.375,
+            "accuracy": 0.375,
+            "f1": 0.1622
+          },
+          {
+            "class": "20",
+            "support": 4,
+            "predicted": 9,
+            "true_positives": 4,
+            "precision": 0.4444,
+            "recall": 1.0,
+            "accuracy": 1.0,
+            "f1": 0.6154
+          },
+          {
+            "class": "50",
+            "support": 5,
+            "predicted": 6,
+            "true_positives": 1,
+            "precision": 0.1667,
+            "recall": 0.2,
+            "accuracy": 0.2,
+            "f1": 0.1818
+          },
+          {
+            "class": "100",
+            "support": 12,
+            "predicted": 12,
+            "true_positives": 7,
+            "precision": 0.5833,
+            "recall": 0.5833,
+            "accuracy": 0.5833,
+            "f1": 0.5833
+          },
+          {
+            "class": "200",
+            "support": 64,
+            "predicted": 40,
+            "true_positives": 38,
+            "precision": 0.95,
+            "recall": 0.5938,
+            "accuracy": 0.5938,
+            "f1": 0.7308
+          },
+          {
+            "class": "500",
+            "support": 60,
+            "predicted": 51,
+            "true_positives": 47,
+            "precision": 0.9216,
+            "recall": 0.7833,
+            "accuracy": 0.7833,
+            "f1": 0.8468
+          },
+          {
+            "class": "background",
+            "support": 0,
+            "predicted": 6,
+            "true_positives": 0,
+            "precision": 0.0,
+            "recall": null,
+            "accuracy": null,
+            "f1": 0.0
+          }
+        ],
+        "confusion_matrix_counts": [
+          [
+            3,
+            0,
+            0,
+            0,
+            1,
+            3,
+            1
+          ],
+          [
+            0,
+            4,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            2,
+            0,
+            1,
+            0,
+            1,
+            1,
+            0
+          ],
+          [
+            4,
+            0,
+            0,
+            7,
+            0,
+            0,
+            1
+          ],
+          [
+            18,
+            1,
+            4,
+            1,
+            38,
+            0,
+            2
+          ],
+          [
+            2,
+            4,
+            1,
+            4,
+            0,
+            47,
+            2
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "confusion_matrix_row_percent": [
+          [
+            37.5,
+            0.0,
+            0.0,
+            0.0,
+            12.5,
+            37.5,
+            12.5
+          ],
+          [
+            0.0,
+            100.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            40.0,
+            0.0,
+            20.0,
+            0.0,
+            20.0,
+            20.0,
+            0.0
+          ],
+          [
+            33.33,
+            0.0,
+            0.0,
+            58.33,
+            0.0,
+            0.0,
+            8.33
+          ],
+          [
+            28.12,
+            1.56,
+            6.25,
+            1.56,
+            59.38,
+            0.0,
+            3.12
+          ],
+          [
+            3.33,
+            6.67,
+            1.67,
+            6.67,
+            0.0,
+            78.33,
+            3.33
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        ],
+        "threshold_sweep": [
+          {
+            "threshold": 0.5,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 124,
+            "accepted_accuracy": 0.7177,
+            "banknote_coverage": 0.8105,
+            "overall_rejection_rate": 0.1895,
+            "low_confidence_rejections": 27,
+            "ambiguous_rejections": 0,
+            "background_predictions": 6,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": null,
+            "banknote_false_rejections": 29,
+            "banknote_false_rejection_rate": 0.1895
+          },
+          {
+            "threshold": 0.6,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 103,
+            "accepted_accuracy": 0.7476,
+            "banknote_coverage": 0.6732,
+            "overall_rejection_rate": 0.3268,
+            "low_confidence_rejections": 49,
+            "ambiguous_rejections": 0,
+            "background_predictions": 6,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": null,
+            "banknote_false_rejections": 50,
+            "banknote_false_rejection_rate": 0.3268
+          },
+          {
+            "threshold": 0.7,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 90,
+            "accepted_accuracy": 0.7444,
+            "banknote_coverage": 0.5882,
+            "overall_rejection_rate": 0.4118,
+            "low_confidence_rejections": 62,
+            "ambiguous_rejections": 0,
+            "background_predictions": 6,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": null,
+            "banknote_false_rejections": 63,
+            "banknote_false_rejection_rate": 0.4118
+          },
+          {
+            "threshold": 0.8,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 68,
+            "accepted_accuracy": 0.8088,
+            "banknote_coverage": 0.4444,
+            "overall_rejection_rate": 0.5556,
+            "low_confidence_rejections": 85,
+            "ambiguous_rejections": 0,
+            "background_predictions": 6,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": null,
+            "banknote_false_rejections": 85,
+            "banknote_false_rejection_rate": 0.5556
+          },
+          {
+            "threshold": 0.85,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 60,
+            "accepted_accuracy": 0.8333,
+            "banknote_coverage": 0.3922,
+            "overall_rejection_rate": 0.6078,
+            "low_confidence_rejections": 93,
+            "ambiguous_rejections": 0,
+            "background_predictions": 6,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": null,
+            "banknote_false_rejections": 93,
+            "banknote_false_rejection_rate": 0.6078
+          },
+          {
+            "threshold": 0.9,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 49,
+            "accepted_accuracy": 0.8776,
+            "banknote_coverage": 0.3203,
+            "overall_rejection_rate": 0.6797,
+            "low_confidence_rejections": 104,
+            "ambiguous_rejections": 0,
+            "background_predictions": 6,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": null,
+            "banknote_false_rejections": 104,
+            "banknote_false_rejection_rate": 0.6797
+          },
+          {
+            "threshold": 0.95,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 35,
+            "accepted_accuracy": 0.9143,
+            "banknote_coverage": 0.2288,
+            "overall_rejection_rate": 0.7712,
+            "low_confidence_rejections": 118,
+            "ambiguous_rejections": 0,
+            "background_predictions": 6,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": null,
+            "banknote_false_rejections": 118,
+            "banknote_false_rejection_rate": 0.7712
+          }
+        ]
+      },
+      "test_combined": {
+        "samples": 585,
+        "classes": [
+          "10",
+          "20",
+          "50",
+          "100",
+          "200",
+          "500",
+          "background"
+        ],
+        "top1_accuracy": 0.812,
+        "top2_accuracy": 0.9368,
+        "macro_f1": 0.8137,
+        "weighted_f1": 0.8154,
+        "ece_10_equal_width": 0.0311,
+        "per_class": [
+          {
+            "class": "10",
+            "support": 77,
+            "predicted": 98,
+            "true_positives": 62,
+            "precision": 0.6327,
+            "recall": 0.8052,
+            "accuracy": 0.8052,
+            "f1": 0.7086
+          },
+          {
+            "class": "20",
+            "support": 73,
+            "predicted": 74,
+            "true_positives": 66,
+            "precision": 0.8919,
+            "recall": 0.9041,
+            "accuracy": 0.9041,
+            "f1": 0.898
+          },
+          {
+            "class": "50",
+            "support": 73,
+            "predicted": 86,
+            "true_positives": 55,
+            "precision": 0.6395,
+            "recall": 0.7534,
+            "accuracy": 0.7534,
+            "f1": 0.6918
+          },
+          {
+            "class": "100",
+            "support": 74,
+            "predicted": 71,
+            "true_positives": 55,
+            "precision": 0.7746,
+            "recall": 0.7432,
+            "accuracy": 0.7432,
+            "f1": 0.7586
+          },
+          {
+            "class": "200",
+            "support": 112,
+            "predicted": 87,
+            "true_positives": 84,
+            "precision": 0.9655,
+            "recall": 0.75,
+            "accuracy": 0.75,
+            "f1": 0.8442
+          },
+          {
+            "class": "500",
+            "support": 116,
+            "predicted": 101,
+            "true_positives": 93,
+            "precision": 0.9208,
+            "recall": 0.8017,
+            "accuracy": 0.8017,
+            "f1": 0.8571
+          },
+          {
+            "class": "background",
+            "support": 60,
+            "predicted": 68,
+            "true_positives": 60,
+            "precision": 0.8824,
+            "recall": 1.0,
+            "accuracy": 1.0,
+            "f1": 0.9375
+          }
+        ],
+        "confusion_matrix_counts": [
+          [
+            62,
+            1,
+            4,
+            2,
+            1,
+            4,
+            3
+          ],
+          [
+            2,
+            66,
+            4,
+            0,
+            1,
+            0,
+            0
+          ],
+          [
+            5,
+            0,
+            55,
+            9,
+            1,
+            3,
+            0
+          ],
+          [
+            8,
+            1,
+            8,
+            55,
+            0,
+            1,
+            1
+          ],
+          [
+            19,
+            1,
+            5,
+            1,
+            84,
+            0,
+            2
+          ],
+          [
+            2,
+            5,
+            10,
+            4,
+            0,
+            93,
+            2
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            60
+          ]
+        ],
+        "confusion_matrix_row_percent": [
+          [
+            80.52,
+            1.3,
+            5.19,
+            2.6,
+            1.3,
+            5.19,
+            3.9
+          ],
+          [
+            2.74,
+            90.41,
+            5.48,
+            0.0,
+            1.37,
+            0.0,
+            0.0
+          ],
+          [
+            6.85,
+            0.0,
+            75.34,
+            12.33,
+            1.37,
+            4.11,
+            0.0
+          ],
+          [
+            10.81,
+            1.35,
+            10.81,
+            74.32,
+            0.0,
+            1.35,
+            1.35
+          ],
+          [
+            16.96,
+            0.89,
+            4.46,
+            0.89,
+            75.0,
+            0.0,
+            1.79
+          ],
+          [
+            1.72,
+            4.31,
+            8.62,
+            3.45,
+            0.0,
+            80.17,
+            1.72
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            100.0
+          ]
+        ],
+        "threshold_sweep": [
+          {
+            "threshold": 0.5,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 467,
+            "accepted_accuracy": 0.8351,
+            "banknote_coverage": 0.8895,
+            "overall_rejection_rate": 0.2017,
+            "low_confidence_rejections": 51,
+            "ambiguous_rejections": 4,
+            "background_predictions": 68,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 58,
+            "banknote_false_rejection_rate": 0.1105
+          },
+          {
+            "threshold": 0.6,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 420,
+            "accepted_accuracy": 0.8643,
+            "banknote_coverage": 0.8,
+            "overall_rejection_rate": 0.2821,
+            "low_confidence_rejections": 104,
+            "ambiguous_rejections": 0,
+            "background_predictions": 68,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 105,
+            "banknote_false_rejection_rate": 0.2
+          },
+          {
+            "threshold": 0.7,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 385,
+            "accepted_accuracy": 0.8831,
+            "banknote_coverage": 0.7333,
+            "overall_rejection_rate": 0.3419,
+            "low_confidence_rejections": 139,
+            "ambiguous_rejections": 0,
+            "background_predictions": 68,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 140,
+            "banknote_false_rejection_rate": 0.2667
+          },
+          {
+            "threshold": 0.8,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 328,
+            "accepted_accuracy": 0.9055,
+            "banknote_coverage": 0.6248,
+            "overall_rejection_rate": 0.4393,
+            "low_confidence_rejections": 197,
+            "ambiguous_rejections": 0,
+            "background_predictions": 68,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 197,
+            "banknote_false_rejection_rate": 0.3752
+          },
+          {
+            "threshold": 0.85,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 298,
+            "accepted_accuracy": 0.9195,
+            "banknote_coverage": 0.5676,
+            "overall_rejection_rate": 0.4906,
+            "low_confidence_rejections": 228,
+            "ambiguous_rejections": 0,
+            "background_predictions": 68,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 227,
+            "banknote_false_rejection_rate": 0.4324
+          },
+          {
+            "threshold": 0.9,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 266,
+            "accepted_accuracy": 0.9361,
+            "banknote_coverage": 0.5067,
+            "overall_rejection_rate": 0.5453,
+            "low_confidence_rejections": 260,
+            "ambiguous_rejections": 0,
+            "background_predictions": 68,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 259,
+            "banknote_false_rejection_rate": 0.4933
+          },
+          {
+            "threshold": 0.95,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 219,
+            "accepted_accuracy": 0.9543,
+            "banknote_coverage": 0.4171,
+            "overall_rejection_rate": 0.6256,
+            "low_confidence_rejections": 316,
+            "ambiguous_rejections": 0,
+            "background_predictions": 68,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 306,
+            "banknote_false_rejection_rate": 0.5829
+          }
+        ]
+      },
+      "stress_unsupported_2000": {
+        "0.50": {
+          "total": 63,
+          "safe_abstained": 28,
+          "safe_abstention_rate": 0.4444,
+          "false_accepted": 35,
+          "false_accept_labels": {
+            "100": 4,
+            "20": 12,
+            "50": 17,
+            "500": 2
+          }
+        },
+        "0.60": {
+          "total": 63,
+          "safe_abstained": 30,
+          "safe_abstention_rate": 0.4762,
+          "false_accepted": 33,
+          "false_accept_labels": {
+            "100": 3,
+            "20": 11,
+            "50": 17,
+            "500": 2
+          }
+        },
+        "0.70": {
+          "total": 63,
+          "safe_abstained": 38,
+          "safe_abstention_rate": 0.6032,
+          "false_accepted": 25,
+          "false_accept_labels": {
+            "100": 2,
+            "20": 9,
+            "50": 13,
+            "500": 1
+          }
+        },
+        "0.80": {
+          "total": 63,
+          "safe_abstained": 45,
+          "safe_abstention_rate": 0.7143,
+          "false_accepted": 18,
+          "false_accept_labels": {
+            "100": 1,
+            "20": 6,
+            "50": 10,
+            "500": 1
+          }
+        },
+        "0.85": {
+          "total": 63,
+          "safe_abstained": 49,
+          "safe_abstention_rate": 0.7778,
+          "false_accepted": 14,
+          "false_accept_labels": {
+            "100": 1,
+            "20": 5,
+            "50": 7,
+            "500": 1
+          }
+        },
+        "0.90": {
+          "total": 63,
+          "safe_abstained": 54,
+          "safe_abstention_rate": 0.8571,
+          "false_accepted": 9,
+          "false_accept_labels": {
+            "20": 2,
+            "50": 6,
+            "500": 1
+          }
+        },
+        "0.95": {
+          "total": 63,
+          "safe_abstained": 56,
+          "safe_abstention_rate": 0.8889,
+          "false_accepted": 7,
+          "false_accept_labels": {
+            "20": 2,
+            "50": 4,
+            "500": 1
+          }
+        }
+      }
+    },
+    "v3_mnv3_large": {
+      "architecture": "torchvision.mobilenet_v3_large",
+      "temperature": 1.0,
+      "size_mib": 16.25,
+      "test_v2": {
+        "samples": 432,
+        "classes": [
+          "10",
+          "20",
+          "50",
+          "100",
+          "200",
+          "500",
+          "background"
+        ],
+        "top1_accuracy": 0.956,
+        "top2_accuracy": 0.9861,
+        "macro_f1": 0.9581,
+        "weighted_f1": 0.9558,
+        "ece_10_equal_width": 0.0744,
+        "per_class": [
+          {
+            "class": "10",
+            "support": 69,
+            "predicted": 71,
+            "true_positives": 65,
+            "precision": 0.9155,
+            "recall": 0.942,
+            "accuracy": 0.942,
+            "f1": 0.9286
+          },
+          {
+            "class": "20",
+            "support": 69,
+            "predicted": 68,
+            "true_positives": 66,
+            "precision": 0.9706,
+            "recall": 0.9565,
+            "accuracy": 0.9565,
+            "f1": 0.9635
+          },
+          {
+            "class": "50",
+            "support": 68,
+            "predicted": 63,
+            "true_positives": 60,
+            "precision": 0.9524,
+            "recall": 0.8824,
+            "accuracy": 0.8824,
+            "f1": 0.916
+          },
+          {
+            "class": "100",
+            "support": 62,
+            "predicted": 63,
+            "true_positives": 60,
+            "precision": 0.9524,
+            "recall": 0.9677,
+            "accuracy": 0.9677,
+            "f1": 0.96
+          },
+          {
+            "class": "200",
+            "support": 48,
+            "predicted": 49,
+            "true_positives": 48,
+            "precision": 0.9796,
+            "recall": 1.0,
+            "accuracy": 1.0,
+            "f1": 0.9897
+          },
+          {
+            "class": "500",
+            "support": 56,
+            "predicted": 57,
+            "true_positives": 55,
+            "precision": 0.9649,
+            "recall": 0.9821,
+            "accuracy": 0.9821,
+            "f1": 0.9735
+          },
+          {
+            "class": "background",
+            "support": 60,
+            "predicted": 61,
+            "true_positives": 59,
+            "precision": 0.9672,
+            "recall": 0.9833,
+            "accuracy": 0.9833,
+            "f1": 0.9752
+          }
+        ],
+        "confusion_matrix_counts": [
+          [
+            65,
+            2,
+            2,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            66,
+            0,
+            0,
+            1,
+            0,
+            2
+          ],
+          [
+            4,
+            0,
+            60,
+            3,
+            0,
+            1,
+            0
+          ],
+          [
+            1,
+            0,
+            1,
+            60,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            48,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            0,
+            0,
+            55,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            59
+          ]
+        ],
+        "confusion_matrix_row_percent": [
+          [
+            94.2,
+            2.9,
+            2.9,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            95.65,
+            0.0,
+            0.0,
+            1.45,
+            0.0,
+            2.9
+          ],
+          [
+            5.88,
+            0.0,
+            88.24,
+            4.41,
+            0.0,
+            1.47,
+            0.0
+          ],
+          [
+            1.61,
+            0.0,
+            1.61,
+            96.77,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            100.0,
+            0.0,
+            0.0
+          ],
+          [
+            1.79,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            98.21,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.67,
+            98.33
+          ]
+        ],
+        "threshold_sweep": [
+          {
+            "threshold": 0.5,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 361,
+            "accepted_accuracy": 0.9695,
+            "banknote_coverage": 0.9677,
+            "overall_rejection_rate": 0.1644,
+            "low_confidence_rejections": 12,
+            "ambiguous_rejections": 0,
+            "background_predictions": 61,
+            "background_false_accepts": 1,
+            "background_false_acceptance_rate": 0.0167,
+            "banknote_false_rejections": 12,
+            "banknote_false_rejection_rate": 0.0323
+          },
+          {
+            "threshold": 0.6,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 353,
+            "accepted_accuracy": 0.9745,
+            "banknote_coverage": 0.9489,
+            "overall_rejection_rate": 0.1829,
+            "low_confidence_rejections": 20,
+            "ambiguous_rejections": 0,
+            "background_predictions": 61,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 19,
+            "banknote_false_rejection_rate": 0.0511
+          },
+          {
+            "threshold": 0.7,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 332,
+            "accepted_accuracy": 0.9789,
+            "banknote_coverage": 0.8925,
+            "overall_rejection_rate": 0.2315,
+            "low_confidence_rejections": 42,
+            "ambiguous_rejections": 0,
+            "background_predictions": 61,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 40,
+            "banknote_false_rejection_rate": 0.1075
+          },
+          {
+            "threshold": 0.8,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 313,
+            "accepted_accuracy": 0.984,
+            "banknote_coverage": 0.8414,
+            "overall_rejection_rate": 0.2755,
+            "low_confidence_rejections": 62,
+            "ambiguous_rejections": 0,
+            "background_predictions": 61,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 59,
+            "banknote_false_rejection_rate": 0.1586
+          },
+          {
+            "threshold": 0.85,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 282,
+            "accepted_accuracy": 0.9858,
+            "banknote_coverage": 0.7581,
+            "overall_rejection_rate": 0.3472,
+            "low_confidence_rejections": 95,
+            "ambiguous_rejections": 0,
+            "background_predictions": 61,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 90,
+            "banknote_false_rejection_rate": 0.2419
+          },
+          {
+            "threshold": 0.9,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 238,
+            "accepted_accuracy": 0.9916,
+            "banknote_coverage": 0.6398,
+            "overall_rejection_rate": 0.4491,
+            "low_confidence_rejections": 145,
+            "ambiguous_rejections": 0,
+            "background_predictions": 61,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 134,
+            "banknote_false_rejection_rate": 0.3602
+          },
+          {
+            "threshold": 0.95,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 146,
+            "accepted_accuracy": 0.9863,
+            "banknote_coverage": 0.3925,
+            "overall_rejection_rate": 0.662,
+            "low_confidence_rejections": 253,
+            "ambiguous_rejections": 0,
+            "background_predictions": 61,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 226,
+            "banknote_false_rejection_rate": 0.6075
+          }
+        ]
+      },
+      "camera_holdout": {
+        "samples": 153,
+        "classes": [
+          "10",
+          "20",
+          "50",
+          "100",
+          "200",
+          "500",
+          "background"
+        ],
+        "top1_accuracy": 0.8235,
+        "top2_accuracy": 0.9216,
+        "macro_f1": 0.7419,
+        "weighted_f1": 0.8422,
+        "ece_10_equal_width": 0.1264,
+        "per_class": [
+          {
+            "class": "10",
+            "support": 8,
+            "predicted": 17,
+            "true_positives": 8,
+            "precision": 0.4706,
+            "recall": 1.0,
+            "accuracy": 1.0,
+            "f1": 0.64
+          },
+          {
+            "class": "20",
+            "support": 4,
+            "predicted": 12,
+            "true_positives": 4,
+            "precision": 0.3333,
+            "recall": 1.0,
+            "accuracy": 1.0,
+            "f1": 0.5
+          },
+          {
+            "class": "50",
+            "support": 5,
+            "predicted": 8,
+            "true_positives": 5,
+            "precision": 0.625,
+            "recall": 1.0,
+            "accuracy": 1.0,
+            "f1": 0.7692
+          },
+          {
+            "class": "100",
+            "support": 12,
+            "predicted": 18,
+            "true_positives": 12,
+            "precision": 0.6667,
+            "recall": 1.0,
+            "accuracy": 1.0,
+            "f1": 0.8
+          },
+          {
+            "class": "200",
+            "support": 64,
+            "predicted": 57,
+            "true_positives": 57,
+            "precision": 1.0,
+            "recall": 0.8906,
+            "accuracy": 0.8906,
+            "f1": 0.9421
+          },
+          {
+            "class": "500",
+            "support": 60,
+            "predicted": 40,
+            "true_positives": 40,
+            "precision": 1.0,
+            "recall": 0.6667,
+            "accuracy": 0.6667,
+            "f1": 0.8
+          },
+          {
+            "class": "background",
+            "support": 0,
+            "predicted": 1,
+            "true_positives": 0,
+            "precision": 0.0,
+            "recall": null,
+            "accuracy": null,
+            "f1": 0.0
+          }
+        ],
+        "confusion_matrix_counts": [
+          [
+            8,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            4,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            5,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            12,
+            0,
+            0,
+            0
+          ],
+          [
+            4,
+            0,
+            1,
+            1,
+            57,
+            0,
+            1
+          ],
+          [
+            5,
+            8,
+            2,
+            5,
+            0,
+            40,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "confusion_matrix_row_percent": [
+          [
+            100.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            100.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            100.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            100.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            6.25,
+            0.0,
+            1.56,
+            1.56,
+            89.06,
+            0.0,
+            1.56
+          ],
+          [
+            8.33,
+            13.33,
+            3.33,
+            8.33,
+            0.0,
+            66.67,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        ],
+        "threshold_sweep": [
+          {
+            "threshold": 0.5,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 119,
+            "accepted_accuracy": 0.9076,
+            "banknote_coverage": 0.7778,
+            "overall_rejection_rate": 0.2222,
+            "low_confidence_rejections": 34,
+            "ambiguous_rejections": 0,
+            "background_predictions": 1,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": null,
+            "banknote_false_rejections": 34,
+            "banknote_false_rejection_rate": 0.2222
+          },
+          {
+            "threshold": 0.6,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 101,
+            "accepted_accuracy": 0.9208,
+            "banknote_coverage": 0.6601,
+            "overall_rejection_rate": 0.3399,
+            "low_confidence_rejections": 52,
+            "ambiguous_rejections": 0,
+            "background_predictions": 1,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": null,
+            "banknote_false_rejections": 52,
+            "banknote_false_rejection_rate": 0.3399
+          },
+          {
+            "threshold": 0.7,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 84,
+            "accepted_accuracy": 0.9643,
+            "banknote_coverage": 0.549,
+            "overall_rejection_rate": 0.451,
+            "low_confidence_rejections": 69,
+            "ambiguous_rejections": 0,
+            "background_predictions": 1,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": null,
+            "banknote_false_rejections": 69,
+            "banknote_false_rejection_rate": 0.451
+          },
+          {
+            "threshold": 0.8,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 58,
+            "accepted_accuracy": 0.9828,
+            "banknote_coverage": 0.3791,
+            "overall_rejection_rate": 0.6209,
+            "low_confidence_rejections": 95,
+            "ambiguous_rejections": 0,
+            "background_predictions": 1,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": null,
+            "banknote_false_rejections": 95,
+            "banknote_false_rejection_rate": 0.6209
+          },
+          {
+            "threshold": 0.85,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 52,
+            "accepted_accuracy": 0.9808,
+            "banknote_coverage": 0.3399,
+            "overall_rejection_rate": 0.6601,
+            "low_confidence_rejections": 101,
+            "ambiguous_rejections": 0,
+            "background_predictions": 1,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": null,
+            "banknote_false_rejections": 101,
+            "banknote_false_rejection_rate": 0.6601
+          },
+          {
+            "threshold": 0.9,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 32,
+            "accepted_accuracy": 0.9688,
+            "banknote_coverage": 0.2092,
+            "overall_rejection_rate": 0.7908,
+            "low_confidence_rejections": 121,
+            "ambiguous_rejections": 0,
+            "background_predictions": 1,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": null,
+            "banknote_false_rejections": 121,
+            "banknote_false_rejection_rate": 0.7908
+          },
+          {
+            "threshold": 0.95,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 11,
+            "accepted_accuracy": 1.0,
+            "banknote_coverage": 0.0719,
+            "overall_rejection_rate": 0.9281,
+            "low_confidence_rejections": 142,
+            "ambiguous_rejections": 0,
+            "background_predictions": 1,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": null,
+            "banknote_false_rejections": 142,
+            "banknote_false_rejection_rate": 0.9281
+          }
+        ]
+      },
+      "test_combined": {
+        "samples": 585,
+        "classes": [
+          "10",
+          "20",
+          "50",
+          "100",
+          "200",
+          "500",
+          "background"
+        ],
+        "top1_accuracy": 0.9214,
+        "top2_accuracy": 0.9692,
+        "macro_f1": 0.922,
+        "weighted_f1": 0.9213,
+        "ece_10_equal_width": 0.0875,
+        "per_class": [
+          {
+            "class": "10",
+            "support": 77,
+            "predicted": 88,
+            "true_positives": 73,
+            "precision": 0.8295,
+            "recall": 0.9481,
+            "accuracy": 0.9481,
+            "f1": 0.8848
+          },
+          {
+            "class": "20",
+            "support": 73,
+            "predicted": 80,
+            "true_positives": 70,
+            "precision": 0.875,
+            "recall": 0.9589,
+            "accuracy": 0.9589,
+            "f1": 0.915
+          },
+          {
+            "class": "50",
+            "support": 73,
+            "predicted": 71,
+            "true_positives": 65,
+            "precision": 0.9155,
+            "recall": 0.8904,
+            "accuracy": 0.8904,
+            "f1": 0.9028
+          },
+          {
+            "class": "100",
+            "support": 74,
+            "predicted": 81,
+            "true_positives": 72,
+            "precision": 0.8889,
+            "recall": 0.973,
+            "accuracy": 0.973,
+            "f1": 0.929
+          },
+          {
+            "class": "200",
+            "support": 112,
+            "predicted": 106,
+            "true_positives": 105,
+            "precision": 0.9906,
+            "recall": 0.9375,
+            "accuracy": 0.9375,
+            "f1": 0.9633
+          },
+          {
+            "class": "500",
+            "support": 116,
+            "predicted": 97,
+            "true_positives": 95,
+            "precision": 0.9794,
+            "recall": 0.819,
+            "accuracy": 0.819,
+            "f1": 0.892
+          },
+          {
+            "class": "background",
+            "support": 60,
+            "predicted": 62,
+            "true_positives": 59,
+            "precision": 0.9516,
+            "recall": 0.9833,
+            "accuracy": 0.9833,
+            "f1": 0.9672
+          }
+        ],
+        "confusion_matrix_counts": [
+          [
+            73,
+            2,
+            2,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            70,
+            0,
+            0,
+            1,
+            0,
+            2
+          ],
+          [
+            4,
+            0,
+            65,
+            3,
+            0,
+            1,
+            0
+          ],
+          [
+            1,
+            0,
+            1,
+            72,
+            0,
+            0,
+            0
+          ],
+          [
+            4,
+            0,
+            1,
+            1,
+            105,
+            0,
+            1
+          ],
+          [
+            6,
+            8,
+            2,
+            5,
+            0,
+            95,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            59
+          ]
+        ],
+        "confusion_matrix_row_percent": [
+          [
+            94.81,
+            2.6,
+            2.6,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            95.89,
+            0.0,
+            0.0,
+            1.37,
+            0.0,
+            2.74
+          ],
+          [
+            5.48,
+            0.0,
+            89.04,
+            4.11,
+            0.0,
+            1.37,
+            0.0
+          ],
+          [
+            1.35,
+            0.0,
+            1.35,
+            97.3,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            3.57,
+            0.0,
+            0.89,
+            0.89,
+            93.75,
+            0.0,
+            0.89
+          ],
+          [
+            5.17,
+            6.9,
+            1.72,
+            4.31,
+            0.0,
+            81.9,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.67,
+            98.33
+          ]
+        ],
+        "threshold_sweep": [
+          {
+            "threshold": 0.5,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 480,
+            "accepted_accuracy": 0.9542,
+            "banknote_coverage": 0.9124,
+            "overall_rejection_rate": 0.1795,
+            "low_confidence_rejections": 46,
+            "ambiguous_rejections": 0,
+            "background_predictions": 62,
+            "background_false_accepts": 1,
+            "background_false_acceptance_rate": 0.0167,
+            "banknote_false_rejections": 46,
+            "banknote_false_rejection_rate": 0.0876
+          },
+          {
+            "threshold": 0.6,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 454,
+            "accepted_accuracy": 0.9626,
+            "banknote_coverage": 0.8648,
+            "overall_rejection_rate": 0.2239,
+            "low_confidence_rejections": 72,
+            "ambiguous_rejections": 0,
+            "background_predictions": 62,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 71,
+            "banknote_false_rejection_rate": 0.1352
+          },
+          {
+            "threshold": 0.7,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 416,
+            "accepted_accuracy": 0.976,
+            "banknote_coverage": 0.7924,
+            "overall_rejection_rate": 0.2889,
+            "low_confidence_rejections": 111,
+            "ambiguous_rejections": 0,
+            "background_predictions": 62,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 109,
+            "banknote_false_rejection_rate": 0.2076
+          },
+          {
+            "threshold": 0.8,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 371,
+            "accepted_accuracy": 0.9838,
+            "banknote_coverage": 0.7067,
+            "overall_rejection_rate": 0.3658,
+            "low_confidence_rejections": 157,
+            "ambiguous_rejections": 0,
+            "background_predictions": 62,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 154,
+            "banknote_false_rejection_rate": 0.2933
+          },
+          {
+            "threshold": 0.85,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 334,
+            "accepted_accuracy": 0.985,
+            "banknote_coverage": 0.6362,
+            "overall_rejection_rate": 0.4291,
+            "low_confidence_rejections": 196,
+            "ambiguous_rejections": 0,
+            "background_predictions": 62,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 191,
+            "banknote_false_rejection_rate": 0.3638
+          },
+          {
+            "threshold": 0.9,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 270,
+            "accepted_accuracy": 0.9889,
+            "banknote_coverage": 0.5143,
+            "overall_rejection_rate": 0.5385,
+            "low_confidence_rejections": 266,
+            "ambiguous_rejections": 0,
+            "background_predictions": 62,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 255,
+            "banknote_false_rejection_rate": 0.4857
+          },
+          {
+            "threshold": 0.95,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 157,
+            "accepted_accuracy": 0.9873,
+            "banknote_coverage": 0.299,
+            "overall_rejection_rate": 0.7316,
+            "low_confidence_rejections": 395,
+            "ambiguous_rejections": 0,
+            "background_predictions": 62,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 368,
+            "banknote_false_rejection_rate": 0.701
+          }
+        ]
+      },
+      "stress_unsupported_2000": {
+        "0.50": {
+          "total": 63,
+          "safe_abstained": 44,
+          "safe_abstention_rate": 0.6984,
+          "false_accepted": 19,
+          "false_accept_labels": {
+            "100": 19
+          }
+        },
+        "0.60": {
+          "total": 63,
+          "safe_abstained": 44,
+          "safe_abstention_rate": 0.6984,
+          "false_accepted": 19,
+          "false_accept_labels": {
+            "100": 19
+          }
+        },
+        "0.70": {
+          "total": 63,
+          "safe_abstained": 46,
+          "safe_abstention_rate": 0.7302,
+          "false_accepted": 17,
+          "false_accept_labels": {
+            "100": 17
+          }
+        },
+        "0.80": {
+          "total": 63,
+          "safe_abstained": 54,
+          "safe_abstention_rate": 0.8571,
+          "false_accepted": 9,
+          "false_accept_labels": {
+            "100": 9
+          }
+        },
+        "0.85": {
+          "total": 63,
+          "safe_abstained": 58,
+          "safe_abstention_rate": 0.9206,
+          "false_accepted": 5,
+          "false_accept_labels": {
+            "100": 5
+          }
+        },
+        "0.90": {
+          "total": 63,
+          "safe_abstained": 60,
+          "safe_abstention_rate": 0.9524,
+          "false_accepted": 3,
+          "false_accept_labels": {
+            "100": 3
+          }
+        },
+        "0.95": {
+          "total": 63,
+          "safe_abstained": 62,
+          "safe_abstention_rate": 0.9841,
+          "false_accepted": 1,
+          "false_accept_labels": {
+            "100": 1
+          }
+        }
+      }
+    },
+    "v3_effnet_b0": {
+      "architecture": "torchvision.efficientnet_b0",
+      "temperature": 0.5806,
+      "size_mib": 15.6,
+      "test_v2": {
+        "samples": 432,
+        "classes": [
+          "10",
+          "20",
+          "50",
+          "100",
+          "200",
+          "500",
+          "background"
+        ],
+        "top1_accuracy": 0.9444,
+        "top2_accuracy": 0.9815,
+        "macro_f1": 0.9474,
+        "weighted_f1": 0.9443,
+        "ece_10_equal_width": 0.0187,
+        "per_class": [
+          {
+            "class": "10",
+            "support": 69,
+            "predicted": 65,
+            "true_positives": 62,
+            "precision": 0.9538,
+            "recall": 0.8986,
+            "accuracy": 0.8986,
+            "f1": 0.9254
+          },
+          {
+            "class": "20",
+            "support": 69,
+            "predicted": 65,
+            "true_positives": 64,
+            "precision": 0.9846,
+            "recall": 0.9275,
+            "accuracy": 0.9275,
+            "f1": 0.9552
+          },
+          {
+            "class": "50",
+            "support": 68,
+            "predicted": 68,
+            "true_positives": 60,
+            "precision": 0.8824,
+            "recall": 0.8824,
+            "accuracy": 0.8824,
+            "f1": 0.8824
+          },
+          {
+            "class": "100",
+            "support": 62,
+            "predicted": 65,
+            "true_positives": 59,
+            "precision": 0.9077,
+            "recall": 0.9516,
+            "accuracy": 0.9516,
+            "f1": 0.9291
+          },
+          {
+            "class": "200",
+            "support": 48,
+            "predicted": 49,
+            "true_positives": 48,
+            "precision": 0.9796,
+            "recall": 1.0,
+            "accuracy": 1.0,
+            "f1": 0.9897
+          },
+          {
+            "class": "500",
+            "support": 56,
+            "predicted": 56,
+            "true_positives": 55,
+            "precision": 0.9821,
+            "recall": 0.9821,
+            "accuracy": 0.9821,
+            "f1": 0.9821
+          },
+          {
+            "class": "background",
+            "support": 60,
+            "predicted": 64,
+            "true_positives": 60,
+            "precision": 0.9375,
+            "recall": 1.0,
+            "accuracy": 1.0,
+            "f1": 0.9677
+          }
+        ],
+        "confusion_matrix_counts": [
+          [
+            62,
+            1,
+            5,
+            0,
+            0,
+            0,
+            1
+          ],
+          [
+            1,
+            64,
+            1,
+            0,
+            1,
+            0,
+            2
+          ],
+          [
+            1,
+            0,
+            60,
+            6,
+            0,
+            1,
+            0
+          ],
+          [
+            1,
+            0,
+            2,
+            59,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            48,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            55,
+            1
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            60
+          ]
+        ],
+        "confusion_matrix_row_percent": [
+          [
+            89.86,
+            1.45,
+            7.25,
+            0.0,
+            0.0,
+            0.0,
+            1.45
+          ],
+          [
+            1.45,
+            92.75,
+            1.45,
+            0.0,
+            1.45,
+            0.0,
+            2.9
+          ],
+          [
+            1.47,
+            0.0,
+            88.24,
+            8.82,
+            0.0,
+            1.47,
+            0.0
+          ],
+          [
+            1.61,
+            0.0,
+            3.23,
+            95.16,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            100.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            98.21,
+            1.79
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            100.0
+          ]
+        ],
+        "threshold_sweep": [
+          {
+            "threshold": 0.5,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 364,
+            "accepted_accuracy": 0.9533,
+            "banknote_coverage": 0.9785,
+            "overall_rejection_rate": 0.1574,
+            "low_confidence_rejections": 1,
+            "ambiguous_rejections": 3,
+            "background_predictions": 64,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 8,
+            "banknote_false_rejection_rate": 0.0215
+          },
+          {
+            "threshold": 0.6,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 361,
+            "accepted_accuracy": 0.9584,
+            "banknote_coverage": 0.9704,
+            "overall_rejection_rate": 0.1644,
+            "low_confidence_rejections": 7,
+            "ambiguous_rejections": 0,
+            "background_predictions": 64,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 11,
+            "banknote_false_rejection_rate": 0.0296
+          },
+          {
+            "threshold": 0.7,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 351,
+            "accepted_accuracy": 0.9744,
+            "banknote_coverage": 0.9435,
+            "overall_rejection_rate": 0.1875,
+            "low_confidence_rejections": 18,
+            "ambiguous_rejections": 0,
+            "background_predictions": 64,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 21,
+            "banknote_false_rejection_rate": 0.0565
+          },
+          {
+            "threshold": 0.8,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 337,
+            "accepted_accuracy": 0.9822,
+            "banknote_coverage": 0.9059,
+            "overall_rejection_rate": 0.2199,
+            "low_confidence_rejections": 35,
+            "ambiguous_rejections": 0,
+            "background_predictions": 64,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 35,
+            "banknote_false_rejection_rate": 0.0941
+          },
+          {
+            "threshold": 0.85,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 329,
+            "accepted_accuracy": 0.9878,
+            "banknote_coverage": 0.8844,
+            "overall_rejection_rate": 0.2384,
+            "low_confidence_rejections": 43,
+            "ambiguous_rejections": 0,
+            "background_predictions": 64,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 43,
+            "banknote_false_rejection_rate": 0.1156
+          },
+          {
+            "threshold": 0.9,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 321,
+            "accepted_accuracy": 0.9875,
+            "banknote_coverage": 0.8629,
+            "overall_rejection_rate": 0.2569,
+            "low_confidence_rejections": 51,
+            "ambiguous_rejections": 0,
+            "background_predictions": 64,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 51,
+            "banknote_false_rejection_rate": 0.1371
+          },
+          {
+            "threshold": 0.95,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 308,
+            "accepted_accuracy": 0.9935,
+            "banknote_coverage": 0.828,
+            "overall_rejection_rate": 0.287,
+            "low_confidence_rejections": 64,
+            "ambiguous_rejections": 0,
+            "background_predictions": 64,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 64,
+            "banknote_false_rejection_rate": 0.172
+          }
+        ]
+      },
+      "camera_holdout": {
+        "samples": 153,
+        "classes": [
+          "10",
+          "20",
+          "50",
+          "100",
+          "200",
+          "500",
+          "background"
+        ],
+        "top1_accuracy": 0.817,
+        "top2_accuracy": 0.9739,
+        "macro_f1": 0.7627,
+        "weighted_f1": 0.8494,
+        "ece_10_equal_width": 0.0891,
+        "per_class": [
+          {
+            "class": "10",
+            "support": 8,
+            "predicted": 18,
+            "true_positives": 6,
+            "precision": 0.3333,
+            "recall": 0.75,
+            "accuracy": 0.75,
+            "f1": 0.4615
+          },
+          {
+            "class": "20",
+            "support": 4,
+            "predicted": 12,
+            "true_positives": 4,
+            "precision": 0.3333,
+            "recall": 1.0,
+            "accuracy": 1.0,
+            "f1": 0.5
+          },
+          {
+            "class": "50",
+            "support": 5,
+            "predicted": 5,
+            "true_positives": 5,
+            "precision": 1.0,
+            "recall": 1.0,
+            "accuracy": 1.0,
+            "f1": 1.0
+          },
+          {
+            "class": "100",
+            "support": 12,
+            "predicted": 16,
+            "true_positives": 12,
+            "precision": 0.75,
+            "recall": 1.0,
+            "accuracy": 1.0,
+            "f1": 0.8571
+          },
+          {
+            "class": "200",
+            "support": 64,
+            "predicted": 52,
+            "true_positives": 51,
+            "precision": 0.9808,
+            "recall": 0.7969,
+            "accuracy": 0.7969,
+            "f1": 0.8793
+          },
+          {
+            "class": "500",
+            "support": 60,
+            "predicted": 47,
+            "true_positives": 47,
+            "precision": 1.0,
+            "recall": 0.7833,
+            "accuracy": 0.7833,
+            "f1": 0.8785
+          },
+          {
+            "class": "background",
+            "support": 0,
+            "predicted": 3,
+            "true_positives": 0,
+            "precision": 0.0,
+            "recall": null,
+            "accuracy": null,
+            "f1": 0.0
+          }
+        ],
+        "confusion_matrix_counts": [
+          [
+            6,
+            0,
+            0,
+            0,
+            1,
+            0,
+            1
+          ],
+          [
+            0,
+            4,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            5,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            12,
+            0,
+            0,
+            0
+          ],
+          [
+            10,
+            0,
+            0,
+            1,
+            51,
+            0,
+            2
+          ],
+          [
+            2,
+            8,
+            0,
+            3,
+            0,
+            47,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "confusion_matrix_row_percent": [
+          [
+            75.0,
+            0.0,
+            0.0,
+            0.0,
+            12.5,
+            0.0,
+            12.5
+          ],
+          [
+            0.0,
+            100.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            100.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            100.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            15.62,
+            0.0,
+            0.0,
+            1.56,
+            79.69,
+            0.0,
+            3.12
+          ],
+          [
+            3.33,
+            13.33,
+            0.0,
+            5.0,
+            0.0,
+            78.33,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        ],
+        "threshold_sweep": [
+          {
+            "threshold": 0.5,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 144,
+            "accepted_accuracy": 0.8403,
+            "banknote_coverage": 0.9412,
+            "overall_rejection_rate": 0.0588,
+            "low_confidence_rejections": 4,
+            "ambiguous_rejections": 2,
+            "background_predictions": 3,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": null,
+            "banknote_false_rejections": 9,
+            "banknote_false_rejection_rate": 0.0588
+          },
+          {
+            "threshold": 0.6,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 135,
+            "accepted_accuracy": 0.8519,
+            "banknote_coverage": 0.8824,
+            "overall_rejection_rate": 0.1176,
+            "low_confidence_rejections": 15,
+            "ambiguous_rejections": 0,
+            "background_predictions": 3,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": null,
+            "banknote_false_rejections": 18,
+            "banknote_false_rejection_rate": 0.1176
+          },
+          {
+            "threshold": 0.7,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 127,
+            "accepted_accuracy": 0.8819,
+            "banknote_coverage": 0.8301,
+            "overall_rejection_rate": 0.1699,
+            "low_confidence_rejections": 23,
+            "ambiguous_rejections": 0,
+            "background_predictions": 3,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": null,
+            "banknote_false_rejections": 26,
+            "banknote_false_rejection_rate": 0.1699
+          },
+          {
+            "threshold": 0.8,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 115,
+            "accepted_accuracy": 0.9217,
+            "banknote_coverage": 0.7516,
+            "overall_rejection_rate": 0.2484,
+            "low_confidence_rejections": 38,
+            "ambiguous_rejections": 0,
+            "background_predictions": 3,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": null,
+            "banknote_false_rejections": 38,
+            "banknote_false_rejection_rate": 0.2484
+          },
+          {
+            "threshold": 0.85,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 107,
+            "accepted_accuracy": 0.9439,
+            "banknote_coverage": 0.6993,
+            "overall_rejection_rate": 0.3007,
+            "low_confidence_rejections": 46,
+            "ambiguous_rejections": 0,
+            "background_predictions": 3,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": null,
+            "banknote_false_rejections": 46,
+            "banknote_false_rejection_rate": 0.3007
+          },
+          {
+            "threshold": 0.9,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 93,
+            "accepted_accuracy": 0.957,
+            "banknote_coverage": 0.6078,
+            "overall_rejection_rate": 0.3922,
+            "low_confidence_rejections": 60,
+            "ambiguous_rejections": 0,
+            "background_predictions": 3,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": null,
+            "banknote_false_rejections": 60,
+            "banknote_false_rejection_rate": 0.3922
+          },
+          {
+            "threshold": 0.95,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 78,
+            "accepted_accuracy": 0.9872,
+            "banknote_coverage": 0.5098,
+            "overall_rejection_rate": 0.4902,
+            "low_confidence_rejections": 75,
+            "ambiguous_rejections": 0,
+            "background_predictions": 3,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": null,
+            "banknote_false_rejections": 75,
+            "banknote_false_rejection_rate": 0.4902
+          }
+        ]
+      },
+      "test_combined": {
+        "samples": 585,
+        "classes": [
+          "10",
+          "20",
+          "50",
+          "100",
+          "200",
+          "500",
+          "background"
+        ],
+        "top1_accuracy": 0.9111,
+        "top2_accuracy": 0.9795,
+        "macro_f1": 0.9099,
+        "weighted_f1": 0.9116,
+        "ece_10_equal_width": 0.0313,
+        "per_class": [
+          {
+            "class": "10",
+            "support": 77,
+            "predicted": 83,
+            "true_positives": 68,
+            "precision": 0.8193,
+            "recall": 0.8831,
+            "accuracy": 0.8831,
+            "f1": 0.85
+          },
+          {
+            "class": "20",
+            "support": 73,
+            "predicted": 77,
+            "true_positives": 68,
+            "precision": 0.8831,
+            "recall": 0.9315,
+            "accuracy": 0.9315,
+            "f1": 0.9067
+          },
+          {
+            "class": "50",
+            "support": 73,
+            "predicted": 73,
+            "true_positives": 65,
+            "precision": 0.8904,
+            "recall": 0.8904,
+            "accuracy": 0.8904,
+            "f1": 0.8904
+          },
+          {
+            "class": "100",
+            "support": 74,
+            "predicted": 81,
+            "true_positives": 71,
+            "precision": 0.8765,
+            "recall": 0.9595,
+            "accuracy": 0.9595,
+            "f1": 0.9161
+          },
+          {
+            "class": "200",
+            "support": 112,
+            "predicted": 101,
+            "true_positives": 99,
+            "precision": 0.9802,
+            "recall": 0.8839,
+            "accuracy": 0.8839,
+            "f1": 0.9296
+          },
+          {
+            "class": "500",
+            "support": 116,
+            "predicted": 103,
+            "true_positives": 102,
+            "precision": 0.9903,
+            "recall": 0.8793,
+            "accuracy": 0.8793,
+            "f1": 0.9315
+          },
+          {
+            "class": "background",
+            "support": 60,
+            "predicted": 67,
+            "true_positives": 60,
+            "precision": 0.8955,
+            "recall": 1.0,
+            "accuracy": 1.0,
+            "f1": 0.9449
+          }
+        ],
+        "confusion_matrix_counts": [
+          [
+            68,
+            1,
+            5,
+            0,
+            1,
+            0,
+            2
+          ],
+          [
+            1,
+            68,
+            1,
+            0,
+            1,
+            0,
+            2
+          ],
+          [
+            1,
+            0,
+            65,
+            6,
+            0,
+            1,
+            0
+          ],
+          [
+            1,
+            0,
+            2,
+            71,
+            0,
+            0,
+            0
+          ],
+          [
+            10,
+            0,
+            0,
+            1,
+            99,
+            0,
+            2
+          ],
+          [
+            2,
+            8,
+            0,
+            3,
+            0,
+            102,
+            1
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            60
+          ]
+        ],
+        "confusion_matrix_row_percent": [
+          [
+            88.31,
+            1.3,
+            6.49,
+            0.0,
+            1.3,
+            0.0,
+            2.6
+          ],
+          [
+            1.37,
+            93.15,
+            1.37,
+            0.0,
+            1.37,
+            0.0,
+            2.74
+          ],
+          [
+            1.37,
+            0.0,
+            89.04,
+            8.22,
+            0.0,
+            1.37,
+            0.0
+          ],
+          [
+            1.35,
+            0.0,
+            2.7,
+            95.95,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            8.93,
+            0.0,
+            0.0,
+            0.89,
+            88.39,
+            0.0,
+            1.79
+          ],
+          [
+            1.72,
+            6.9,
+            0.0,
+            2.59,
+            0.0,
+            87.93,
+            0.86
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            100.0
+          ]
+        ],
+        "threshold_sweep": [
+          {
+            "threshold": 0.5,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 508,
+            "accepted_accuracy": 0.9213,
+            "banknote_coverage": 0.9676,
+            "overall_rejection_rate": 0.1316,
+            "low_confidence_rejections": 5,
+            "ambiguous_rejections": 5,
+            "background_predictions": 67,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 17,
+            "banknote_false_rejection_rate": 0.0324
+          },
+          {
+            "threshold": 0.6,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 496,
+            "accepted_accuracy": 0.9294,
+            "banknote_coverage": 0.9448,
+            "overall_rejection_rate": 0.1521,
+            "low_confidence_rejections": 22,
+            "ambiguous_rejections": 0,
+            "background_predictions": 67,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 29,
+            "banknote_false_rejection_rate": 0.0552
+          },
+          {
+            "threshold": 0.7,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 478,
+            "accepted_accuracy": 0.9498,
+            "banknote_coverage": 0.9105,
+            "overall_rejection_rate": 0.1829,
+            "low_confidence_rejections": 41,
+            "ambiguous_rejections": 0,
+            "background_predictions": 67,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 47,
+            "banknote_false_rejection_rate": 0.0895
+          },
+          {
+            "threshold": 0.8,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 452,
+            "accepted_accuracy": 0.9668,
+            "banknote_coverage": 0.861,
+            "overall_rejection_rate": 0.2274,
+            "low_confidence_rejections": 73,
+            "ambiguous_rejections": 0,
+            "background_predictions": 67,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 73,
+            "banknote_false_rejection_rate": 0.139
+          },
+          {
+            "threshold": 0.85,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 436,
+            "accepted_accuracy": 0.9771,
+            "banknote_coverage": 0.8305,
+            "overall_rejection_rate": 0.2547,
+            "low_confidence_rejections": 89,
+            "ambiguous_rejections": 0,
+            "background_predictions": 67,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 89,
+            "banknote_false_rejection_rate": 0.1695
+          },
+          {
+            "threshold": 0.9,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 414,
+            "accepted_accuracy": 0.9807,
+            "banknote_coverage": 0.7886,
+            "overall_rejection_rate": 0.2923,
+            "low_confidence_rejections": 111,
+            "ambiguous_rejections": 0,
+            "background_predictions": 67,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 111,
+            "banknote_false_rejection_rate": 0.2114
+          },
+          {
+            "threshold": 0.95,
+            "ambiguity_margin": 0.1,
+            "accepted_banknote_predictions": 386,
+            "accepted_accuracy": 0.9922,
+            "banknote_coverage": 0.7352,
+            "overall_rejection_rate": 0.3402,
+            "low_confidence_rejections": 139,
+            "ambiguous_rejections": 0,
+            "background_predictions": 67,
+            "background_false_accepts": 0,
+            "background_false_acceptance_rate": 0.0,
+            "banknote_false_rejections": 139,
+            "banknote_false_rejection_rate": 0.2648
+          }
+        ]
+      },
+      "stress_unsupported_2000": {
+        "0.50": {
+          "total": 63,
+          "safe_abstained": 20,
+          "safe_abstention_rate": 0.3175,
+          "false_accepted": 43,
+          "false_accept_labels": {
+            "100": 25,
+            "20": 16,
+            "200": 1,
+            "50": 1
+          }
+        },
+        "0.60": {
+          "total": 63,
+          "safe_abstained": 22,
+          "safe_abstention_rate": 0.3492,
+          "false_accepted": 41,
+          "false_accept_labels": {
+            "100": 24,
+            "20": 15,
+            "200": 1,
+            "50": 1
+          }
+        },
+        "0.70": {
+          "total": 63,
+          "safe_abstained": 28,
+          "safe_abstention_rate": 0.4444,
+          "false_accepted": 35,
+          "false_accept_labels": {
+            "100": 21,
+            "20": 12,
+            "200": 1,
+            "50": 1
+          }
+        },
+        "0.80": {
+          "total": 63,
+          "safe_abstained": 39,
+          "safe_abstention_rate": 0.619,
+          "false_accepted": 24,
+          "false_accept_labels": {
+            "100": 16,
+            "20": 7,
+            "50": 1
+          }
+        },
+        "0.85": {
+          "total": 63,
+          "safe_abstained": 44,
+          "safe_abstention_rate": 0.6984,
+          "false_accepted": 19,
+          "false_accept_labels": {
+            "100": 14,
+            "20": 4,
+            "50": 1
+          }
+        },
+        "0.90": {
+          "total": 63,
+          "safe_abstained": 48,
+          "safe_abstention_rate": 0.7619,
+          "false_accepted": 15,
+          "false_accept_labels": {
+            "100": 13,
+            "20": 2
+          }
+        },
+        "0.95": {
+          "total": 63,
+          "safe_abstained": 54,
+          "safe_abstention_rate": 0.8571,
+          "false_accepted": 9,
+          "false_accept_labels": {
+            "100": 7,
+            "20": 2
+          }
+        }
+      }
+    }
+  },
+  "camera_holdout_slices": {
+    "clean": {
+      "count": 42,
+      "top1_accuracy": 0.8571,
+      "coverage_at_thr": 0.8333,
+      "accepted_count": 35,
+      "accepted_accuracy": 0.9429,
+      "abstained_count": 7
+    },
+    "useful_variation": {
+      "count": 68,
+      "top1_accuracy": 0.8235,
+      "coverage_at_thr": 0.6765,
+      "accepted_count": 46,
+      "accepted_accuracy": 0.9565,
+      "abstained_count": 22
+    },
+    "challenging": {
+      "count": 43,
+      "top1_accuracy": 0.7674,
+      "coverage_at_thr": 0.6047,
+      "accepted_count": 26,
+      "accepted_accuracy": 0.9231,
+      "abstained_count": 17
+    },
+    "folded": {
+      "count": 79,
+      "top1_accuracy": 0.7722,
+      "coverage_at_thr": 0.6076,
+      "accepted_count": 48,
+      "accepted_accuracy": 0.9375,
+      "abstained_count": 31
+    },
+    "cropped": {
+      "count": 20,
+      "top1_accuracy": 0.8,
+      "coverage_at_thr": 0.65,
+      "accepted_count": 13,
+      "accepted_accuracy": 0.9231,
+      "abstained_count": 7
+    },
+    "heavy_occlusion": {
+      "count": 54,
+      "top1_accuracy": 0.8148,
+      "coverage_at_thr": 0.6296,
+      "accepted_count": 34,
+      "accepted_accuracy": 0.9706,
+      "abstained_count": 20
+    },
+    "blur": {
+      "count": 4,
+      "top1_accuracy": 0.75,
+      "coverage_at_thr": 0.5,
+      "accepted_count": 2,
+      "accepted_accuracy": 1.0,
+      "abstained_count": 2
+    },
+    "poor_lighting": {
+      "count": 1,
+      "top1_accuracy": 0.0,
+      "coverage_at_thr": 0.0,
+      "accepted_count": 0,
+      "accepted_accuracy": null,
+      "abstained_count": 1
+    },
+    "multiple_notes": {
+      "count": 17,
+      "top1_accuracy": 0.9412,
+      "coverage_at_thr": 0.7647,
+      "accepted_count": 13,
+      "accepted_accuracy": 1.0,
+      "abstained_count": 4
+    },
+    "side_front": {
+      "count": 50,
+      "top1_accuracy": 0.86,
+      "coverage_at_thr": 0.82,
+      "accepted_count": 41,
+      "accepted_accuracy": 0.9512,
+      "abstained_count": 9
+    },
+    "side_back": {
+      "count": 101,
+      "top1_accuracy": 0.7921,
+      "coverage_at_thr": 0.6337,
+      "accepted_count": 64,
+      "accepted_accuracy": 0.9375,
+      "abstained_count": 37
+    },
+    "series_modern": {
+      "count": 153,
+      "top1_accuracy": 0.817,
+      "coverage_at_thr": 0.6993,
+      "accepted_count": 107,
+      "accepted_accuracy": 0.9439,
+      "abstained_count": 46
+    },
+    "series_old": {
+      "count": 0
+    }
+  },
+  "runtime_policy_sweep": {
+    "test_v2": {
+      "0.80": {
+        "banknote_total": 372,
+        "banknote_accepted": 337,
+        "banknote_coverage": 0.9059,
+        "accepted_accuracy": 0.9822,
+        "background_total": 60,
+        "background_false_accepts": 0,
+        "entropy_extra_rejections": 0
+      },
+      "0.85": {
+        "banknote_total": 372,
+        "banknote_accepted": 329,
+        "banknote_coverage": 0.8844,
+        "accepted_accuracy": 0.9878,
+        "background_total": 60,
+        "background_false_accepts": 0,
+        "entropy_extra_rejections": 0
+      },
+      "0.90": {
+        "banknote_total": 372,
+        "banknote_accepted": 321,
+        "banknote_coverage": 0.8629,
+        "accepted_accuracy": 0.9875,
+        "background_total": 60,
+        "background_false_accepts": 0,
+        "entropy_extra_rejections": 0
+      },
+      "0.95": {
+        "banknote_total": 372,
+        "banknote_accepted": 308,
+        "banknote_coverage": 0.828,
+        "accepted_accuracy": 0.9935,
+        "background_total": 60,
+        "background_false_accepts": 0,
+        "entropy_extra_rejections": 0
+      }
+    },
+    "camera_holdout": {
+      "0.80": {
+        "banknote_total": 153,
+        "banknote_accepted": 115,
+        "banknote_coverage": 0.7516,
+        "accepted_accuracy": 0.9217,
+        "background_total": 0,
+        "background_false_accepts": 0,
+        "entropy_extra_rejections": 0
+      },
+      "0.85": {
+        "banknote_total": 153,
+        "banknote_accepted": 107,
+        "banknote_coverage": 0.6993,
+        "accepted_accuracy": 0.9439,
+        "background_total": 0,
+        "background_false_accepts": 0,
+        "entropy_extra_rejections": 0
+      },
+      "0.90": {
+        "banknote_total": 153,
+        "banknote_accepted": 93,
+        "banknote_coverage": 0.6078,
+        "accepted_accuracy": 0.957,
+        "background_total": 0,
+        "background_false_accepts": 0,
+        "entropy_extra_rejections": 0
+      },
+      "0.95": {
+        "banknote_total": 153,
+        "banknote_accepted": 78,
+        "banknote_coverage": 0.5098,
+        "accepted_accuracy": 0.9872,
+        "background_total": 0,
+        "background_false_accepts": 0,
+        "entropy_extra_rejections": 0
+      }
+    },
+    "test_combined": {
+      "0.80": {
+        "banknote_total": 525,
+        "banknote_accepted": 452,
+        "banknote_coverage": 0.861,
+        "accepted_accuracy": 0.9668,
+        "background_total": 60,
+        "background_false_accepts": 0,
+        "entropy_extra_rejections": 0
+      },
+      "0.85": {
+        "banknote_total": 525,
+        "banknote_accepted": 436,
+        "banknote_coverage": 0.8305,
+        "accepted_accuracy": 0.9771,
+        "background_total": 60,
+        "background_false_accepts": 0,
+        "entropy_extra_rejections": 0
+      },
+      "0.90": {
+        "banknote_total": 525,
+        "banknote_accepted": 414,
+        "banknote_coverage": 0.7886,
+        "accepted_accuracy": 0.9807,
+        "background_total": 60,
+        "background_false_accepts": 0,
+        "entropy_extra_rejections": 0
+      },
+      "0.95": {
+        "banknote_total": 525,
+        "banknote_accepted": 386,
+        "banknote_coverage": 0.7352,
+        "accepted_accuracy": 0.9922,
+        "background_total": 60,
+        "background_false_accepts": 0,
+        "entropy_extra_rejections": 0
+      }
+    }
+  },
+  "stress_multinote": {
+    "session1_count": 2,
+    "abstained_at_085": 0,
+    "camera_holdout_multinote": {
+      "count": 17,
+      "top1_accuracy": 0.9412,
+      "coverage_at_thr": 0.7647,
+      "accepted_count": 13,
+      "accepted_accuracy": 1.0,
+      "abstained_count": 4
+    }
+  },
+  "controlled_robustness_suite_test_v2": {
+    "rot_90": {
+      "top1_accuracy": 0.9421,
+      "macro_f1": 0.9449,
+      "coverage_at_085": 0.8925,
+      "accepted_acc_at_085": 0.9789,
+      "bg_false_accepts_at_085": 0
+    },
+    "rot_180": {
+      "top1_accuracy": 0.9329,
+      "macro_f1": 0.9364,
+      "coverage_at_085": 0.8898,
+      "accepted_acc_at_085": 0.9698,
+      "bg_false_accepts_at_085": 0
+    },
+    "rot_270": {
+      "top1_accuracy": 0.9352,
+      "macro_f1": 0.937,
+      "coverage_at_085": 0.8817,
+      "accepted_acc_at_085": 0.9817,
+      "bg_false_accepts_at_085": 0
+    },
+    "dark_045": {
+      "top1_accuracy": 0.956,
+      "macro_f1": 0.9588,
+      "coverage_at_085": 0.9059,
+      "accepted_acc_at_085": 0.9822,
+      "bg_false_accepts_at_085": 0
+    },
+    "bright_165": {
+      "top1_accuracy": 0.8264,
+      "macro_f1": 0.822,
+      "coverage_at_085": 0.7204,
+      "accepted_acc_at_085": 0.9328,
+      "bg_false_accepts_at_085": 0
+    },
+    "blur_25": {
+      "top1_accuracy": 0.7778,
+      "macro_f1": 0.7762,
+      "coverage_at_085": 0.6183,
+      "accepted_acc_at_085": 0.9565,
+      "bg_false_accepts_at_085": 0
+    },
+    "occluded_30": {
+      "top1_accuracy": 0.7778,
+      "macro_f1": 0.7793,
+      "coverage_at_085": 0.6505,
+      "accepted_acc_at_085": 0.9339,
+      "bg_false_accepts_at_085": 0
+    },
+    "cropped_60": {
+      "top1_accuracy": 0.9583,
+      "macro_f1": 0.9595,
+      "coverage_at_085": 0.8978,
+      "accepted_acc_at_085": 0.991,
+      "bg_false_accepts_at_085": 0
+    }
+  },
+  "latency_and_memory": {
+    "mps": {
+      "n_images": 50,
+      "model_load_ms": 145.21,
+      "e2e_median_ms": 17.31,
+      "e2e_p95_ms": 21.13,
+      "forward_median_ms": 5.95,
+      "checkpoint_mib": 15.6,
+      "standalone_peak_rss_mib": 512.1
+    },
+    "cpu": {
+      "n_images": 50,
+      "model_load_ms": 57.1,
+      "e2e_median_ms": 88.92,
+      "e2e_p95_ms": 91.96,
+      "forward_median_ms": 80.81,
+      "checkpoint_mib": 15.6,
+      "standalone_peak_rss_mib": 381.7
+    }
+  }
+}

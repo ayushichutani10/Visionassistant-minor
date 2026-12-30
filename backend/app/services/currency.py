@@ -18,6 +18,7 @@ from .preprocessing import PreprocessedImage
 
 logger = logging.getLogger(__name__)
 AMBIGUITY_MARGIN = 0.10
+MAX_NORMALIZED_ENTROPY = 0.55
 _classifier_lock = Lock()
 Rejection = Literal["background", "low_confidence", "ambiguous"]
 
@@ -30,6 +31,8 @@ def rejection_reason(prediction: Prediction, threshold: float) -> Rejection | No
     if prediction.confidence < threshold:
         return "low_confidence"
     if prediction.confidence - prediction.runner_up_confidence < AMBIGUITY_MARGIN:
+        return "ambiguous"
+    if getattr(prediction, "normalized_entropy", 0.0) > MAX_NORMALIZED_ENTROPY:
         return "ambiguous"
     if prediction.label == "background":
         return "background"

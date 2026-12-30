@@ -1,0 +1,326 @@
+{
+  "samples": 153,
+  "classes": [
+    "10",
+    "20",
+    "50",
+    "100",
+    "200",
+    "500",
+    "background"
+  ],
+  "top1_accuracy": 0.817,
+  "top2_accuracy": 0.9739,
+  "macro_f1": 0.7627,
+  "weighted_f1": 0.8494,
+  "ece_10_equal_width": 0.0891,
+  "per_class": [
+    {
+      "class": "10",
+      "support": 8,
+      "predicted": 18,
+      "true_positives": 6,
+      "precision": 0.3333,
+      "recall": 0.75,
+      "accuracy": 0.75,
+      "f1": 0.4615
+    },
+    {
+      "class": "20",
+      "support": 4,
+      "predicted": 12,
+      "true_positives": 4,
+      "precision": 0.3333,
+      "recall": 1.0,
+      "accuracy": 1.0,
+      "f1": 0.5
+    },
+    {
+      "class": "50",
+      "support": 5,
+      "predicted": 5,
+      "true_positives": 5,
+      "precision": 1.0,
+      "recall": 1.0,
+      "accuracy": 1.0,
+      "f1": 1.0
+    },
+    {
+      "class": "100",
+      "support": 12,
+      "predicted": 16,
+      "true_positives": 12,
+      "precision": 0.75,
+      "recall": 1.0,
+      "accuracy": 1.0,
+      "f1": 0.8571
+    },
+    {
+      "class": "200",
+      "support": 64,
+      "predicted": 52,
+      "true_positives": 51,
+      "precision": 0.9808,
+      "recall": 0.7969,
+      "accuracy": 0.7969,
+      "f1": 0.8793
+    },
+    {
+      "class": "500",
+      "support": 60,
+      "predicted": 47,
+      "true_positives": 47,
+      "precision": 1.0,
+      "recall": 0.7833,
+      "accuracy": 0.7833,
+      "f1": 0.8785
+    },
+    {
+      "class": "background",
+      "support": 0,
+      "predicted": 3,
+      "true_positives": 0,
+      "precision": 0.0,
+      "recall": null,
+      "accuracy": null,
+      "f1": 0.0
+    }
+  ],
+  "confusion_matrix_counts": [
+    [
+      6,
+      0,
+      0,
+      0,
+      1,
+      0,
+      1
+    ],
+    [
+      0,
+      4,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      5,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      12,
+      0,
+      0,
+      0
+    ],
+    [
+      10,
+      0,
+      0,
+      1,
+      51,
+      0,
+      2
+    ],
+    [
+      2,
+      8,
+      0,
+      3,
+      0,
+      47,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ]
+  ],
+  "confusion_matrix_row_percent": [
+    [
+      75.0,
+      0.0,
+      0.0,
+      0.0,
+      12.5,
+      0.0,
+      12.5
+    ],
+    [
+      0.0,
+      100.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.0,
+      100.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      100.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      15.62,
+      0.0,
+      0.0,
+      1.56,
+      79.69,
+      0.0,
+      3.12
+    ],
+    [
+      3.33,
+      13.33,
+      0.0,
+      5.0,
+      0.0,
+      78.33,
+      0.0
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  ],
+  "threshold_sweep": [
+    {
+      "threshold": 0.5,
+      "ambiguity_margin": 0.1,
+      "accepted_banknote_predictions": 144,
+      "accepted_accuracy": 0.8403,
+      "banknote_coverage": 0.9412,
+      "overall_rejection_rate": 0.0588,
+      "low_confidence_rejections": 4,
+      "ambiguous_rejections": 2,
+      "background_predictions": 3,
+      "background_false_accepts": 0,
+      "background_false_acceptance_rate": null,
+      "banknote_false_rejections": 9,
+      "banknote_false_rejection_rate": 0.0588
+    },
+    {
+      "threshold": 0.6,
+      "ambiguity_margin": 0.1,
+      "accepted_banknote_predictions": 135,
+      "accepted_accuracy": 0.8519,
+      "banknote_coverage": 0.8824,
+      "overall_rejection_rate": 0.1176,
+      "low_confidence_rejections": 15,
+      "ambiguous_rejections": 0,
+      "background_predictions": 3,
+      "background_false_accepts": 0,
+      "background_false_acceptance_rate": null,
+      "banknote_false_rejections": 18,
+      "banknote_false_rejection_rate": 0.1176
+    },
+    {
+      "threshold": 0.7,
+      "ambiguity_margin": 0.1,
+      "accepted_banknote_predictions": 127,
+      "accepted_accuracy": 0.8819,
+      "banknote_coverage": 0.8301,
+      "overall_rejection_rate": 0.1699,
+      "low_confidence_rejections": 23,
+      "ambiguous_rejections": 0,
+      "background_predictions": 3,
+      "background_false_accepts": 0,
+      "background_false_acceptance_rate": null,
+      "banknote_false_rejections": 26,
+      "banknote_false_rejection_rate": 0.1699
+    },
+    {
+      "threshold": 0.8,
+      "ambiguity_margin": 0.1,
+      "accepted_banknote_predictions": 115,
+      "accepted_accuracy": 0.9217,
+      "banknote_coverage": 0.7516,
+      "overall_rejection_rate": 0.2484,
+      "low_confidence_rejections": 38,
+      "ambiguous_rejections": 0,
+      "background_predictions": 3,
+      "background_false_accepts": 0,
+      "background_false_acceptance_rate": null,
+      "banknote_false_rejections": 38,
+      "banknote_false_rejection_rate": 0.2484
+    },
+    {
+      "threshold": 0.85,
+      "ambiguity_margin": 0.1,
+      "accepted_banknote_predictions": 107,
+      "accepted_accuracy": 0.9439,
+      "banknote_coverage": 0.6993,
+      "overall_rejection_rate": 0.3007,
+      "low_confidence_rejections": 46,
+      "ambiguous_rejections": 0,
+      "background_predictions": 3,
+      "background_false_accepts": 0,
+      "background_false_acceptance_rate": null,
+      "banknote_false_rejections": 46,
+      "banknote_false_rejection_rate": 0.3007
+    },
+    {
+      "threshold": 0.9,
+      "ambiguity_margin": 0.1,
+      "accepted_banknote_predictions": 93,
+      "accepted_accuracy": 0.957,
+      "banknote_coverage": 0.6078,
+      "overall_rejection_rate": 0.3922,
+      "low_confidence_rejections": 60,
+      "ambiguous_rejections": 0,
+      "background_predictions": 3,
+      "background_false_accepts": 0,
+      "background_false_acceptance_rate": null,
+      "banknote_false_rejections": 60,
+      "banknote_false_rejection_rate": 0.3922
+    },
+    {
+      "threshold": 0.95,
+      "ambiguity_margin": 0.1,
+      "accepted_banknote_predictions": 78,
+      "accepted_accuracy": 0.9872,
+      "banknote_coverage": 0.5098,
+      "overall_rejection_rate": 0.4902,
+      "low_confidence_rejections": 75,
+      "ambiguous_rejections": 0,
+      "background_predictions": 3,
+      "background_false_accepts": 0,
+      "background_false_acceptance_rate": null,
+      "banknote_false_rejections": 75,
+      "banknote_false_rejection_rate": 0.4902
+    }
+  ]
+}
