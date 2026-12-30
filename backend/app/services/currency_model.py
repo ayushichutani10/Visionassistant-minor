@@ -1,4 +1,4 @@
-"""Shared MobileNetV3 currency input and local checkpoint inference."""
+"""Shared currency classifier input policy and local checkpoint inference."""
 
 import logging
 import math
@@ -28,6 +28,11 @@ STD = (0.229, 0.224, 0.225)
 PADDING = tuple(round(mean * 255) for mean in MEAN)
 INPUT_POLICY = "EXIF transpose, RGB, aspect-fit and centered ImageNet-mean padding"
 ARCHITECTURE = "torchvision.mobilenet_v3_small"
+SUPPORTED_ARCHITECTURES = frozenset({
+    "torchvision.mobilenet_v3_small",
+    "torchvision.mobilenet_v3_large",
+    "torchvision.efficientnet_b0",
+})
 
 
 def decode_fitted(source: BinaryIO | Path) -> Image.Image:
@@ -58,6 +63,7 @@ class Prediction(NamedTuple):
     confidence: float
     runner_up_confidence: float
     duration_ms: float
+    normalized_entropy: float = 0.0
 
 
 def _resolve_classes(mapping: object) -> tuple[str, ...]:
@@ -73,11 +79,17 @@ def load_model(path: Path, device: str):
     try:
         import torch
         from torch import nn
-        from torchvision.models import mobilenet_v3_small
+        from torchvision.models import efficientnet_b0, mobilenet_v3_large, mobilenet_v3_small
 
+        arch_builders = {
+            "torchvision.mobilenet_v3_small": mobilenet_v3_small,
+            "torchvision.mobilenet_v3_large": mobilenet_v3_large,
+            "torchvision.efficientnet_b0": efficientnet_b0,
+        }
         payload = torch.load(path, weights_only=True, map_location="cpu")
+        arch = payload.get("architecture") if isinstance(payload, Mapping) else None
         if not isinstance(payload, Mapping) or (
-            payload.get("architecture") != ARCHITECTURE
+            arch not in SUPPORTED_ARCHITECTURES
             or payload.get("input_size") != [SIZE, SIZE]
             or payload.get("normalization") != {"mean": list(MEAN), "std": list(STD)}
             or payload.get("input_policy") != INPUT_POLICY
@@ -87,11 +99,12 @@ def load_model(path: Path, device: str):
         temperature = float(payload.get("temperature", 1.0))
         if not math.isfinite(temperature) or temperature <= 0:
             raise ValueError("Currency checkpoint calibration temperature must be finite and positive")
-        model = mobilenet_v3_small(weights=None)
+        model = arch_builders[arch](weights=None)
         model.classifier[-1] = nn.Linear(model.classifier[-1].in_features, len(classes))
         model.load_state_dict(payload["model"], strict=True)
         model._currency_classes = classes
         model._currency_temperature = temperature
+        model._currency_architecture = arch
         if device == "mps" and not torch.backends.mps.is_available():
             logger.warning("Currency MPS is unavailable. Using CPU.")
             device = "cpu"
@@ -105,7 +118,28 @@ class CurrencyClassifier:
         self.path = path
         self.device = device
         self._loaded = None
+        self._warmed = False
         self._lock = Lock()
+
+    @property
+    def is_loaded(self) -> bool:
+        return self._loaded is not None
+
+    @property
+    def is_warmed(self) -> bool:
+        return self._warmed
+
+    @property
+    def architecture(self) -> str | None:
+        if self._loaded is None:
+            return None
+        return getattr(self._loaded[0], "_currency_architecture", ARCHITECTURE)
+
+    def warmup(self) -> bool:
+        dummy = Image.new("RGB", (SIZE, SIZE), PADDING)
+        self.predict(dummy)
+        self._warmed = True
+        return True
 
     def predict(self, original: Image.Image, *, source: BinaryIO | None = None) -> Prediction:
         import torch
@@ -140,7 +174,11 @@ class CurrencyClassifier:
                 temperature = float(getattr(model, "_currency_temperature", 1.0))
                 if not math.isfinite(temperature) or temperature <= 0:
                     raise ValueError("Currency classifier calibration temperature is invalid")
-                scores, indices = (logits / temperature).softmax(dim=1).topk(2, dim=1)
+                probs = (logits / temperature).softmax(dim=1)
+                scores, indices = probs.topk(2, dim=1)
                 first, second = scores[0].tolist()
                 label = classes[indices[0, 0].item()]
-            return Prediction(label, first, second, (perf_counter() - started) * 1000)
+                p_clamped = probs[0].clamp(min=1e-12)
+                norm_entropy = float(-(p_clamped * p_clamped.log()).sum().item() / math.log(len(classes)))
+            self._warmed = True
+            return Prediction(label, first, second, (perf_counter() - started) * 1000, norm_entropy)

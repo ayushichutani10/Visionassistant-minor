@@ -252,3 +252,66 @@ async def test_inference_failure_uses_router_error_envelope(client, enabled, mon
     assert response.status_code == 500
     assert response.json()["service_result"]["warnings"][0]["code"] == "service_error"
     assert "internal failure" not in response.text
+
+
+@pytest.mark.parametrize("arch", ["torchvision.mobilenet_v3_large", "torchvision.efficientnet_b0"])
+def test_v3_supported_architectures_load_and_compute_entropy(tmp_path, arch):
+    from torch import nn
+    from torchvision.models import efficientnet_b0, mobilenet_v3_large
+
+    builder = efficientnet_b0 if arch == "torchvision.efficientnet_b0" else mobilenet_v3_large
+    model = builder(weights=None)
+    model.classifier[-1] = nn.Linear(model.classifier[-1].in_features, len(currency_model.ACTIVE_CLASSES))
+    with torch.no_grad():
+        model.classifier[-1].weight.zero_()
+        model.classifier[-1].bias.copy_(torch.tensor([0.0, 0.0, 0.0, 5.0, 0.0, 0.0, 0.0]))
+    ckpt = tmp_path / f"{arch.split('.')[-1]}.pth"
+    torch.save({
+        "architecture": arch,
+        "class_to_index": currency_model.ACTIVE_CLASS_TO_INDEX,
+        "input_size": [224, 224],
+        "normalization": {"mean": list(currency_model.MEAN), "std": list(currency_model.STD)},
+        "input_policy": currency_model.INPUT_POLICY,
+        "temperature": 0.5806,
+        "model": model.state_dict(),
+    }, ckpt)
+    pred = CurrencyClassifier(ckpt, "cpu").predict(Image.new("RGB", (120, 80), (140, 120, 170)))
+    assert pred.label == "100"
+    assert pred.confidence > 0.99
+    assert 0.0 <= pred.normalized_entropy <= 1.0
+
+
+def test_unallowlisted_architecture_is_rejected(tmp_path):
+    ckpt = tmp_path / "bad_arch.pth"
+    torch.save({
+        "architecture": "torchvision.resnet152",
+        "class_to_index": currency_model.ACTIVE_CLASS_TO_INDEX,
+        "input_size": [224, 224],
+        "normalization": {"mean": list(currency_model.MEAN), "std": list(currency_model.STD)},
+        "input_policy": currency_model.INPUT_POLICY,
+        "temperature": 1.0,
+        "model": {},
+    }, ckpt)
+    with pytest.raises(currency_model.ModelUnavailable):
+        currency_model.load_model(ckpt, "cpu")
+
+
+def test_high_entropy_triggers_safe_abstention(image, enabled, monkeypatch):
+    classifier = Mock()
+    classifier.predict.return_value = Prediction("100", 0.92, 0.05, 11.0, normalized_entropy=0.82)
+    monkeypatch.setattr(currency, "_classifier", lambda settings: classifier)
+    result = currency.analyze(image)
+    assert result.result["recognition_status"] == "rejected"
+    assert result.result["rejection_reason"] == "ambiguous"
+    assert result.result["denomination"] is None
+
+
+def test_currency_messages_never_imply_counterfeit_detection():
+    from backend.app.language import CURRENCY_MESSAGES
+
+    forbidden = ("authentic", "genuine", "counterfeit", "fake", "real note", "legal tender", "नकली", "असली", "கள்ள")
+    for templates in CURRENCY_MESSAGES.values():
+        for tmpl in templates.values():
+            low = tmpl.lower()
+            for word in forbidden:
+                assert word not in low

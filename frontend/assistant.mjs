@@ -30,6 +30,7 @@ const DEFAULT_COMPANION_PREFS = {
 };
 
 const READING_QUERY_RE = /\b(?:read|written|label|bottle|text|ingredient|direction|instruction|mrp|price|expir|pack|packet|smaller text|heading|sign|menu|receipt|medicine|likha|padho|vaasi|padi)\b|लिखा|पढ़|पढ़|எழுத|படி/i;
+const CURRENCY_QUERY_RE = /\b(?:currenc(?:y|ies)|bank ?notes?|money|cash|denominations?|rupees?|kitn[ae] (?:rupaye |rupay |rupe |rs )?(?:ka|ke|ki) (?:note|not)|kaun ?sa note|(?:what|which) (?:rupee )?note|(?:value|worth) of (?:this|the|that) note|(?:10|20|50|100|200|500|2000) (?:rupee|rs|inr|ka|ke|rooba|roobai) (?:note|not|nottu|notta)|roobai|nottu)\b|मुद्रा|नोट|रुपये|रुपए|पैसे|நோட்டு|ரூபாய்|பணம்/i;
 
 function recordDiagnosticEvent(entry) {
   try {
@@ -44,9 +45,11 @@ function recordDiagnosticEvent(entry) {
 const LOCALIZED_VOICE_STATUS = {
   en: {
     acknowledgement: "Let me check.",
+    acknowledgementCurrency: "Let me check. Please hold one note in front of the camera.",
     processing: "Let me check.",
     capturedAnalyzing: "Photo captured. Let me identify the object.",
     capturedReading: "Photo captured. Let me read that.",
+    capturedCurrency: "Photo captured. Checking the denomination.",
     stillChecking: "I'm still checking. Please wait a moment.",
     timeout: "I'm taking longer than expected. You can ask me to try again.",
     capturing: "No photo captured yet. Starting the camera to take a photo for your request.",
@@ -61,9 +64,11 @@ const LOCALIZED_VOICE_STATUS = {
   },
   hi: {
     acknowledgement: "मैं देख रहा हूँ।",
+    acknowledgementCurrency: "मैं देख रहा हूँ। कृपया कैमरे के सामने एक पूरा नोट पकड़ें।",
     processing: "मैं देख रहा हूँ।",
     capturedAnalyzing: "तस्वीर ले ली गई है। मैं वस्तु की पहचान कर रहा हूँ।",
     capturedReading: "तस्वीर ले ली गई है। मैं इसे पढ़ रहा हूँ।",
+    capturedCurrency: "तस्वीर ले ली गई है। नोट का मूल्य जाँचा जा रहा है।",
     stillChecking: "मैं अभी जाँच रहा हूँ। कृपया एक पल प्रतीक्षा करें।",
     timeout: "इसमें अपेक्षा से अधिक समय लग रहा है। आप फिर से कोशिश करने के लिए कह सकते हैं।",
     capturing: "अभी कोई फोटो नहीं है। आपके अनुरोध के लिए कैमरा चालू किया जा रहा है।",
@@ -78,9 +83,11 @@ const LOCALIZED_VOICE_STATUS = {
   },
   ta: {
     acknowledgement: "பார்க்கிறேன்.",
+    acknowledgementCurrency: "பார்க்கிறேன். தயவுசெய்து கேமராவின் முன் ஒரு முழு நோட்டைப் பிடிக்கவும்.",
     processing: "பார்க்கிறேன்.",
     capturedAnalyzing: "படம் எடுக்கப்பட்டது. பொருளை அடையாளம் காண்கிறேன்.",
     capturedReading: "படம் எடுக்கப்பட்டது. அதை வாசிக்கிறேன்.",
+    capturedCurrency: "படம் எடுக்கப்பட்டது. நோட்டின் மதிப்பைச் சரிபார்க்கிறேன்.",
     stillChecking: "நான் இன்னும் சரிபார்க்கிறேன். சிறிது காத்திருங்கள்.",
     timeout: "எதிர்பார்த்ததை விட அதிக நேரம் எடுக்கிறது. மீண்டும் முயற்சிக்கச் சொல்லலாம்.",
     capturing: "இன்னும் படம் எடுக்கப்படவில்லை. உங்கள் கோரிக்கைக்காக கேமராவைத் தொடங்குகிறேன்.",
@@ -507,6 +514,7 @@ export function setupAssistant({
       const SOURCE_LABELS = {
         ocr_text: "OCR-extracted text",
         object_detector: "Object detector",
+        currency_classifier: "Experimental currency classifier",
         vlm_description: "Local VLM visual reasoning",
         estimated_attribute: "Estimated visual attribute",
         uncertain: "Uncertain / guidance"
@@ -1179,21 +1187,30 @@ export function setupAssistant({
     // observation NEVER races with or overwrites a direct user question.
     const turnToken = ++activeVoiceTurnToken;
     const turnStartedAt = Date.now();
-    const isReadingQuery = READING_QUERY_RE.test(query);
+    const isCurrencyQuery = CURRENCY_QUERY_RE.test(query);
+    const isReadingQuery = !isCurrencyQuery && READING_QUERY_RE.test(query);
+    const ackPhrase = isCurrencyQuery ? strings.acknowledgementCurrency : strings.acknowledgement;
     const wasObserving = controller.isActive();
     controller.liveVision.invalidate();
     if (wasObserving) controller.pauseObservation();
     stopSpeaking();
     clearWorkspaceGuidance();
     busy = true;
-    recordDiagnosticEvent({ stage: "voice_query_start", turnToken, readingQuery: isReadingQuery, awarenessMode: companionPrefs.awarenessMode });
+    recordDiagnosticEvent({ stage: "voice_query_start", turnToken, currencyQuery: isCurrencyQuery, readingQuery: isReadingQuery, awarenessMode: companionPrefs.awarenessMode });
     if (workspaceTurnSource) workspaceTurnSource.textContent = "Conversational Request";
-    if (workspaceIntent) workspaceIntent.textContent = isReadingQuery ? "Targeted reading / OCR" : "Conversational visual Q&A";
-    setStatus(strings.acknowledgement, { announce: false });
-    updateCompanionCaption(strings.acknowledgement, statusLocale);
+    if (workspaceIntent) {
+      workspaceIntent.textContent = isCurrencyQuery
+        ? "Currency recognition (Experimental)"
+        : isReadingQuery ? "Targeted reading / OCR" : "Conversational visual Q&A";
+    }
+    setStatus(ackPhrase, { announce: false });
+    updateCompanionCaption(ackPhrase, statusLocale);
     if (companionStateBadge) companionStateBadge.textContent = "Checking";
-    detail.setOperation(strings.acknowledgement);
-    detail.setStatus(strings.acknowledgement);
+    detail.setOperation(ackPhrase);
+    detail.setStatus(ackPhrase);
+    if (isCurrencyQuery && !speechService.isMuted()) {
+      void speechService.speak(ackPhrase, { lang: statusLocale, priority: "high", remember: false });
+    }
     updateSessionUI();
 
     const slowProgressTimer = setTimeout(() => {
@@ -1255,12 +1272,19 @@ export function setupAssistant({
         // Clear any pre-capture framing warning immediately once the photo is captured!
         clearWorkspaceGuidance();
         if (isHapticsCurrentlyEnabled()) hapticProvider.trigger("captured");
-        const capturedPhrase = isReadingQuery ? strings.capturedReading : strings.capturedAnalyzing;
+        const capturedPhrase = isCurrencyQuery
+          ? strings.capturedCurrency
+          : isReadingQuery ? strings.capturedReading : strings.capturedAnalyzing;
         updateCompanionCaption(capturedPhrase, statusLocale);
+        if (isCurrencyQuery && !speechService.isMuted()) {
+          void speechService.speak(capturedPhrase, { lang: statusLocale, priority: "high", remember: false });
+        }
         showWorkspaceCapturedFrame(capture.blob, {
-          banner: isReadingQuery ? "Photo captured · Reading…" : "Photo captured · Analysing…",
+          banner: isCurrencyQuery
+            ? "Photo captured · Checking denomination…"
+            : isReadingQuery ? "Photo captured · Reading…" : "Photo captured · Analysing…",
           status: capturedPhrase,
-          model: "Hybrid Visual Agent"
+          model: isCurrencyQuery ? "EfficientNet-B0 Currency Classifier (Experimental)" : "Hybrid Visual Agent"
         });
         if (companionStateBadge) companionStateBadge.textContent = "Analysing";
         turnKind = "analyze";
@@ -1536,7 +1560,7 @@ export function setupAssistant({
       const readyText = readyRes.body.ready
         ? "Ready"
         : readyRes.body.warmup_status === "warming" ? "Warming up models" : "Not ready";
-      const currencyText = caps.currency ? "Currency enabled" : "Currency disabled";
+      const currencyText = caps.currency ? "Currency (Experimental)" : "Currency disabled";
       const vlmText = caps.vlm_enabled ? `Local VLM: ${caps.vlm_model || "active"}` : "Local VLM offline (YOLO + OCR)";
       const sttText = sttOfflineCapable ? `Local STT: ${sttInfo.provider}` : "Browser speech";
       const agentText = caps.enabled ? "AI Assistant enabled" : "AI Assistant disabled (Quick Actions available)";
@@ -1546,8 +1570,11 @@ export function setupAssistant({
         backendReadinessStatus.textContent = `${url}: ${summary}. Max upload: ${Math.round((caps.max_upload_bytes || 10485760) / (1024 * 1024))} MB.`;
       }
       if (capabilityNote) {
+        const currencyNote = caps.currency
+          ? "Experimental Indian currency recognition (₹10–₹500, single note only; does not detect counterfeits or withdrawn ₹2000 notes) is enabled for controlled testing."
+          : "Currency recognition is currently disabled.";
         capabilityNote.textContent = caps.enabled
-          ? `Connected to ${url}. ${vlmText}. ${sttText}. Supports general visual Q&A, OCR, object detection, expiry checking, camera framing guidance, and multilingual voice follow-ups. Currency recognition is currently disabled.`
+          ? `Connected to ${url}. ${vlmText}. ${sttText}. Supports general visual Q&A, OCR, object detection, expiry checking, camera framing guidance, and multilingual voice follow-ups. ${currencyNote}`
           : `Connected to ${url}, but AGENT_ENABLED is false. Single-photo analysis remains available.`;
       }
       if (companionServiceNote && !speechService.isMuted()) {

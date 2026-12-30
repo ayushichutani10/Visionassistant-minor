@@ -160,6 +160,11 @@ def plan_route(
         # reading task refers to a financial receipt/invoice, not a currency note.
         if rule_version == "a22" and local_scores.get("currency_recognition") == 1 and local_scores.get("text_recognition") == 2:
             del local_scores["currency_recognition"]
+        # In A22+: an explicit currency query in the same clause (e.g. "Which note am I holding?")
+        # should route to the dedicated currency classifier rather than conflict with generic hand/scene phrasing.
+        if rule_version == "a22" and local_scores.get("currency_recognition") == 2:
+            local_scores.pop("scene_description", None)
+            local_scores.pop("object_detection", None)
         for intent, weight in local_scores.items():
             scores[intent] = max(weight, scores.get(intent, 0))
 

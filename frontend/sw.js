@@ -9,7 +9,7 @@
  *    renders an honest offline status banner when the network/backend is down.
  */
 
-const SHELL_CACHE = "visionassistant-shell-v2";
+const SHELL_CACHE = "visionassistant-shell-v3";
 const SHELL_ASSETS = [
   "./",
   "./index.html",

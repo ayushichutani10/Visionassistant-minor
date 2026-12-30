@@ -10,9 +10,10 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 from langsmith import tracing_context
 
+from ..config import load_currency_settings
 from ..language import Language, inferred_language
 from ..schemas import ExpiryResult, RoutingMetadata
-from ..services import detection, expiry, ocr
+from ..services import currency, detection, expiry, ocr
 from ..services.document_understanding import classify_reading_mode
 from ..services.hybrid_visual import evaluate_contextual_scene
 from ..services.product_ocr import requested_product_section
@@ -22,13 +23,16 @@ from ..services.visual_memory import VisualMemory
 from ..services.visual_query import classify_visual_query, is_safety_critical_refusal
 from ..services.vlm_provider import load_vlm_provider
 from .config import AgentSettings
-from .execution_models import DetectionObservation, ExecutionResult, ExpiryObservation, OCRObservation, StepExecution
+from .execution_models import (
+    CurrencyObservation, DetectionObservation, ExecutionResult, ExpiryObservation, OCRObservation, StepExecution,
+)
 from .executor import ExecutionEngine
 from .image_context import TrustedImageContext
 from .planner import plan_request
 from .providers.base import PlannerProvider, validate_proposal
 from .responses import Evidence, Quality, Response, Status, aggregate, compose
-from .schemas import AgentPlan, ClarificationCode, Goal, PlannerContext, PlanResult
+from .schemas import AgentPlan, ClarificationCode, Goal, PlannerContext, PlanResult, PlanStep
+from .tools import vision as vision_tools
 from .tools.registry import EXECUTABLE_TOOLS
 from .workers import WorkerPool
 
@@ -87,7 +91,10 @@ async def _evaluate(state: State, runtime: Runtime[Turn]):
     decision = turn.route
     update: State = {}
     if decision.selected_service == "currency":
-        return {**update, "status": "unsupported", "goal": "recognize_currency", "error": "tool_unavailable"}
+        if not load_currency_settings().enabled:
+            return {**update, "status": "unsupported", "goal": "recognize_currency", "error": "tool_unavailable"}
+        if not turn.image:
+            return {**update, "status": "image_required", "goal": "recognize_currency", "clarification": "missing_image"}
     if decision.intent == "unsupported" or is_safety_critical_refusal(request.query):
         return {**update, "status": "unsupported", "clarification": "unsupported_request"}
     if request.mode == "auto" and not request.query.strip():
@@ -112,7 +119,8 @@ async def _evaluate(state: State, runtime: Runtime[Turn]):
             update["quality"] = tuple(sorted(codes, key=lambda c: c == "blurry" if clipped else c != "blurry"))
             update["clipped"] = clipped
             q_cat = classify_visual_query(request.query).category
-            if (
+            # Never pass image to VLM for explicit currency queries; classifier abstention must stand.
+            if decision.selected_service != "currency" and (
                 load_vlm_provider().enabled
                 or decision.selected_service in {"ocr", "expiry"}
                 or q_cat in {
@@ -132,11 +140,24 @@ async def _evaluate(state: State, runtime: Runtime[Turn]):
 
 async def _strategy(state: State, runtime: Runtime[Turn]):
     turn = runtime.context
-    return {"local": turn.settings.provider == "deterministic" or turn.request.mode != "auto"}
+    return {
+        "local": (
+            turn.settings.provider == "deterministic"
+            or turn.request.mode != "auto"
+            or turn.route.selected_service == "currency"
+        )
+    }
 
 
 async def _plan(state: State, runtime: Runtime[Turn]):
     turn = runtime.context
+    if turn.route.selected_service == "currency" and load_currency_settings().enabled:
+        plan = AgentPlan(
+            goal="recognize_currency",
+            action="execute",
+            steps=(PlanStep(id="s1", tool="recognize_currency"),),
+        )
+        return {"proposal": PlanResult(status="ok", provider="deterministic", plan=plan)}
     settings = turn.settings.model_copy(update={"provider": "deterministic"}) if state["local"] else turn.settings
     proposal = await plan_request(turn.request, settings, allowed_tools=EXECUTABLE_TOOLS,
                                   provider=turn.provider, deadline=turn.deadline, paired_requests=True,
@@ -150,6 +171,17 @@ async def _authorize(state: State, runtime: Runtime[Turn]):
     if result.status != "ok" or result.plan is None:
         status = {"timeout": "timeout", "invalid_output": "error"}.get(result.status, "unavailable")
         return {"status": status, "error": result.error_code}
+    if (
+        result.provider == "deterministic"
+        and result.plan.goal == "recognize_currency"
+        and result.plan.action == "execute"
+        and len(result.plan.steps) == 1
+        and result.plan.steps[0].tool == "recognize_currency"
+        and load_currency_settings().enabled
+    ):
+        if state.get("clipped"):
+            return {"status": "recapture_required", "goal": result.plan.goal}
+        return {"plan": result.plan, "goal": result.plan.goal}
     checked = validate_proposal(result.plan.model_dump_json(warnings=False), turn.request, EXECUTABLE_TOOLS,
                                 provider=result.provider, max_steps=turn.settings.max_plan_steps)
     plan = checked.plan
@@ -168,9 +200,56 @@ async def _authorize(state: State, runtime: Runtime[Turn]):
 
 async def _execute(state: State, runtime: Runtime[Turn]):
     turn = runtime.context
+    plan = state["plan"]
+    if plan.goal == "recognize_currency" and load_currency_settings().enabled:
+        step_started = monotonic()
+        step = plan.steps[0]
+        if turn.image is None:
+            outcome_res = ExecutionResult(
+                status="image_required",
+                error_code="image_required",
+                processing_time_ms=(monotonic() - step_started) * 1000,
+            )
+            return {"execution": outcome_res}
+        def _run_currency():
+            prep = turn.image.acquire_image()
+            try:
+                return vision_tools.invoke(vision_tools.recognize_currency, prep, step.arguments, None)
+            finally:
+                turn.image.release_image()
+        try:
+            remaining = max(0.05, min(5.0, turn.deadline - monotonic()))
+            async with asyncio.timeout(remaining):
+                outcome = await asyncio.to_thread(_run_currency)
+        except TimeoutError:
+            from .execution_models import ToolOutcome
+            outcome = ToolOutcome(status="timeout", error_code="tool_timeout")
+        except asyncio.CancelledError:
+            from .execution_models import ToolOutcome
+            outcome = ToolOutcome(status="cancelled", error_code="cancelled")
+        finally:
+            turn.image.close()
+        step_exec = StepExecution(
+            step_id=step.id,
+            tool=step.tool,
+            status=outcome.status,
+            observation=outcome.observation,
+            error_code=outcome.error_code,
+            processing_time_ms=(monotonic() - step_started) * 1000,
+        )
+        turn.progress.append(step_exec)
+        exec_status = outcome.status if outcome.status in {"ok", "no_result", "clarification_required", "unavailable", "timeout", "cancelled", "error"} else "error"
+        return {
+            "execution": ExecutionResult(
+                status=exec_status,
+                steps=(step_exec,),
+                error_code=outcome.error_code,
+                processing_time_ms=step_exec.processing_time_ms,
+            )
+        }
     engine = ExecutionEngine(turn.settings, workers=turn.workers) if turn.workers is not None else ExecutionEngine(turn.settings)
     execution = await engine._execute_claimed(
-        state["plan"], turn.image, deadline=turn.deadline, on_step=turn.progress.append, saved=turn.saved)
+        plan, turn.image, deadline=turn.deadline, on_step=turn.progress.append, saved=turn.saved)
     return {"execution": execution}
 
 

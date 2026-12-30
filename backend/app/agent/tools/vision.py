@@ -5,12 +5,14 @@ from math import isfinite
 
 from pydantic import ValidationError
 
-from ...config import load_detection_settings, load_ocr_settings
+from ...config import load_currency_settings, load_detection_settings, load_ocr_settings
 from ...language import LANGUAGE_CODES
-from ...schemas import DetectionResult, ExpiryResult, OCRResult, ServiceResult
-from ...services import detection, expiry, ocr
+from ...schemas import CurrencyResult, DetectionResult, ExpiryResult, OCRResult, ServiceResult
+from ...services import currency, detection, expiry, ocr
 from ...services.preprocessing import PreprocessedImage
-from ..execution_models import DetectionObservation, ExpiryObservation, OCRObservation, ToolOutcome
+from ..execution_models import (
+    CurrencyObservation, DetectionObservation, ExpiryObservation, OCRObservation, ToolOutcome,
+)
 from ..schemas import ToolArguments
 
 MAX_EVIDENCE_BYTES = 1024 * 1024
@@ -53,6 +55,12 @@ def _evidence(service, image, expected, schema, envelope):
         _validate_spatial(data, image)
         empty = not data.regions if isinstance(data, OCRResult) else not data.objects
         status = "no_result" if empty else "ok"
+    elif isinstance(data, CurrencyResult):
+        status = (
+            "ok" if data.recognition_status == "recognized"
+            else "no_result" if data.rejection_reason == "background"
+            else "clarification_required"
+        )
     else:
         status = ("no_result" if data.status == "not_found" else
                   "clarification_required" if data.status in {"unknown", "ambiguous"} else "ok")
@@ -85,6 +93,18 @@ def check_expiry(image: PreprocessedImage | OCRObservation, arguments: ToolArgum
     if recognized is None:
         return ToolOutcome(status="dependency_failed", error_code="dependency_failed")
     return _evidence(expiry.analyze_recognized(image, recognized), image, "expiry", ExpiryResult, ExpiryObservation)
+
+
+def recognize_currency(image: PreprocessedImage, arguments: ToolArguments, recognized: OCRResult | None) -> ToolOutcome:
+    settings = load_currency_settings()
+    if not settings.enabled:
+        return ToolOutcome(status="unavailable", error_code="tool_unavailable")
+    if not settings.model_path.is_file():
+        raise FileNotFoundError("Currency model unavailable")
+    result = currency.analyze(image)
+    if result.status == "error":
+        return ToolOutcome(status="unavailable", error_code="model_unavailable")
+    return _evidence(result, image, "currency", CurrencyResult, CurrencyObservation)
 
 
 def invoke(handler, image, arguments, recognized) -> ToolOutcome:

@@ -98,7 +98,7 @@ def load_ocr_settings() -> OCRSettings:
 @dataclass(frozen=True)
 class CurrencySettings:
     enabled: bool = False
-    model_path: Path = Path(__file__).resolve().parents[2] / "ml/models/currency_mobilenetv3_small.pth"
+    model_path: Path = Path(__file__).resolve().parents[2] / "ml/models/currency_selected_v3_calibrated.pth"
     device: str = "cpu"
     confidence_threshold: float = 0.90
 

@@ -7,7 +7,7 @@ from pydantic import Field, field_validator
 
 from ..language import Language, normalize_language
 from ..schemas import AnalysisMode, BoundingBox, ExpiryStatus, ImageDimensions
-from .execution_models import DetectionObservation, ExpiryObservation, OCRObservation
+from .execution_models import CurrencyObservation, DetectionObservation, ExpiryObservation, OCRObservation
 from .responses import Recapture, Segment, Status
 from .schemas import ClarificationCode, StrictModel
 
@@ -72,7 +72,7 @@ class Capabilities(StrictModel):
     expiry_configured: bool
     vlm_enabled: bool = False
     vlm_model: str | None = None
-    currency: Literal[False] = False
+    currency: bool = False
     cloud_planning: Literal[False] = False
     max_upload_bytes: int
 
@@ -93,7 +93,7 @@ class ObjectInfo(StrictModel):
 
 
 class Observation(StrictModel):
-    tool: Literal["read_text", "detect_objects", "check_expiry"]
+    tool: Literal["read_text", "detect_objects", "check_expiry", "recognize_currency"]
     assessment: Literal["observed", "uncertain", "empty", "failed", "skipped"]
     confidence: float | None = None
     text: str | None = Field(default=None, repr=False)
@@ -101,6 +101,9 @@ class Observation(StrictModel):
     date: str | None = None
     precision: Literal["day", "month"] | None = None
     date_status: ExpiryStatus | None = None
+    denomination: int | None = None
+    recognition_status: Literal["recognized", "rejected"] | None = None
+    rejection_reason: Literal["background", "low_confidence", "ambiguous"] | None = None
 
 
 class Result(StrictModel):
@@ -154,6 +157,12 @@ def public_result(reply, request_id):
         elif isinstance(source, ExpiryObservation):
             fields.update(date=source.data.normalized_date, precision=source.data.precision,
                           date_status=source.data.status)
+        elif isinstance(source, CurrencyObservation):
+            fields.update(
+                denomination=source.data.denomination,
+                recognition_status=source.data.recognition_status,
+                rejection_reason=source.data.rejection_reason,
+            )
         observations.append(Observation(tool=item.step.tool, assessment=item.assessment,
                                         confidence=source.confidence if source else None, **fields))
     return Result(request_id=request_id, session_id=reply.session.session_id, revision=reply.session.revision,

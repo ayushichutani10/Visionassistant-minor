@@ -12,7 +12,7 @@ from .agent.config import AgentSettings, load_agent_settings
 from .agent.dependencies import AgentDependencyError, ensure_agent_dependencies
 from .analyze import router as analyze_router
 from .config import Settings, load_settings
-from .services import detection, ocr
+from .services import currency, detection, ocr
 
 
 class ReadinessResponse(BaseModel):
@@ -28,10 +28,11 @@ class ReadinessResponse(BaseModel):
     version: str
 
 
-def _warmup_models() -> tuple[bool, bool]:
+def _warmup_models() -> tuple[bool, bool, bool]:
     detector_ok = detection.warmup()
     ocr_ok = ocr.warmup()
-    return detector_ok, ocr_ok
+    currency_ok = currency.warmup()
+    return detector_ok, ocr_ok, currency_ok
 
 settings = load_settings()
 logging.basicConfig(level=settings.log_level)
@@ -56,13 +57,13 @@ async def lifespan(app: FastAPI):
             raise AgentDependencyError((top_name,)) from None
     if app.state.settings.model_warmup:
         app.state.model_warmup_status = "warming"
-        detector_ok, ocr_ok = await asyncio.to_thread(_warmup_models)
+        detector_ok, ocr_ok, currency_ok = await asyncio.to_thread(_warmup_models)
         warmed = detector_ok and ocr_ok
         app.state.model_warmup_status = "ready" if warmed else "failed"
         if warmed:
-            logger.info("Startup model warm-up completed")
+            logger.info("Startup model warm-up completed (currency_warmed=%s)", currency_ok)
         else:
-            logger.warning("Startup model warm-up incomplete (detector=%s, ocr=%s)", detector_ok, ocr_ok)
+            logger.warning("Startup model warm-up incomplete (detector=%s, ocr=%s, currency=%s)", detector_ok, ocr_ok, currency_ok)
     else:
         app.state.model_warmup_status = "skipped"
     if runtime_cls is not None:

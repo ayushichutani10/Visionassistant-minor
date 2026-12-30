@@ -18,14 +18,17 @@ BACKEND_PORT="${VISIONASSISTANT_BACKEND_PORT:-8000}"
 FRONTEND_HOST="${VISIONASSISTANT_FRONTEND_HOST:-127.0.0.1}"
 FRONTEND_PORT="${VISIONASSISTANT_FRONTEND_PORT:-5500}"
 USE_TAILSCALE="false"
+CURRENCY_DEMO_MODE="false"
 
 for arg in "$@"; do
   case "$arg" in
     --tailscale) USE_TAILSCALE="true" ;;
+    --currency-demo) CURRENCY_DEMO_MODE="true" ;;
     --help|-h)
-      echo "Usage: $0 [--tailscale]"
+      echo "Usage: $0 [--tailscale] [--currency-demo]"
       echo "  Starts FastAPI backend (127.0.0.1:${BACKEND_PORT}) and same-origin PWA proxy (127.0.0.1:${FRONTEND_PORT})."
-      echo "  --tailscale  Also expose private Tailnet HTTPS via 'tailscale serve' (requires Tailscale signed in)."
+      echo "  --tailscale      Also expose private Tailnet HTTPS via 'tailscale serve' (requires Tailscale signed in)."
+      echo "  --currency-demo  Explicitly opt in to experimental calibrated EfficientNet-B0 currency demo mode (thr=0.90)."
       exit 0
       ;;
     *)
@@ -76,8 +79,22 @@ export MODEL_WARMUP="${MODEL_WARMUP:-true}"
 export OCR_LANGUAGES="${OCR_LANGUAGES:-en,hi,ta}"
 export YOLO_DEVICE="${YOLO_DEVICE:-cpu}"
 export VLM_PROVIDER="${VLM_PROVIDER:-auto}"
-export CURRENCY_ENABLED="${CURRENCY_ENABLED:-false}"
 export AGENT_CLOUD_ALLOWED="${AGENT_CLOUD_ALLOWED:-false}"
+
+if [[ "${CURRENCY_DEMO_MODE}" == "true" ]]; then
+  CURRENCY_CKPT="${CURRENCY_MODEL_PATH:-${REPO_ROOT}/ml/models/currency_selected_v3_calibrated.pth}"
+  if [[ ! -f "${CURRENCY_CKPT}" ]]; then
+    echo "ERROR: Controlled currency demo checkpoint missing: ${CURRENCY_CKPT}" >&2
+    exit 1
+  fi
+  export CURRENCY_ENABLED="true"
+  export CURRENCY_MODEL_PATH="${CURRENCY_CKPT}"
+  export CURRENCY_DEVICE="${CURRENCY_DEVICE:-mps}"
+  export CURRENCY_CONFIDENCE_THRESHOLD="${CURRENCY_CONFIDENCE_THRESHOLD:-0.90}"
+  echo "Controlled Experimental Currency Demo Mode ENABLED (model=$(basename "${CURRENCY_MODEL_PATH}"), device=${CURRENCY_DEVICE}, thr=${CURRENCY_CONFIDENCE_THRESHOLD})"
+else
+  export CURRENCY_ENABLED="${CURRENCY_ENABLED:-false}"
+fi
 
 # Automatically authorize active Tailscale HTTPS origin in CORS_ORIGINS so same-origin
 # browser POSTs through Tailscale Serve + serve_frontend.py never hit 403 origin_denied.
@@ -117,7 +134,13 @@ for _ in range(120):
         with urllib.request.urlopen(url, timeout=3) as resp:
             data = json.loads(resp.read().decode())
             if resp.status == 200 and data.get("ready"):
-                print(f"Backend ready (agent_enabled={data.get('agent_enabled')}, detector={data.get('detector_warmed')}, ocr={data.get('ocr_reader_warmed')}).")
+                caps_currency = False
+                try:
+                    with urllib.request.urlopen(url.replace("/health/ready", "/api/v1/agent/capabilities"), timeout=2) as cr:
+                        caps_currency = bool(json.loads(cr.read().decode()).get("currency"))
+                except Exception:
+                    pass
+                print(f"Backend ready (agent_enabled={data.get('agent_enabled')}, detector={data.get('detector_warmed')}, ocr={data.get('ocr_reader_warmed')}, currency_demo={caps_currency}).")
                 sys.exit(0)
     except Exception:
         pass

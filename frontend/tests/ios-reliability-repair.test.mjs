@@ -235,7 +235,7 @@ test("Phase 3: autoCaptureFrame respects bounded captureTimeoutMs and never loop
 
 test("Phase 2/3/7/8 integrated DOM: Hey Vision query clears stale framing warning, recovers cleanly from 403/timeout without stuck banner, and exposes SW v2", async () => {
   const swSource = await readFile(new URL("sw.js", frontendDir), "utf8");
-  assert.ok(swSource.includes('SHELL_CACHE = "visionassistant-shell-v2"'));
+  assert.ok(swSource.includes('SHELL_CACHE = "visionassistant-shell-v3"'));
 
   const html = await readFile(new URL("index.html", frontendDir), "utf8");
   assert.ok(html.includes('id="assist-audio-recover"'));
@@ -443,4 +443,13 @@ test("Phase 2/3/7/8 integrated DOM: Hey Vision query clears stale framing warnin
   assert.equal(nodes.get("#companion-state-badge").textContent, "Needs Attention");
   // 5. Blind user received clear audible recovery message!
   assert.ok(spoken.some(s => s.includes("cannot connect to the visual assistant")));
+});
+
+test("blind-first currency voice prompts and experimental disclosure exist in assistant.mjs", async () => {
+  const assistantSource = await readFile(new URL("../assistant.mjs", import.meta.url), "utf8");
+  assert.ok(assistantSource.includes('acknowledgementCurrency: "Let me check. Please hold one note in front of the camera."'));
+  assert.ok(assistantSource.includes('capturedCurrency: "Photo captured. Checking the denomination."'));
+  assert.ok(assistantSource.includes("Currency (Experimental)"));
+  assert.ok(assistantSource.includes("does not detect counterfeits"));
+  assert.ok(assistantSource.includes("currency_classifier"));
 });

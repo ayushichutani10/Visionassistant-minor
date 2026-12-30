@@ -4,7 +4,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 
-from ..schemas import DetectionResult, ExpiryResult, ImageQuality, OCRResult, ServiceWarning
+from ..schemas import CurrencyResult, DetectionResult, ExpiryResult, ImageQuality, OCRResult, ServiceWarning
 from .schemas import ClarificationCode, StepId, StrictModel, ToolIdentifier
 
 ExecutionError = Literal[
@@ -42,7 +42,15 @@ class ExpiryObservation(EvidenceBase):
     data: ExpiryResult = Field(repr=False)
 
 
-Observation = Annotated[OCRObservation | DetectionObservation | ExpiryObservation, Field(discriminator="tool")]
+class CurrencyObservation(EvidenceBase):
+    tool: Literal["recognize_currency"] = "recognize_currency"
+    data: CurrencyResult = Field(repr=False)
+
+
+Observation = Annotated[
+    OCRObservation | DetectionObservation | ExpiryObservation | CurrencyObservation,
+    Field(discriminator="tool"),
+]
 
 
 class ToolOutcome(StrictModel):

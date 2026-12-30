@@ -8,13 +8,14 @@ from pydantic import Field
 from ..coco_labels import COCO_LABELS
 from ..language import COUNT_WORDS, ROUTER_GUIDANCE, Language, message
 from ..schemas import BoundingBox, DetectionResult, ImageDimensions
+from ..services.currency import loaded_architecture, spoken_currency
 from ..services.detection import _describe
 from ..services.expiry import spoken_expiry
 from ..services.hybrid_visual import HybridVisualOutcome
 from ..services.targeted_ocr import TargetedReadingOutcome
 from ..services.visual_intelligence import describe_scene_evidence, has_uncertain_objects
 from .execution_models import (
-    DetectionObservation, ExpiryObservation, OCRObservation, StepExecution,
+    CurrencyObservation, DetectionObservation, ExpiryObservation, OCRObservation, StepExecution,
 )
 from .schemas import ClarificationCode, Goal, ProviderName, StrictModel
 
@@ -70,6 +71,9 @@ _COPY = {
     "image": ("Please take or upload a photo so I can help.",
               "कृपया मदद के लिए एक तस्वीर लें या भेजें।",
               "நான் உதவ ஒரு படத்தை எடுக்கவும் அல்லது அனுப்பவும்."),
+    "currency_image": ("Please hold one note in front of the camera or upload a photo.",
+                       "कृपया कैमरे के सामने एक पूरा नोट पकड़ें या फोटो अपलोड करें।",
+                       "தயவுசெய்து கேமராவின் முன் ஒரு முழு நோட்டைப் பிடிக்கவும் அல்லது படத்தை பதிவேற்றவும்."),
     "timeout": ("Time ran out. Please try again.", "समय समाप्त हो गया। फिर से कोशिश करें।",
                 "நேரம் முடிந்தது. மீண்டும் முயலுங்கள்."),
     "cancelled": ("Request cancelled.", "अनुरोध रद्द हुआ।", "கோரிக்கை ரத்து செய்யப்பட்டது."),
@@ -149,7 +153,7 @@ def compose(language: Language, status: Status, *, goal: Goal | None = None,
             else ROUTER_GUIDANCE[language]["unsupported_request"])
         say(phrase("capabilities"))
     elif status == "image_required":
-        say(phrase("image"))
+        say(phrase("currency_image" if goal == "recognize_currency" else "image"))
     elif status == "clarification_required" and not evidence:
         say(phrase("capabilities") if clarification == "help" else phrase("choose"))
     elif status == "unavailable":
@@ -157,6 +161,8 @@ def compose(language: Language, status: Status, *, goal: Goal | None = None,
             say(message(language, "service_busy"))
         elif error == "ocr_weights_unavailable":
             say(message(language, "ocr_weights_unavailable"))
+        elif goal == "recognize_currency" and error == "model_unavailable":
+            say(message(language, "currency_model_unavailable"))
         else:
             say(phrase("unavailable"))
     elif status in {"timeout", "cancelled"}:
@@ -219,6 +225,11 @@ def compose(language: Language, status: Status, *, goal: Goal | None = None,
                 say(spoken_expiry(obs.data, language), "observation")
                 if obs.data.normalized_date is None:
                     recapture = "date_label"
+            elif isinstance(obs, CurrencyObservation):
+                say(spoken_currency(obs.data, language), "observation")
+                if obs.data.recognition_status == "rejected" and quality and not recapture:
+                    recapture = quality[0]
+                    say(message(language, recapture))
         if recapture and status in {"completed", "no_result"}:
             status = "recapture_required"
         if status == "partial":
@@ -259,6 +270,15 @@ def compose(language: Language, status: Status, *, goal: Goal | None = None,
             model_used = "Tesseract OCR + Expiry Parser"
             if evidence_source is None:
                 evidence_source = "ocr_text"
+        elif isinstance(obs, CurrencyObservation):
+            arch = loaded_architecture() or "torchvision.efficientnet_b0"
+            pretty_arch = {
+                "torchvision.efficientnet_b0": "EfficientNet-B0",
+                "torchvision.mobilenet_v3_large": "MobileNetV3-Large",
+                "torchvision.mobilenet_v3_small": "MobileNetV3-Small",
+            }.get(arch, arch)
+            model_used = f"{pretty_arch} Currency Classifier (Experimental)"
+            evidence_source = "currency_classifier" if obs.data.recognition_status == "recognized" else "uncertain"
     return Response(language=language, status=status, goal=goal, observations=evidence, error_code=error,
                     clarification=clarification, recapture=recapture, warnings=tuple(dict.fromkeys(warnings)),
                     speech_segments=tuple(parts), response_text="\n".join(p.text for p in parts),
@@ -271,7 +291,8 @@ def compose(language: Language, status: Status, *, goal: Goal | None = None,
                     hand_regions=contextual.hand_regions if contextual is not None else (),
                     model_used=model_used,
                     query_category=(
-                        contextual.query_category if contextual is not None
+                        "currency_recognition" if goal == "recognize_currency"
+                        else contextual.query_category if contextual is not None
                         else "ocr_text" if targeted_reading is not None
                         else None
                     ),

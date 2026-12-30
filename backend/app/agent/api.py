@@ -13,7 +13,7 @@ from fastapi.security import HTTPBearer
 from starlette.requests import ClientDisconnect
 from starlette._utils import get_route_path
 
-from ..config import load_detection_settings, load_expiry_settings, load_ocr_settings
+from ..config import load_currency_settings, load_detection_settings, load_expiry_settings, load_ocr_settings
 from ..language import LANGUAGE_CODES, message, normalize_ocr_languages, parse_accept_language
 from ..schemas import DetectionResult
 from ..services import detection, ocr
@@ -212,6 +212,12 @@ async def capabilities(request: Request) -> Capabilities:
         configured = True
     except (ValueError, OSError, KeyError):
         pass
+    currency_ready = False
+    try:
+        c_settings = load_currency_settings()
+        currency_ready = bool(c_settings.enabled and c_settings.model_path.is_file())
+    except (ValueError, OSError, KeyError):
+        pass
     vlm = vlm_runtime_status()
     return Capabilities(enabled=request.app.state.agent is not None, languages=["en", "hi", "ta"],
                         ocr_languages_available=available, detection_weights_available=weights,
@@ -221,6 +227,7 @@ async def capabilities(request: Request) -> Capabilities:
                         expiry_configured=configured,
                         vlm_enabled=bool(vlm["enabled"]),
                         vlm_model=vlm["model"],
+                        currency=currency_ready,
                         max_upload_bytes=min(10*MIB, request.app.state.settings.max_upload_bytes))
 
 

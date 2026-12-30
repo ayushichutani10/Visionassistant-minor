@@ -81,21 +81,21 @@ def format_date(value: str, language: Language, *, month_only: bool) -> str:
 CURRENCY_MESSAGES = {
     "en": {
         "recognized": "This appears to be a {denomination} rupee note.",
-        "background": "I couldn't find an Indian banknote in the image.",
-        "low_confidence": "I couldn't read the denomination confidently. Try showing one whole note in better light.",
-        "ambiguous": "I couldn't distinguish the denomination. Try a clearer photo of one whole note.",
+        "background": "I couldn't detect a currency note clearly.",
+        "low_confidence": "I couldn't identify the note confidently. Please unfold it and try again.",
+        "ambiguous": "I couldn't distinguish the denomination. Please unfold one whole note and try again.",
     },
     "hi": {
         "recognized": "यह {denomination} रुपये का नोट लगता है।",
-        "background": "तस्वीर में मुझे कोई भारतीय नोट नहीं मिला।",
-        "low_confidence": "मैं नोट का मूल्य पक्के तौर पर नहीं पढ़ सका। बेहतर रोशनी में एक पूरा नोट दिखाएँ।",
-        "ambiguous": "मैं नोट का मूल्य तय नहीं कर सका। एक पूरे नोट की साफ़ तस्वीर लें।",
+        "background": "तस्वीर में कोई भारतीय नोट स्पष्ट रूप से नहीं मिला।",
+        "low_confidence": "मैं नोट का मूल्य पक्के तौर पर नहीं पहचान सका। कृपया नोट को सीधा खोलें और फिर कोशिश करें।",
+        "ambiguous": "मैं नोट का मूल्य तय नहीं कर सका। कृपया एक पूरा नोट सीधा खोलकर साफ़ तस्वीर लें।",
     },
     "ta": {
         "recognized": "இது {denomination} ரூபாய் நோட்டு போலத் தெரிகிறது.",
-        "background": "படத்தில் இந்திய ரூபாய் நோட்டு எதுவும் தெரியவில்லை.",
-        "low_confidence": "நோட்டின் மதிப்பை உறுதியாகப் படிக்க முடியவில்லை. நல்ல வெளிச்சத்தில் ஒரு முழு நோட்டைக் காட்டுங்கள்.",
-        "ambiguous": "நோட்டின் மதிப்பைத் தீர்மானிக்க முடியவில்லை. ஒரு முழு நோட்டைத் தெளிவாகப் படம் எடுங்கள்.",
+        "background": "படத்தில் ரூபாய் நோட்டு எதுவும் தெளிவாகத் தெரியவில்லை.",
+        "low_confidence": "நோட்டின் மதிப்பை உறுதியாக அடையாளம் காண முடியவில்லை. நோட்டை விரித்து மீண்டும் முயற்சிக்கவும்.",
+        "ambiguous": "நோட்டின் மதிப்பைத் தீர்மானிக்க முடியவில்லை. ஒரு முழு நோட்டை விரித்து தெளிவாகப் படம் எடுக்கவும்.",
     },
 }
 
